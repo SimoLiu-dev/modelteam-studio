@@ -2,11 +2,8 @@
 REM agentchattr — starts server (if not running) + Claude wrapper
 cd /d "%~dp0.."
 
-REM Auto-create venv and install deps on first run
-if not exist ".venv" (
-    python -m venv .venv
-    .venv\Scripts\pip install -q -r requirements.txt >nul 2>nul
-)
+call "%~dp0bootstrap.bat" chat
+if errorlevel 1 exit /b 1
 call .venv\Scripts\activate.bat
 
 REM Pre-flight: check that claude CLI is installed

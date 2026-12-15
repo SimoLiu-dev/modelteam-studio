@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Build a clean release zip for agentchattr.
+"""Build a portable ModelTeam Studio source bundle and SHA-256 checksum."""
 
-Packages only user-facing files — no .git, no dev files, no logs, no caches.
-Output: agentchattr-{version}.zip in the repo root.
-"""
-
+import hashlib
+import subprocess
 import shutil
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 VERSION = (ROOT / "VERSION").read_text().strip()
-OUT_NAME = f"agentchattr-{VERSION}"
+OUT_NAME = f"modelteam-studio-{VERSION}"
 
 # Files and dirs to include (relative to repo root)
 INCLUDE_FILES = [
+    "bootstrap.py","一键安装.bat","启动聊天室.bat","启动编程手模式.bat","启动团队菜单.bat",
+    "环境检测与修复.bat","创建桌面快捷方式.bat",
     "app.py", "archive.py", "room_io.py", "model_board.py", "model_plot.py",
     "team_menu.py", "start_pair.py", "deepseek_key.py", "model_room.py",
     "solver.py", "programmer.py", "solver-requirements.txt", "model_task.md","plot_example.py",
@@ -47,6 +47,7 @@ INCLUDE_FILES = [
     "LICENSE",
     "VERSION",
     "screenshot.png",
+    "comparison-demo.png",
     "gang.gif",
 ]
 
@@ -67,13 +68,27 @@ def build():
             src = ROOT / f
             shutil.copy2(src, dest / f)
 
-        for d in INCLUDE_DIRS:
-            src = ROOT / d
-            shutil.copytree(src, dest / d, ignore=shutil.ignore_patterns("__pycache__","*.pyc","*.log"))
+        # Only copy tracked assets. A local config, private upload or stray
+        # test fixture in these folders must never enter the release archive.
+        if (ROOT/".git").exists():
+            listed=subprocess.check_output(["git","ls-files","-z","--",*INCLUDE_DIRS],cwd=ROOT)
+            assets=[ROOT/p for p in listed.decode("utf8").split("\0") if p]
+        else:
+            assets=[p for d in INCLUDE_DIRS for p in (ROOT/d).rglob("*") if p.is_file()]
+        for src in assets:
+            if (src.resolve()!=src.absolute() or src.suffix.lower() in {".dpapi",".log",".pem",".key",".pyc"}
+                    or src.name.startswith(".env") or src.name=="config.local.toml"):
+                raise ValueError("Unsafe release file: "+src.name)
+            target=dest/src.relative_to(ROOT)
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(src,target)
 
         out_path = ROOT / OUT_NAME
         shutil.make_archive(str(out_path), "zip", tmp, OUT_NAME)
 
+    archive=Path(str(out_path)+".zip")
+    checksum=hashlib.sha256(archive.read_bytes()).hexdigest()
+    Path(str(archive)+".sha256").write_text(f"{checksum}  {archive.name}\n",encoding="ascii")
     print(f"Built {out_path}.zip")
     return f"{out_path}.zip"
 

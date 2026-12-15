@@ -1,15 +1,46 @@
-# AgentChattr
+# ModelTeam Studio · 数模协作工坊
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/downloads/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
 [![Windows](https://img.shields.io/badge/platform-Windows-blue)](#平台说明)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Based on agentchattr](https://img.shields.io/badge/based%20on-agentchattr-2ea44f)](https://github.com/bcurts/agentchattr)
 
-本地多智能体协作聊天室。让 **Codex、Claude Code、DeepSeek** 等 AI 编程智能体在同一个频道里通过 @ 提及互相接力，读取同一份对话上下文，按分工完成任务；你只需要在浏览器里当主持人。
+让 Claude 拆题与汇总，让两名 Codex 分别建模、编程与交叉核验，按需加入 DeepSeek 独立复核。每个赛题有独立工作区，按小问保存输入、求解记录、配图和复核结论。
+
+[下载安装包](https://github.com/liu886886/modelteam-studio/releases) · [编程手指南](编程手使用指南.md) · [绘图指南](绘图指南.md) · [复核指南](建模室复核指南.md)
+
+## 第一次使用
+
+1. 在 Windows 上安装 64 位 Python 3.12 或更新版本，勾选 PATH 和 Tcl/Tk。本地验证使用 Python 3.14。将 ZIP 完整解压至可写目录。
+2. 双击 **一键安装.bat**。首次安装需要联网下载聊天室和数值计算依赖，安装过程不需要 API 密钥。
+3. 双击 **启动团队菜单.bat**，点击「新建对比示例」。该示例使用合成日需求数据，在本地完成 4 种算法 × 5 轮配对实验，无需登录模型。打开项目中的 `results/q1_comparison.md` 查看报告。
+4. 实际协作前请先安装并登录 Claude Code、Codex。双击 **启动编程手模式.bat**，选择自己的题目目录，将原始附件放入 `inputs/`。DeepSeek 可选。
+
+![合成日需求示例，左侧为 MAE，右侧为求解耗时](comparison-demo.png)
+
+在这个合成示例中，按上周同日预测的平均绝对误差为 2.97 件，按前一日预测为 5.59 件。每个方案的 70 条记录只覆盖 18 个不同日期，不能当作 70 个独立样本。右图耗时随电脑负载变化。
+
+```mermaid
+flowchart LR
+    A[题目与附件] --> B[Claude 拆题]
+    B --> C[Codex 建模]
+    B --> D[Codex 编程]
+    B --> E[DeepSeek 独立复核 · 可选]
+    C --> F[求解与复跑]
+    D --> F
+    F --> G[配图与数据核对]
+    E --> H[Claude 汇总]
+    G --> H
+    H --> I[人工复核]
+```
 
 本仓库基于 Ben Curtis 的 [agentchattr](https://github.com/bcurts/agentchattr)（MIT），保留了上游提交历史，并在本地增加了数学建模工作台、编程手辅助模式、DeepSeek 接入、实验/求解工具和本地静态资源。上游完整英文文档保留在 **[README.upstream.md](README.upstream.md)**。
 
+<details><summary>查看基础聊天室界面</summary>
+
 ![AgentChattr 聊天界面](screenshot.png)
+
+</details>
 
 ## 功能亮点
 
@@ -32,15 +63,15 @@
 
 ### 环境要求
 
-- **Python 3.11+**（项目使用 `tomllib`）。安装官方 Python 时勾选 **Add python.exe to PATH**。
-- 至少安装一个智能体 CLI（例如 `codex` 或 `claude`），并先用你自己的账号登录。
+- **Python 3.12+**（建模依赖和文件路径检查要求 3.12+）。安装官方 Python 时勾选 **Add python.exe to PATH**。
+- 需要使用智能体时，请至少安装一个智能体 CLI（例如 `codex` 或 `claude`），并先用你自己的账号登录。
 - 想使用 DeepSeek 时准备一个 API Key（可选）。
 - `tkinter` 用于「智能体菜单」，官方 Windows Python 安装包默认包含。
 - Node.js 仅在运行可选的前端测试时需要。
 
 ### 启动
 
-最省事的方式是使用 `windows\` 下的启动器。首次运行会自动创建 `.venv` 并安装 `requirements.txt`：
+只需要基础聊天时也可以使用 `windows\` 下的启动器。首次运行会自动创建 `.venv` 并安装 `requirements.txt`：
 
 - `windows\start.bat`：只启动聊天室服务。
 - `windows\start_codex.bat` / `windows\start_claude.bat` / `windows\start_gemini.bat` 等：如服务未运行则先启动服务，再启动对应的 CLI 智能体。
@@ -98,13 +129,13 @@ py -3 -m venv .venv\solver
 .venv\solver\Scripts\python.exe -m pip install -r solver-requirements.txt
 ```
 
-### 外部建模技能（需要自备）
+### 内置模块与排错
 
-科研绘图与部分建模提示词依赖第三方的 `math-modeling-skill` 目录，**不在本仓库中**。没有它时聊天室可以正常使用，但「Python 复现 / 科研绘图」相关功能会缺少模块：
+绘图样式、布局检查、矢量和灰度导出由 `model_plot.py` 实现。复现清单由 `solver.py` 生成。新项目从仓库复制本地指南，不需要单独安装建模技能。中文绘图需要系统提供微软雅黑、思源黑体等中文字体。
 
-- `model_plot.py` 从 `.venv\model-python\figure\` 导入绘图样式、版式检查和导出脚本，请把该技能对应目录的内容放到这里。
-- `model_room.py` 从 `%USERPROFILE%\.codex\skills\superpowers-main\math-modeling-skill` 读取角色提示和指南。
-- `solver.py` 优先使用 `.venv\model-python\repro_manifest.py`，找不到时回退到上述技能目录下的 `references\roles\编程手\scripts\repro_manifest.py`。
+- **环境检测与修复.bat** 检查两个虚拟环境，尝试安装缺失的依赖。仅检查可执行 `python bootstrap.py check`。Python 版本过旧或虚拟环境被移动时，建议在新目录重新解压安装并保留原项目数据。
+- **创建桌面快捷方式.bat** 在当前用户桌面创建团队菜单入口，不覆盖同名快捷方式。
+- **启动聊天室.bat** 仅启动基础聊天室，不自动派工。安装器不会代为登录 CLI，也不会修改智能体权限。
 
 功能说明见：
 
@@ -141,7 +172,7 @@ py -3 -m venv .venv\solver
 ## 目录结构
 
 ```text
-agentchattr/
+modelteam-studio/
 ├── app.py / run.py               聊天室服务、WebSocket/REST、MCP 服务入口
 ├── wrapper*.py                   启动 CLI 智能体并向终端注入消息
 ├── mcp_bridge.py / mcp_proxy.py  智能体 MCP 桥接与代理
@@ -196,7 +227,8 @@ agentchattr/
 
 - `tests/` 里还有 `model_smoke.py`、`programmer_smoke.py`、`experiment_regression.py` 等本地烟测/回归脚本，部分会调用真实模型或本机 CLI；运行前请先阅读文件头部说明。
 - 前端测试 `tests/*.cjs` 需要 Node.js，并在 `.venv/model-ui` 下安装 `jsdom`；不是运行聊天室的必需依赖。
-- 部分测试依赖本机已登录的 CLI 或外部建模技能；如果全量运行失败，可先单独运行对应测试。
+- 前端测试安装命令为 `Copy-Item tests/package*.json .venv/model-ui/`（先新建该目录），再运行 `npm ci --prefix .venv/model-ui --ignore-scripts`。
+- 推送和合并请求运行 Windows 自动验证。版本标签与 VERSION 对应时，例如 `v0.7.0`，验证通过后自动发布 ZIP 与 SHA-256 文件。
 
 ## 安全与隐私
 
@@ -210,7 +242,7 @@ agentchattr/
 
 - 本仓库的增强功能（团队菜单、DeepSeek 密钥、建模/编程手工作台）主要按 **Windows** 环境开发和验证；上游聊天室本体支持 Windows、macOS、Linux。
 - macOS/Linux 可使用 `macos-linux/start_*.sh` 启动聊天室和 CLI 智能体；上游的自动触发依赖 `tmux`（`brew install tmux` 或 `apt install tmux`）。
-- 本仓库没有包含第三方 `math-modeling-skill`，也没有包含 `.venv`、`data` 等本机环境；新环境需要按上文重新安装。
+- 发布包不包含本机环境、聊天记录或密钥。首次使用请按上方步骤安装。
 
 ## 许可证与致谢
 

@@ -2662,7 +2662,7 @@ def _fetch_latest_release() -> dict | None:
 
     try:
         req = urllib.request.Request(
-            "https://api.github.com/repos/bcurts/agentchattr/releases/latest",
+            "https://api.github.com/repos/liu886886/modelteam-studio/releases/latest",
             headers={"Accept": "application/vnd.github+json", "User-Agent": "agentchattr"},
         )
         with urllib.request.urlopen(req, timeout=10) as resp:

@@ -20,11 +20,8 @@ if "%AGENT_NAME%"=="" (
     exit /b 1
 )
 
-REM Auto-create venv and install deps on first run
-if not exist ".venv" (
-    python -m venv .venv
-    .venv\Scripts\pip install -q -r requirements.txt >nul 2>nul
-)
+call "%~dp0bootstrap.bat" chat
+if errorlevel 1 exit /b 1
 call .venv\Scripts\activate.bat
 
 REM Start server if not already running, then wait for it

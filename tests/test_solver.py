@@ -44,6 +44,10 @@ class SolverTest(unittest.TestCase):
     def test_success_and_stale(self):
         r=self.run_solver()
         self.assertEqual(r.returncode,0,r.stderr)
+        manifest=json.loads((self.p/"results/q1_manifest.json").read_text("utf8"))
+        self.assertEqual(manifest["runtime"]["name"],"python")
+        self.assertIn("dependencies",manifest["runtime"])
+        self.assertEqual(manifest["input_files"][0]["path"],"inputs/参数.csv")
         self.assertTrue(self.board.view()["rows"][0]["solver"]["ok"])
         self.approve()
         self.raw.write_text("3")

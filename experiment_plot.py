@@ -62,7 +62,7 @@ def render(prefix,scores,trials,plan):
         fig.canvas.draw()
         if any(label.get_window_extent().x0<0 for label in left.get_yticklabels()):
             raise ValueError("方案名过长，请使用较短英文标识")
-        from visual_qa import audit_layout
+        from model_plot import audit_layout
         issues=[msg for _,msg in audit_layout(fig)]
         if issues:
             raise ValueError(" / ".join(issues))

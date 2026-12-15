@@ -5,11 +5,8 @@ REM   e.g. start_kilo.bat anthropic/claude-sonnet-4-20250514
 REM   Omit the model to use Kilo's configured default.
 cd /d "%~dp0.."
 
-REM Auto-create venv and install deps on first run
-if not exist ".venv" (
-    python -m venv .venv
-    .venv\Scripts\pip install -q -r requirements.txt >nul 2>nul
-)
+call "%~dp0bootstrap.bat" chat
+if errorlevel 1 exit /b 1
 call .venv\Scripts\activate.bat
 
 REM Pre-flight: check that kilo CLI is installed

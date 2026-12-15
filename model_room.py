@@ -8,7 +8,6 @@ import os
 ROOT = Path(__file__).resolve().parent
 DEFAULT = ROOT.parent / "数学建模工作区"
 STATE = ROOT / "data" / "modeling"
-SKILL = Path.home() / ".codex/skills/superpowers-main/math-modeling-skill"
 FOLDERS = ("inputs", "src", "results", "figures", "paper", "review")
 LABELS = {"claude": "队长 · 统筹", "deepseek": "独立审题", "codex": "建模与推导"}
 COMMON = (
@@ -120,7 +119,7 @@ def instruction(base, slot):
     return COMMON + WORKERS[min(slot, 2) - 1] + solver_instruction() + plot_instruction() + REPORT + (
         "校验脚本须有独立参照、边界与退化例，检查单位、容差、重根和尺度变化。"
         "结果 CSV 不写计时或随机日期，固定种子重跑须字节一致。绘图表按键与结果表核对，说明变换和排除规则。"
-        f"按当前阶段按需参照 {SKILL.as_posix()}/SKILL.md 的角色和工具说明。"
+        f"按当前阶段参照 {ROOT.as_posix()}/编程手使用指南.md 和建模室复核指南.md。"
         "只读参考资料，不要启动额外智能体或越权操作。"
     )
 
@@ -140,7 +139,7 @@ def prepare(project, state=STATE):
         if not target.resolve().is_relative_to(project):
             raise ValueError(f"{folder} 指向项目外，请换一个独立文件夹。")
         target.mkdir(exist_ok=True)
-    files = [(project / "建模任务.md", ROOT / "model_task.md"), (project / "使用指南.md", SKILL / "使用指南.md")]
+    files = [(project / "建模任务.md", ROOT / "model_task.md"), (project / "使用指南.md", ROOT / "建模室复核指南.md")]
     for dst, src in files:
         if not dst.exists() and src.is_file():
             with dst.open("xb") as out:

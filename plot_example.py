@@ -3,7 +3,7 @@ from pathlib import Path
 import itertools
 import json
 import sys
-sys.path.insert(0,str(Path.home()/"Documents/Codex/AgentChattr"))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from model_plot import style, publish, plt, BLUE, INK, TEAL, RUST, GOLD, fingerprint
 import pandas as pd
 

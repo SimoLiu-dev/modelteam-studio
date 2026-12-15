@@ -1,0 +1,64 @@
+name: Windows verification and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python bootstrap.py install
+      - run: .venv/Scripts/python.exe -m unittest discover -s tests
+      - run: .venv/solver/Scripts/python.exe tests/figure_checks.py
+      - run: .venv/solver/Scripts/python.exe tests/experiment_regression.py
+      - name: Install UI test dependencies
+        run: |
+          New-Item -ItemType Directory .venv/model-ui -Force
+          Copy-Item tests/package*.json .venv/model-ui/
+          npm ci --prefix .venv/model-ui --ignore-scripts
+      - run: node tests/model_ui.cjs
+      - run: node tests/model_board_ui.cjs
+      - run: .venv/Scripts/python.exe tests/programmer_smoke.py --experiment ../modelteam-demo
+      - run: .venv/Scripts/python.exe tests/verify_demo.py ../modelteam-demo
+      - run: python build_release.py
+      - run: python tests/check_release.py
+      - name: Verify release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if ($env:GITHUB_REF_NAME -ne ('v' + (Get-Content VERSION -Raw).Trim())) { throw 'Version mismatch' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modelteam-windows
+          path: modelteam-studio-*.zip*
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: modelteam-windows
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes modelteam-studio-*.zip*
+        env:
+          GH_TOKEN: ${{ github.token }}

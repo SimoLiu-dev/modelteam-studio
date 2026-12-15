@@ -204,7 +204,7 @@ class Menu:
         self.project = tk.StringVar(value=str(model_room.DEFAULT if project == DEFAULT_PROJECT else project))
         self.counts = [2, 1, int(bool(deepseek_key.get_key()))]
         self.pool = ThreadPoolExecutor(max_workers=1)
-        root.title("AgentChattr  ·  智能体菜单")
+        root.title("ModelTeam Studio  ·  数模协作工坊")
         root.configure(bg="white")
         root.option_add("*Label.Background", "white")
         root.option_add("*Label.Foreground", INK)
@@ -383,7 +383,7 @@ class Menu:
         self.assist.configure(state="normal" if modeling else "disabled")
         self.demo.configure(state="normal" if modeling else "disabled")
         title = "编程手辅助模式" if self.programmer.get() else "数学建模室"
-        self.heading.configure(text=title if modeling else "AgentChattr")
+        self.heading.configure(text=title if modeling else "ModelTeam Studio")
         if modeling:
             self.auto.set(True)
         self.inputs.configure(state="normal" if modeling else "disabled")
@@ -426,10 +426,16 @@ if __name__ == "__main__":
     os.chdir(ROOT)
     window = tk.Tk()
     window.withdraw()
+    programmer_mode = sys.argv[1:]==["--programmer"]
+    if programmer_mode:
+        sys.argv.pop()
     if len(sys.argv) > 2 or (len(sys.argv) == 2 and not Path(sys.argv[1]).is_dir()):
         messagebox.showerror("AgentChattr", "请拖入一个项目文件夹，或直接双击启动。")
         sys.exit(1)
     menu = Menu(window, Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else DEFAULT_PROJECT)
+    if programmer_mode:
+        menu.programmer.set(True)
+        menu.render()
     window.update_idletasks()
     window.resizable(False, False)
     window.deiconify()

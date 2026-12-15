@@ -8,7 +8,7 @@ import math
 import os
 from pathlib import Path
 import re
-import runpy
+import platform
 import shutil
 import subprocess
 import sys
@@ -18,7 +18,6 @@ import uuid
 
 ROOT = Path(__file__).resolve().parent
 ENV = ROOT / ".venv/solver/Scripts/python.exe"
-SKILL = Path.home() / ".codex/skills/superpowers-main/math-modeling-skill/references/roles/编程手/scripts"
 PHASES = ("小样本", "正式求解", "核验")
 MARKER = "【Python复现】"
 
@@ -255,17 +254,15 @@ def execute(args):
                 raise ValueError("执行期间代码、输入副本或结果被改动")
             if any(digest(path)!=hashes[name] for name,path in files.items()):
                 raise ValueError("原始输入或代码在运行时已变动，请重跑")
-            helper = ROOT/".venv/model-python/repro_manifest.py"
-            if not helper.is_file():
-                helper = SKILL/"repro_manifest.py"
-            build = runpy.run_path(str(helper))["build_manifest"]
             deps = {d.metadata["Name"]:d.version for d in importlib.metadata.distributions() if d.metadata["Name"]}
-            data = build([root/n for n in inputs],args.seed,{"question":q,"timeout":args.timeout},
-                         command,[],dependencies=deps)
-            for entry,name in zip(data["input_files"],inputs):
-                entry["path"] = name
-                if entry["sha256"] != hashes[name]:
+            data = dict(schema_version=1,random_seed=args.seed,key_parameters=dict(question=q,timeout=args.timeout),
+                        command=command,input_files=[],runtime=dict(name="python",version=platform.python_version(),
+                        platform=platform.platform(),dependencies=deps))
+            for name in inputs:
+                path=checked_file(root,name)
+                if digest(path) != hashes[name]:
                     raise ValueError("输入文件版本不一致")
+                data["input_files"].append(dict(path=name,sha256=hashes[name],size_bytes=path.stat().st_size))
             data["artifacts"] = dict(hashes)
             data["checker"] = {"rows":log["rows"], "metrics":log.get("metrics",{})}
             # The private work directory on Windows has owner-only inheritance.

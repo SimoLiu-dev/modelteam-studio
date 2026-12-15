@@ -42,7 +42,8 @@ def room_ready():
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with client.open(ROOM, timeout=1) as response:
-            if b"<title>agentchattr</title>" not in response.read(8192):
+            page = response.read(8192)
+            if b"<title>agentchattr</title>" not in page and b'<meta name="application-name" content="agentchattr">' not in page:
                 raise RuntimeError("8300 端口已被其他应用占用。")
         return True
     except OSError:

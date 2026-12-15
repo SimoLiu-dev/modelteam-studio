@@ -5,20 +5,15 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 import warnings
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT/".venv/model-python/figure"))
 os.environ.setdefault("MPLBACKEND","Agg")
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.container import BarContainer
-from setup_style import setup_style
-from visual_qa import audit_layout
-from export_figure import export_figure
+from matplotlib.font_manager import fontManager
 from PIL import Image
 
 INK, BLUE, TEAL, GOLD, RUST = "#142F46","#1465A7","#007B73","#F1BC53","#B54A22"
@@ -26,14 +21,62 @@ PALETTE = [BLUE, RUST, TEAL, "#7353A5","#A55D83", GOLD]
 
 
 def style():
-    setup_style(journal="general",lang="zh",use_sciplots=False,constrained_layout=False)
-    mpl.rcParams.update({"font.family":["Microsoft YaHei","DejaVu Sans"],"font.size":9,
+    available={f.name for f in fontManager.ttflist}
+    fonts=[f for f in ("Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC","SimHei","SimSun") if f in available][:1]+["DejaVu Sans"]
+    mpl.rcParams.update({"font.family":fonts,"font.size":9,"pdf.fonttype":42,"svg.fonttype":"path",
         "text.color":INK,"axes.labelcolor":INK,"axes.edgecolor":"#8394A4","axes.spines.top":False,
         "axes.spines.right":False,"axes.linewidth":.65,"axes.labelsize":9,"axes.titlesize":10,
         "axes.prop_cycle":mpl.cycler(color=PALETTE),"xtick.color":"#42576A","ytick.color":"#42576A",
         "xtick.labelsize":8,"ytick.labelsize":8,"xtick.major.size":3,"ytick.major.size":3,
         "lines.linewidth":1.65,"grid.color":"#DCE4E9","grid.linewidth":.6,"axes.axisbelow":True,
         "legend.frameon":False,"savefig.bbox":None,"figure.facecolor":"white","axes.facecolor":"white"})
+
+
+def audit_layout(fig):
+    """Inspect visible text after rendering. Hidden ticks can be outside the plot."""
+    fig.canvas.draw()
+    renderer=fig.canvas.get_renderer()
+    issues=[]
+    texts=list(fig.texts)
+    for ax in fig.axes:
+        if not ax.get_visible() or not ax.axison:
+            continue
+        for axis in (ax.xaxis,ax.yaxis):
+            lo,hi=sorted(axis.get_view_interval())
+            visible=[t.label1 for t in axis.get_major_ticks() if lo<=t.get_loc()<=hi and t.label1.get_visible()]
+            texts.extend(visible)
+            labels=[v.get_window_extent(renderer) for v in visible if v.get_text()]
+            if any(a.overlaps(b) for i,a in enumerate(labels) for b in labels[i+1:]):
+                issues.append(("ticks","刻度文字重叠，请减少刻度或加宽画布"))
+    for ax in fig.axes:
+        if ax.get_visible():
+            texts.extend(ax.texts)
+            if ax.axison:
+                texts.extend([ax.title,ax.xaxis.label,ax.yaxis.label,ax.xaxis.offsetText,ax.yaxis.offsetText])
+            if ax.get_legend() is not None:
+                texts.extend(ax.get_legend().get_texts())
+    bounds=fig.bbox.padded(1)
+    for obj in texts:
+        if not obj.get_visible() or not obj.get_text().strip():
+            continue
+        box=obj.get_window_extent(renderer)
+        if not bounds.contains(box.x0,box.y0) or not bounds.contains(box.x1,box.y1):
+            issues.append(("crop","文字超出画布："+obj.get_text()[:30]))
+    return issues
+
+
+def export_figure(fig,prefix,*,dpi,tight=False,grayscale_preview=True):
+    files=[]
+    for ext in ("svg","pdf","png"):
+        dest=Path(prefix+"."+ext)
+        fig.savefig(dest,dpi=dpi,bbox_inches="tight" if tight else None,facecolor="white")
+        files.append(dest)
+    if grayscale_preview:
+        gray=Path(prefix+"_grayscale.png")
+        with Image.open(files[-1]) as im:
+            im.convert("L").save(gray,dpi=(dpi,dpi))
+        files.append(gray)
+    return files
 
 
 def validate(fig):
