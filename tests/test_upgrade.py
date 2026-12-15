@@ -18,7 +18,7 @@ class Upgrade(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root=Path(tmp.name)
+        self.root=Path(tmp.name).resolve()  # Windows TEMP can contain an 8.3 alias.
         self.q=self.root/"codex-2_queue.jsonl"
 
     def test_recovery(self):

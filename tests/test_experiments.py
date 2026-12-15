@@ -105,7 +105,7 @@ class Pipeline(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root=Path(temp.name)
+        root=Path(temp.name).resolve()  # Match the CLI even if TEMP uses a short path.
         self.p=root/"demo"
         demo_experiment.create(self.p)
         self.store=MessageStore(str(root/"chat.jsonl"))
