@@ -48,6 +48,7 @@ INCLUDE_FILES = [
     "VERSION",
     "screenshot.png",
     "comparison-demo.png",
+    "workbench.png",
     "gang.gif",
 ]
 

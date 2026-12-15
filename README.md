@@ -9,6 +9,8 @@
 
 [下载安装包](https://github.com/liu886886/modelteam-studio/releases) · [编程手指南](编程手使用指南.md) · [绘图指南](绘图指南.md) · [复核指南](建模室复核指南.md)
 
+![编程手面板，展示多方案配置、脚本预检与复核后的排名](workbench.png)
+
 ## 第一次使用
 
 1. 在 Windows 上安装 64 位 Python 3.12 或更新版本，勾选 PATH 和 Tcl/Tk。本地验证使用 Python 3.14。将 ZIP 完整解压至可写目录。

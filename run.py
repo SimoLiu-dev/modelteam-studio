@@ -124,7 +124,7 @@ def main():
                 '<script src="/static/mathlib/katex.min.js"></script>'
                 '<script src="/static/model.js?v=5"></script>'
                 '<script src="/static/model-board.js?v=11"></script>'
-                '<link rel="stylesheet" href="/static/programmer.css?v=5">'
+                '<link rel="stylesheet" href="/static/programmer.css?v=6">'
                 '<script src="/static/programmer.js?v=8"></script>')
         injected = html.replace(
             "</head>",
