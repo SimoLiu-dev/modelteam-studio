@@ -1,6 +1,7 @@
 """Rules store — shared working style for agents. Agents propose, humans approve."""
 
 import json
+import room_io
 import time
 import threading
 import uuid
@@ -36,9 +37,14 @@ class RuleStore:
                 self._rules = raw
                 self._migrate_legacy()
                 self._epoch = 1
+            else:
+                raise ValueError("Invalid rule file")
+            if not isinstance(self._rules,list) or not isinstance(self._epoch,int):
+                raise ValueError("Invalid rule data")
             if self._rules:
                 self._next_id = max(d["id"] for d in self._rules) + 1
-        except (json.JSONDecodeError, KeyError):
+        except (ValueError, TypeError, KeyError, AttributeError):
+            room_io.quarantine(self._path)
             self._rules = []
 
     def _migrate_legacy(self):
@@ -63,7 +69,7 @@ class RuleStore:
             "epoch": self._epoch,
             "rules": self._rules,
         }
-        self._path.write_text(
+        room_io.atomic(self._path,
             json.dumps(data, indent=2, ensure_ascii=False) + "\n",
             "utf-8",
         )
@@ -219,6 +225,7 @@ class RuleStore:
         """Bump epoch so all agents re-inject rules on next trigger."""
         with self._lock:
             self._bump_epoch()
+            self._save()
 
     def clear_remind(self):
         """No-op — remind is now epoch-based, not flag-based."""

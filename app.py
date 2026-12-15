@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import room_io
+import os
 import re as _re
 import sys
 import threading
@@ -78,14 +80,15 @@ def _load_hats():
     if p.exists():
         try:
             agent_hats = json.loads(p.read_text("utf-8"))
-        except Exception:
+        except ValueError:
+            room_io.quarantine(p)
             agent_hats = {}
 
 
 def _save_hats():
     p = _hats_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(agent_hats), "utf-8")
+    room_io.atomic(p,json.dumps(agent_hats), "utf-8")
 
 
 def _sanitize_svg(svg: str) -> str:
@@ -156,9 +159,11 @@ def _load_settings():
     if p.exists():
         try:
             saved = json.loads(p.read_text("utf-8"))
+            if not isinstance(saved,dict):
+                raise ValueError("settings must be an object")
             room_settings.update(saved)
-        except Exception:
-            pass
+        except ValueError:
+            room_io.quarantine(p)
     # settings.json is hand-editable, so the file bypasses every check the
     # live update path applies. Re-normalise on load rather than trust it.
     room_settings["subtitle"] = normalize_room_subtitle(room_settings.get("subtitle")) or ""
@@ -172,7 +177,7 @@ def _load_settings():
 def _save_settings():
     p = _settings_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(room_settings, indent=2), "utf-8")
+    room_io.atomic(p,json.dumps(room_settings, indent=2), "utf-8")
 
 
 def _extract_agent_token(request: Request) -> str:
@@ -215,7 +220,7 @@ def _install_security_middleware(token: str, cfg: dict):
             # Images keep their public preview URLs. Other attachments require
             # the browser session token, like the rest of the API.
             public_image = path.startswith("/uploads/") and Path(path).suffix.lower() in IMAGE_UPLOAD_EXTS
-            if path == "/" or path.startswith(("/static/", "/api/roles")) or public_image:
+            if path == "/" or path.startswith("/static/") or (path == "/api/roles" and request.method == "GET") or public_image:
                 return await call_next(request)
 
             # Agent registration/heartbeat: loopback only (no remote agent minting).
@@ -389,7 +394,7 @@ def configure(cfg: dict, session_token: str = ""):
                             else:
                                 mcp_bridge._activity[name] = False  # auto-expire
 
-                # Crash timeout: if a wrapper hasn't heartbeated for 60s,
+                # Crash timeout: if a wrapper hasn't heartbeated for 15s,
                 # it's dead — deregister it to free the slot.
                 _CRASH_TIMEOUT = 15
                 registered = set(registry.get_all_names())
@@ -827,7 +832,8 @@ async def _handle_new_message(msg: dict):
         if not mcp_bridge.is_online(target):
             store.add("system", f"{target} appears offline — message queued.", msg_type="system", channel=channel)
         if agents.is_available(target):
-            await agents.trigger(target, message=chat_msg, channel=channel, prompt=custom_prompt)
+            await agents.trigger(target, message=chat_msg, channel=channel, prompt=custom_prompt,
+                                 message_id=msg.get("id"))
 
 
 # --- broadcasting ---
@@ -1053,8 +1059,20 @@ async def websocket_endpoint(websocket: WebSocket):
         return
 
     await websocket.accept()
-    _attach_page_writer(websocket)
+    writer = _attach_page_writer(websocket)
     ws_clients.add(websocket)
+    try:
+        await _page_events(websocket)
+    finally:
+        ws_clients.discard(websocket)
+        websocket._page_writer_stop()
+        try:
+            await asyncio.wait_for(asyncio.gather(writer,return_exceptions=True),1)
+        except TimeoutError:
+            log.warning("Page writer did not drain within one second")
+
+
+async def _page_events(websocket):
 
     # Send settings
     await websocket.send_text(json.dumps({"type": "settings", "data": room_settings}))
@@ -1098,7 +1116,10 @@ async def websocket_endpoint(websocket: WebSocket):
 
     # Send history (per channel based on history_limit)
     limit_val = room_settings.get("history_limit", "all")
-    count = 10000 if limit_val == "all" else int(limit_val)
+    try:
+        count = 10000 if limit_val == "all" else max(1,min(10000,int(limit_val)))
+    except (TypeError,ValueError):
+        count = 10000
     
     history = []
     for ch in room_settings["channels"]:
@@ -1122,12 +1143,27 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             raw = await websocket.receive_text()
-            event = json.loads(raw)
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(event,dict):
+                continue
+            if event.get("type")=="message":
+                if not isinstance(event.get("text",""),str) or not isinstance(event.get("channel","general"),str):
+                    continue
+                if event.get("reply_to") is not None:
+                    try:
+                        event["reply_to"]=int(event["reply_to"])
+                    except (ValueError,TypeError,OverflowError):
+                        continue
 
             if event.get("type") == "message":
                 text = event.get("text", "").strip()
                 attachments = event.get("attachments", [])
-                sender = event.get("sender") or room_settings.get("username", "user")
+                sender = room_settings.get("username", "user")
+                if sender.lower()=="system" or (registry and registry.is_agent_family(sender)):
+                    sender = "user"
                 channel = event.get("channel", "general")
 
                 if not text and not attachments:
@@ -1142,7 +1178,7 @@ async def websocket_endpoint(websocket: WebSocket):
                         await broadcast_clear(channel=channel)
                         continue
                     if cmd == "/continue":
-                        router.continue_routing()
+                        router.continue_routing(channel)
                         store.add("system", "Resuming agent conversation...", msg_type="system", channel=channel)
                         await broadcast_status()
                         continue
@@ -1445,10 +1481,6 @@ async def websocket_endpoint(websocket: WebSocket):
     except Exception:
         ws_clients.discard(websocket)
         log.exception("WebSocket error")
-    finally:
-        stop = getattr(websocket, "_page_writer_stop", None)
-        if stop:
-            stop()
 
 
 # --- REST endpoints ---
@@ -1513,7 +1545,7 @@ async def export_history():
     import archive as _archive
     import time as _time
     try:
-        zip_bytes = _archive.build_export(
+        zip_bytes = await asyncio.to_thread(_archive.build_export,
             store, jobs, rules, summaries,
             app_version=config.get("server", {}).get("version", ""),
         )
@@ -1533,7 +1565,7 @@ async def import_history(file: UploadFile = File(...)):
     import archive as _archive
     if not file.filename or not file.filename.lower().endswith(".zip"):
         return JSONResponse({"error": "unsupported file type: expected .zip"}, status_code=400)
-    content = await file.read()
+    content = await file.read(_archive.MAX_IMPORT_SIZE+1)
     if len(content) > _archive.MAX_IMPORT_SIZE:
         return JSONResponse(
             {"error": f"file too large (max {_archive.MAX_IMPORT_SIZE // 1024 // 1024}MB)"},
@@ -2059,15 +2091,12 @@ async def resolve_job_message(job_id: int, msg_index: int, request: Request):
     """Resolve a suggestion message (accept/dismiss)."""
     body = await request.json()
     resolution = body.get("resolution", "dismissed")
-    job = jobs.get(job_id)
-    if not job:
+    try:
+        job, msg = jobs.resolve_message(job_id,msg_index,resolution)
+    except KeyError:
         return JSONResponse({"error": "not found"}, status_code=404)
-    msgs = job.get("messages", [])
-    if msg_index < 0 or msg_index >= len(msgs):
+    except IndexError:
         return JSONResponse({"error": "invalid message index"}, status_code=400)
-    msg = msgs[msg_index]
-    msg["resolved"] = resolution
-    jobs._save()
 
     # If accepted, trigger the suggesting agent with context
     if resolution == "accepted" and msg.get("sender"):
@@ -2194,6 +2223,15 @@ async def register_agent(request: Request):
                 "new_name": renamed["new"],
             })
             asyncio.run_coroutine_threadsafe(_broadcast(rename_event), _event_loop)
+    import os
+    if os.environ.get("AGENTCHATTR_MODEL_PROJECT"):
+        import model_room
+        label = model_room.role(base, result["slot"])
+        if label:
+            mcp_bridge.set_role(result["name"], label)
+    lead_role = config["agents"][base].get("lead_role")
+    if lead_role and result["slot"] == 1 and not mcp_bridge.get_role(result["name"]):
+        mcp_bridge.set_role(result["name"], lead_role)
     # Broadcast pending_instance event so UI can show naming lightbox
     if result.get("state") == "pending" and _event_loop:
         pending_event = json.dumps({
@@ -2360,7 +2398,9 @@ async def open_path(body: dict):
     if not path:
         return JSONResponse({"error": "no path"}, status_code=400)
 
-    p = Path(path)
+    p = room_io.local_path(path, config)
+    if p is None:
+        return JSONResponse({"error":"仅允许打开当前项目或附件目录"},status_code=403)
     try:
         if sys.platform == "win32":
             if p.is_file():
@@ -2694,8 +2734,8 @@ async def serve_upload(filename: str):
     if not filepath.is_relative_to(upload_dir.resolve()):
         return JSONResponse({"error": "invalid path"}, status_code=400)
     if filepath.is_file():
-        if filepath.suffix.lower() in IMAGE_UPLOAD_EXTS:
-            return FileResponse(filepath)
+        if filepath.suffix.lower() in IMAGE_UPLOAD_EXTS - {".svg"}:
+            return FileResponse(filepath, headers={"X-Content-Type-Options":"nosniff"})
         # Documents are downloads, never executable same-origin pages.
         return FileResponse(filepath, media_type="application/octet-stream",
                             filename=filepath.name,

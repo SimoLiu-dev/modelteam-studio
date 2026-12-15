@@ -8,6 +8,7 @@ Thread-safe: a single threading.Lock guards all mutations.
 
 import colorsys
 import json
+import room_io
 import secrets
 import threading
 import time
@@ -82,13 +83,11 @@ class RuntimeRegistry:
         """Persist renames to disk. Must be called outside the lock."""
         try:
             self._data_dir.mkdir(parents=True, exist_ok=True)
-            tmp = self._renames_path().with_suffix(".tmp")
             with self._lock:
                 data = dict(self._renames)
-            tmp.write_text(json.dumps(data), "utf-8")
-            tmp.replace(self._renames_path())
+                room_io.atomic(self._renames_path(), json.dumps(data))
         except Exception:
-            pass
+            room_io.log.exception("Registry persistence failed")
 
     # --- Instance persistence (survives server restart) ---
 
@@ -108,11 +107,9 @@ class RuntimeRegistry:
                     "instances": {n: _inst_full(i) for n, i in self._instances.items()},
                     "reclaimable": {n: _inst_full(i) for n, i in self._reclaimable.items()},
                 }
-            tmp = self._instances_path().with_suffix(".tmp")
-            tmp.write_text(json.dumps(data), "utf-8")
-            tmp.replace(self._instances_path())
+                room_io.atomic(self._instances_path(), json.dumps(data))
         except Exception:
-            pass
+            room_io.log.exception("Registry persistence failed")
 
     def _load_instances(self):
         p = self._instances_path()

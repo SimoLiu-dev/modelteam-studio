@@ -34,6 +34,29 @@ class HistoryDeliveryTests(unittest.TestCase):
                             'ws_clients': set()}.items():
             self.stack.enter_context(patch.object(app, name, value))
 
+    def test_resume_current_channel(self):
+        from router import Router
+        r=Router(["claude","codex"],max_hops=1)
+        for ch in ["q1","general"]:
+            for _ in range(2):
+                r.get_targets("claude","@codex",ch)
+            self.assertTrue(r.is_paused(ch))
+        frames=iter([{"type":"message","text":"/continue","channel":"q1"},
+                     {"type":"message","text":"hello","channel":"q1","sender":"claude"}])
+        class WS:
+            query_params={"token":"test"}
+            async def accept(self): pass
+            async def send_text(self,text): pass
+            async def receive_text(self):
+                obj=next(frames,None)
+                if obj is None: raise WebSocketDisconnect()
+                return json.dumps(obj)
+        with patch.object(app,"router",r):
+            asyncio.run(app.websocket_endpoint(WS()))
+        self.assertTrue(r.is_paused("general"))
+        self.assertFalse(r.is_paused("q1"))
+        self.assertEqual(self.messages.get_recent(1)[0]["sender"],"user")
+
     def read_connection(self, interrupt=False):
         frames = []
         class Socket:

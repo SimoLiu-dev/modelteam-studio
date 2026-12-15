@@ -1,6 +1,7 @@
 """JSONL message persistence for the chat room with observer callbacks."""
 
 import json
+import room_io
 import os
 import time
 import threading
@@ -41,12 +42,16 @@ class MessageStore:
                 try:
                     msg = json.loads(line)
                     # Preserve persisted ID; fall back to line number for legacy data
+                    if not isinstance(msg,dict) or type(msg.get("id",i)) is not int:
+                        raise ValueError("Invalid message id")
                     if "id" not in msg:
                         msg["id"] = i
                     if msg["id"] > max_id:
                         max_id = msg["id"]
                     self._messages.append(msg)
-                except json.JSONDecodeError:
+                except ValueError:
+                    with self._path.with_suffix(".rejected.jsonl").open("a",encoding="utf8") as bad:
+                        bad.write(line+"\n")
                     continue
         self._next_id = max_id + 1
 
@@ -113,11 +118,7 @@ class MessageStore:
 
     def _rewrite(self):
         """Rewrite the full JSONL file from memory (used after bulk edits)."""
-        with open(self._path, "w", encoding="utf-8") as f:
-            for m in self._messages:
-                f.write(json.dumps(m, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+        room_io.atomic(self._path, "".join(json.dumps(m, ensure_ascii=False)+"\n" for m in self._messages))
 
     def get_by_id(self, msg_id: int) -> dict | None:
         with self._lock:
@@ -198,11 +199,7 @@ class MessageStore:
 
     def _rewrite_jsonl(self):
         """Rewrite the JSONL file from current in-memory messages."""
-        with open(self._path, "w", encoding="utf-8") as f:
-            for m in self._messages:
-                f.write(json.dumps(m, ensure_ascii=False) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+        room_io.atomic(self._path, "".join(json.dumps(m, ensure_ascii=False)+"\n" for m in self._messages))
 
     def clear(self, channel: str | None = None):
         """Wipe messages and rewrite the log file.
@@ -220,7 +217,7 @@ class MessageStore:
                     self._save_todos()
             else:
                 self._messages.clear()
-                self._path.write_text("")
+                room_io.atomic(self._path,"")
                 self._todos.clear()
                 self._save_todos()
 
@@ -281,11 +278,12 @@ class MessageStore:
             try:
                 raw = json.loads(self._todos_path.read_text("utf-8"))
                 self._todos = {int(k): v for k, v in raw.items()}
-            except Exception:
+            except (ValueError,TypeError,AttributeError):
+                room_io.quarantine(self._todos_path)
                 self._todos = {}
 
     def _save_todos(self):
-        self._todos_path.write_text(
+        room_io.atomic(self._todos_path,
             json.dumps({str(k): v for k, v in self._todos.items()}, indent=2),
             "utf-8"
         )

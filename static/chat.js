@@ -260,6 +260,8 @@ function init() {
 }
 
 function renderMarkdown(text) {
+    const math = window.modelMath?.(text);
+    if (math) text = math.source;
     // Protect Windows paths from escape replacement (e.g. \tests → tab, \new → newline)
     const pathSlots = [];
     text = text.replace(/[A-Z]:[\\\/][\w\-.\\ \/]+/g, (m) => {
@@ -293,7 +295,14 @@ function renderMarkdown(text) {
     html = colorMentions(html);
     html = linkifyUrls(html);
     html = linkifyPaths(html);
-    return html;
+    if (!window.DOMPurify) return escapeHtml(text);
+    html = DOMPurify.sanitize(html, {
+        ALLOWED_TAGS: ['p','a','em','strong','code','pre','span','ul','ol','li','hr','br','blockquote','del','table','thead','tbody','tr','th','td','h1','h2','h3','h4','h5','h6','img','sup','sub'],
+        ALLOWED_ATTR: ['href','src','alt','title','class','rel','start','align'],
+        ALLOW_DATA_ATTR: false,
+        ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|\/(?!\/))/i
+    });
+    return math ? math.restore(html) : html;
 }
 
 function linkifyUrls(html) {
@@ -320,17 +329,22 @@ function linkifyPaths(html) {
     // Windows paths: E:\foo\bar or E:/foo/bar
     html = html.replace(/(?<!["=\/])([A-Z]):[\\\/][\w\-.\\ \/]+/g, (match) => {
         const escaped = match.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        return `<a class="file-link" href="#" onclick="openPath('${escaped}'); return false;" title="Open in file manager">${match}</a>`;
+        return `<a class="file-link" href="#" title="Open in file manager">${match}</a>`;
     });
     // Unix paths: /Users/..., /home/..., /tmp/..., /opt/..., /var/..., /etc/...
     if (serverPlatform !== 'win32') {
         html = html.replace(/(?<!["=\w])(\/(?:Users|home|tmp|opt|var|etc|usr)\/[\w\-.\/ ]+)/g, (match) => {
             const escaped = match.replace(/'/g, "\\'");
-            return `<a class="file-link" href="#" onclick="openPath('${escaped}'); return false;" title="Open in file manager">${match}</a>`;
+            return `<a class="file-link" href="#" title="Open in file manager">${match}</a>`;
         });
     }
     return html;
 }
+
+document.addEventListener('click',event=>{
+    const link=event.target.closest?.('a.file-link');
+    if(link) { event.preventDefault(); openPath(link.textContent); }
+});
 
 async function openPath(path) {
     try {
@@ -727,6 +741,7 @@ function handleServerEvent(event) {
     }
 }
 
+let retryDelay=1000;
 function connectWebSocket() {
     if (liveAnchor && liveAnchor.isConnected) liveAnchor.remove();
     liveAnchor = null;
@@ -742,23 +757,34 @@ function connectWebSocket() {
 
     ws.onopen = () => {
         console.log('WebSocket connected');
+        window.fetchAllActiveSessions?.();
         if (reconnectTimer) {
             clearTimeout(reconnectTimer);
             reconnectTimer = null;
         }
     };
 
-    ws.onmessage = (e) => handleServerEvent(JSON.parse(e.data));
+    ws.onmessage = (e) => {
+        let event;
+        try { event=JSON.parse(e.data); } catch { return; }
+        if(event?.type==='history_complete') {
+            retryDelay=1000;
+            sessionStorage.removeItem('room-reloaded');
+        }
+        if(event && typeof event.type==='string') handleServerEvent(event);
+    };
 
     ws.onclose = (e) => {
         // Server sends 4003 when session token is invalid (server restarted).
         // Auto-reload to pick up the fresh token from the new HTML page.
         if (e.code === 4003) {
             console.warn('Session token rejected (server restarted?) — reloading page...');
-            location.reload();
-            return;
+            if (!sessionStorage.getItem('room-reloaded')) {
+                sessionStorage.setItem('room-reloaded','1');
+                location.reload();
+                return;
+            }
         }
-        console.log('Disconnected, reconnecting in 2s...');
         soundEnabled = false;  // suppress sounds during reconnect history replay
         historyGeneration++;
         historyScheduled = false;
@@ -767,7 +793,8 @@ function connectWebSocket() {
         pendingHistory = [];
         pendingLiveEvents = [];
         setHistoryIndicator(true);
-        reconnectTimer = setTimeout(connectWebSocket, 2000);
+        reconnectTimer = setTimeout(connectWebSocket, retryDelay*(.8+.4*Math.random()));
+        retryDelay=Math.min(30000,retryDelay*2);
     };
 
     ws.onerror = (err) => {
@@ -1034,13 +1061,16 @@ function appendMessage(msg, options = {}) {
                 choicesHtml = `<div class="decision-choices"><div class="decision-resolved">You chose: <strong>${escapeHtml(meta.chosen || '')}</strong></div></div>`;
             } else {
                 choicesHtml = '<div class="decision-choices">' + choicesList.map(c =>
-                    `<button class="decision-choice" onclick="resolveDecision(${msg.id}, '${escapeHtml(c).replace(/'/g, "\\'")}')">${escapeHtml(c)}</button>`
+                    `<button class="decision-choice" type="button">${escapeHtml(c)}</button>`
                 ).join('') + '</div>';
             }
         }
         el.innerHTML = `<div class="todo-strip"></div>${isSelf ? '' : avatarHtml}<div class="chat-bubble" style="--bubble-color: ${senderColor}">${replyHtml}<div class="bubble-header"><span class="msg-sender" style="color: ${senderColor}">${escapeHtml(msg.sender)}</span>${rolePillHtml}<span class="msg-time">${msg.time || ''}</span><span class="msg-num">#${msg.id}</span></div><div class="msg-text">${textHtml}</div>${choicesHtml}${attachmentsHtml}<button class="convert-job-pill" onclick="startJobFromMessage(${msg.id}); event.stopPropagation();" title="Convert to job">convert to job</button><button class="bubble-copy" onclick="copyMessage(${msg.id}, event)" title="Copy message"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div><div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">reply</button><button class="todo-hint" onclick="todoCycle(${msg.id}); event.stopPropagation();">${statusLabel}</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="Delete">del</button></div>`;
         if (todoStatus) el.classList.add('msg-todo', `msg-todo-${todoStatus}`);
         if (msg.metadata?.session_output) el.classList.add('session-output');
+        el.querySelectorAll('.decision-choices button.decision-choice').forEach((button,index)=>{
+            button.addEventListener('click',()=>resolveDecision(msg.id,choicesList[index]));
+        });
 
         // Add copy buttons to code blocks
         addCodeCopyButtons(el);
@@ -2548,6 +2578,11 @@ function updateSendButton() {
 function sendMessage() {
     const input = document.getElementById('input');
     let text = input.value.trim();
+    const codingTask = text.match(/^@claude\s*【(q[1-9][0-9]{0,2}) · (?:求解|对比实验|绘图|复核)】(?:【Python复现】)?【编程手·/);
+    if (codingTask && codingTask[1] !== activeChannel) {
+        alert('这份编程手草稿属于 ' + codingTask[1] + '，请切回对应频道再发送。');
+        return;
+    }
 
     if (channelUploads > 0 || (!text && pendingAttachments.length === 0)) return;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -2557,7 +2592,7 @@ function sendMessage() {
 
     // Prepend active mention toggles if the message doesn't already mention them
     // Skip for non-broadcast slash commands (e.g. /clear, /continue)
-    let skipMentions = false;
+    let skipMentions = !!codingTask;
     if (text.startsWith('/')) {
         const cmdWord = text.split(/\s/)[0].toLowerCase();
         const matchedCmd = SLASH_COMMANDS.find(c => c.cmd.startsWith(cmdWord) || cmdWord.startsWith(c.cmd.split(/\s/)[0]));

@@ -19,7 +19,10 @@ How it works:
 """
 
 import json
+import room_io
+import re
 import os
+import subprocess
 import shutil
 import sys
 import threading
@@ -57,8 +60,8 @@ def _write_json_mcp_settings(config_file: Path, url: str, transport: str = "http
     if config_file.exists():
         try:
             existing = json.loads(config_file.read_text("utf-8"))
-        except Exception:
-            pass
+        except ValueError as exc:
+            raise ValueError(f"Invalid MCP configuration: {config_file}") from exc
     servers = existing.get("mcpServers", {})
     # Default: Gemini-style "httpUrl" for HTTP. Override with http_key="url"
     # for providers that follow the standard MCP shape (e.g. CodeBuddy).
@@ -78,7 +81,7 @@ def _write_json_mcp_settings(config_file: Path, url: str, transport: str = "http
     security["folderTrust"] = folder_trust
     existing["security"] = security
 
-    config_file.write_text(json.dumps(existing, indent=2) + "\n", "utf-8")
+    room_io.write_config(config_file, existing)
     return config_file
 
 
@@ -160,7 +163,7 @@ _BUILTIN_DEFAULTS: dict[str, dict] = {
     },
 }
 
-_VALID_INJECT_MODES = {"settings_file", "env", "flag", "proxy_flag", "env_content"}
+_VALID_INJECT_MODES = {"settings_file", "env", "flag", "proxy_flag", "env_content", "codex_http"}
 
 
 def _provider_from_command(command: object) -> str:
@@ -309,6 +312,20 @@ def _apply_mcp_inject(
         payload = {"mcp": {SERVER_NAME: entry}}
         inject_env[env_var] = json.dumps(payload)
 
+    elif mode == "codex_http":
+        inject_env["AGENTCHATTR_TOKEN"] = token
+        options = {
+            "url": server_url,
+            "bearer_token_env_var": "AGENTCHATTR_TOKEN",
+            "required": True,
+            "startup_timeout_sec": 30,
+            "enabled_tools": ["chat_read", "chat_send", "chat_who"],
+        }
+        for tool in options["enabled_tools"]:
+            options[f"tools.{tool}.approval_mode"] = "approve"
+        for key, value in options.items():
+            launch_args.extend(["-c", f"mcp_servers.agentchattr.{key}={json.dumps(value)}"])
+
     elif mode == "proxy_flag":
         # Pass the proxy URL as CLI flags (e.g. codex -c ...)
         template = inject_cfg.get("mcp_proxy_flag_template",
@@ -338,8 +355,8 @@ def _ensure_gemini_folder_trusted(project_dir: Path) -> None:
         if trusted_file.exists():
             try:
                 data = json.loads(trusted_file.read_text("utf-8"))
-            except Exception:
-                data = {}
+            except ValueError as exc:
+                raise ValueError("Invalid trusted folders file") from exc
 
         folder_key = str(project_dir)
         if data.get(folder_key) == "TRUST_FOLDER":
@@ -347,7 +364,7 @@ def _ensure_gemini_folder_trusted(project_dir: Path) -> None:
 
         data[folder_key] = "TRUST_FOLDER"
         trusted_file.parent.mkdir(parents=True, exist_ok=True)
-        trusted_file.write_text(json.dumps(data, indent=2) + "\n", "utf-8")
+        room_io.write_config(trusted_file, data)
         print(f"  Trusted folder for Gemini MCPs: {folder_key}")
     except Exception as exc:
         print(f"  Warning: could not update Gemini trusted folders: {exc}")
@@ -470,7 +487,21 @@ def _report_rule_sync(server_port: int, agent_name: str, epoch: int, token: str 
         pass
 
 
-def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = False, trigger_flag=None,
+def _model_batches(lines):
+    """Coalesce only same-channel turns, preserving first-seen order."""
+    grouped = {}
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict):
+            key = (event.get("channel", "general"), event.get("job_id"), event.get("prompt"))
+            grouped.setdefault(key, []).append(line)
+    return list(grouped.values())
+
+
+def _queue_watcher(get_identity_fn, inject_fn, *, native=False, is_multi_instance: bool = False, trigger_flag=None,
                    server_port: int = 8300, agent_name: str = "", get_token_fn=None,
                    refresh_interval: int = 10):
     """Poll queue file and inject an MCP read task when triggered."""
@@ -480,11 +511,9 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
     while True:
         try:
             _, queue_file = get_identity_fn()
-            if queue_file.exists() and queue_file.stat().st_size > 0:
-                with open(queue_file, "r", encoding="utf-8") as f:
-                    lines = f.readlines()
-                queue_file.write_text("", "utf-8")
-
+            lines = room_io.take(queue_file)
+            if lines:
+                lines = _model_batches(lines)[0]
                 has_trigger = False
                 channel = "general"
                 for line in lines:
@@ -530,6 +559,8 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
                     else:
                         prompt = f"use mcp to read #{channel} - you're mentioned, take appropriate action and respond"
 
+                    if os.environ.get("AGENTCHATTR_MODEL_PROJECT") and not job_id:
+                        prompt += f" Pass channel={channel!r} to all chat reads and sends."
                     # Use current identity (may have changed via rename)
                     current_name, _ = get_identity_fn()
                     # Append role if set — check both current name and base name
@@ -564,9 +595,21 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
                     # Flatten to single line — multi-line text triggers paste
                     # detection in CLIs (Claude Code shows "[Pasted text +N]")
                     # which can break injection of long session prompts
-                    inject_fn(prompt.replace("\n", " "))
-        except Exception:
-            pass
+                    clean = "".join(c if ord(c)>=32 and not 127<=ord(c)<=159 else " " for c in prompt)
+                    try:
+                        if native:
+                            reason = inject_fn(clean, channel, [json.loads(line) for line in lines])
+                        else:
+                            reason = inject_fn(clean)
+                    except subprocess.TimeoutExpired:
+                        reason = "执行超时，请检查已生成的文件"
+                    except Exception as exc:
+                        reason = "执行异常 " + type(exc).__name__
+                    room_io.finish(queue_file,lines,reason if isinstance(reason,str) else "")
+                    if reason:
+                        print(f"Wake failed: {reason}",flush=True)
+        except Exception as error:
+            print(f"Wake failed: {type(error).__name__}: {error}", flush=True)
 
         time.sleep(1)
 
@@ -574,6 +617,56 @@ def _queue_watcher(get_identity_fn, inject_fn, *, is_multi_instance: bool = Fals
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
+def run_leader_turn(command, cwd, env, prompt, output, timeout, delivery):
+    """Free the leader slot after a committed post. Retry transient failures before a post."""
+    import tempfile
+
+    for attempt in range(2):
+        if delivery.sent():
+            return 0
+        output.seek(0)
+        output.truncate()
+        with tempfile.TemporaryFile() as stdin:
+            stdin.write(prompt.encode("utf8"))
+            stdin.seek(0)
+            with subprocess.Popen(command, cwd=cwd, env=env, stdin=stdin,
+                                  stdout=output, stderr=subprocess.STDOUT) as process:
+                deadline = time.monotonic() + timeout
+                delivered_at = None
+                try:
+                    while process.poll() is None:
+                        now = time.monotonic()
+                        if delivery.sent():
+                            if delivered_at is None:
+                                delivered_at = now
+                            if now - delivered_at >= 3:
+                                print("Claude post committed; releasing the leader slot", flush=True)
+                                return 0
+                        if now >= deadline:
+                            if delivery.sent():
+                                return 0
+                            raise subprocess.TimeoutExpired(command, timeout)
+                        time.sleep(.35)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                if delivery.sent() or process.returncode == 0:
+                    return 0
+                code = process.returncode
+        output.seek(0, os.SEEK_END)
+        output.seek(max(0,output.tell()-65536))
+        tail = output.read().lower()
+        if attempt or not re.search(rb"(\b(502|503|504)\b|econnreset|connection reset|socket hang up|overloaded_error)", tail):
+            return code
+        print("Transient Claude request failure; retrying once before any chat post", flush=True)
+        time.sleep(2)
+    return code
+
+
+def codex_sandbox(project):
+    return "workspace-write" if project and Path(project).is_absolute() else "read-only"
+
 
 def main():
     import argparse
@@ -591,6 +684,7 @@ def main():
     agent_names = list(config.get("agents", {}).keys())
 
     parser = argparse.ArgumentParser(description="Agent wrapper with chat auto-trigger")
+    parser.add_argument("--on-mention", action="store_true", help="Start a native CLI turn on each mention")
     parser.add_argument("agent", choices=agent_names, help=f"Agent to wrap ({', '.join(agent_names)})")
     parser.add_argument("--no-restart", action="store_true", help="Do not restart on exit")
     parser.add_argument("--label", type=str, default=None, help="Custom display label")
@@ -606,7 +700,10 @@ def main():
 
     agent = args.agent
     agent_cfg = config.get("agents", {}).get(agent, {})
-    cwd = agent_cfg.get("cwd", ".")
+    if args.on_mention and agent == "codex":
+        agent_cfg = dict(agent_cfg, mcp_inject="codex_http")
+    selected_project = os.environ.pop("AGENTCHATTR_PROJECT_DIR", None)
+    cwd = selected_project or agent_cfg.get("cwd", ".")
     command = agent_cfg.get("command", agent)
     data_dir = ROOT / config.get("server", {}).get("data_dir", "./data")
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -717,8 +814,7 @@ def main():
         return changed
 
     queue_file = _identity["queue"]
-    if queue_file.exists():
-        queue_file.write_text("", "utf-8")
+
 
     strip_vars = {"CLAUDECODE"} | set(agent_cfg.get("strip_env", []))
     env = {k: v for k, v in os.environ.items() if k not in strip_vars}
@@ -736,6 +832,9 @@ def main():
     # Gemini blocks ALL MCPs for untrusted folders — even system-settings ones.
     if agent == "gemini" or inject_cfg.get("mcp_inject") == "env":
         _ensure_gemini_folder_trusted(project_dir)
+
+    if agent == "codex" and selected_project and not args.on_mention:
+        extra = ["--sandbox", codex_sandbox(selected_project), *extra]
 
     launch_args, env, inject_env, mcp_settings_path = _build_provider_launch(
         agent=agent,
@@ -797,7 +896,7 @@ def main():
 
     _watcher_inject_fn = None
     _watcher_thread = None
-    _is_multi_instance = registration.get("slot", 1) > 1
+    _is_multi_instance = registration.get("slot", 1) > 1 and not args.on_mention
     _trigger_flag = [False]  # shared: queue watcher sets True, activity checker reads
     _refresh_interval = 10  # default; overridden per-trigger by server settings
 
@@ -807,7 +906,7 @@ def main():
         _watcher_thread = threading.Thread(
             target=_queue_watcher,
             args=(get_identity, inject_fn),
-            kwargs={"is_multi_instance": _is_multi_instance, "trigger_flag": _trigger_flag,
+            kwargs={"native": args.on_mention, "is_multi_instance": _is_multi_instance, "trigger_flag": _trigger_flag,
                     "server_port": server_port, "agent_name": assigned_name,
                     "get_token_fn": get_token, "refresh_interval": _refresh_interval},
             daemon=True,
@@ -822,7 +921,7 @@ def main():
                 _watcher_thread = threading.Thread(
                     target=_queue_watcher,
                     args=(get_identity, _watcher_inject_fn),
-                    kwargs={"is_multi_instance": _is_multi_instance, "trigger_flag": _trigger_flag,
+                    kwargs={"native": args.on_mention, "is_multi_instance": _is_multi_instance, "trigger_flag": _trigger_flag,
                             "server_port": server_port, "agent_name": assigned_name,
                             "get_token_fn": get_token, "refresh_interval": _refresh_interval},
                     daemon=True,
@@ -913,8 +1012,85 @@ def main():
     if sys.platform != "win32":
         run_kwargs["session_name"] = unix_session_name
 
+    def native_turn(wake, channel, messages):
+        name, _ = get_identity()
+        child_env = {**env, **inject_env}
+        options = list(launch_args)
+        if agent == "codex":
+            child_env["AGENTCHATTR_TOKEN"] = get_token()
+            if env.get("AGENTCHATTR_TEST") == "1":
+                runtime = data_dir / f"runtime-{name}"
+                runtime.mkdir(exist_ok=True)
+                for setting in ("sqlite_home", "log_dir"):
+                    options.extend(["-c", f'{setting}="{runtime.as_posix()}"'])
+            options.extend(["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", codex_sandbox(selected_project), "-"])
+        else:
+            options.extend(["--strict-mcp-config", "--no-session-persistence", "--allowedTools",
+                            "mcp__agentchattr__chat_read,mcp__agentchattr__chat_resync,mcp__agentchattr__chat_send,mcp__agentchattr__chat_who,mcp__agentchattr__chat_evidence", "-p"])
+        read_call = "chat_resync" if agent == "claude" else "chat_read with since_id=-1"
+        prompt = (
+            f"You are {name}. Use the agentchattr MCP server directly. "
+            f"Call {read_call}, sender='{name}', limit=30 for recent context. "
+            "Follow the latest outstanding request for your exact name only. "
+            "Post the answer with chat_send in the same channel, choices=[], sender set to your name. "
+            "Never substitute terminal output for a message. Follow your assigned role. " + wake
+        )
+        if env.get("AGENTCHATTR_MODEL_PROJECT"):
+            import model_room
+            prompt = model_room.instruction(agent, registration["slot"]) + " " + prompt
+        leader = (agent == "claude" and env.get("AGENTCHATTR_MODEL_PROJECT")
+                  and not any(message.get("job_id") or message.get("prompt") for message in messages))
+        if leader:
+            prompt += (" Process only this wake. If dispatch or summary is warranted, send a single "
+                       "chat message and exit immediately. For partial replies without action, exit silently. "
+                       "Read existing dispatches and replies before deciding, and never resend a dispatch.")
+
+        print(f"@{name} starting native MCP turn", flush=True)
+        _agent_pid[0] = -1
+        try:
+            diagnostics = env.get("AGENTCHATTR_TEST") == "1"
+            import tempfile
+            timeout = int(env.get("AGENTCHATTR_TURN_TIMEOUT","1800"))
+            with tempfile.TemporaryFile() as output:
+                if leader:
+                    delivery = room_io.Delivery(data_dir/"agentchattr_log.jsonl", name, channel, messages)
+                    code = run_leader_turn([command,*options], cwd, child_env, prompt, output, timeout, delivery)
+                else:
+                    code = subprocess.run([command,*options], cwd=cwd, env=child_env,
+                                          input=prompt.encode("utf8"),stdout=output,stderr=subprocess.STDOUT,
+                                          timeout=timeout).returncode
+                output.seek(0, os.SEEK_END)
+                output.seek(max(0,output.tell()-65536))
+                tail=output.read()
+            if not diagnostics and code:
+                print("CLI failed, see modeling review panel",flush=True)
+            if diagnostics:
+                import re
+                text = tail.decode("utf8", errors="replace")
+                text = text.replace(get_token(), "[token]")
+                lines = [s[:300] for s in text.splitlines() if re.search(
+                    r"(?i)error|fail|unavailable|mcp:|denied|permission|not trusted|chat_read|chat_send|refused|无法|失败", s)]
+                with (data_dir / f"{name}.log").open("a", encoding="utf8") as log:
+                    print(f"exit={code}", *lines[-18:], sep="\n", file=log)
+                print(text[-600:])
+            print(f"@{name} exit {code}", flush=True)
+            if code:
+                if any(x in tail.lower() for x in (b"usage limit",b"insufficient_quota",b"quota exceeded",b"rate limit")):
+                    return "额度或速率受限，恢复后再重试"
+                return f"CLI 异常退出 {code}"
+        finally:
+            _agent_pid[0] = None
+
     try:
-        run_agent(**run_kwargs)
+        if args.on_mention:
+            _set_activity_checker(lambda: _agent_pid[0] is not None)
+            start_watcher(native_turn)
+            while True:
+                time.sleep(1)
+        else:
+            run_agent(**run_kwargs)
+    except KeyboardInterrupt:
+        pass
     finally:
         try:
             current_name, _ = get_identity()

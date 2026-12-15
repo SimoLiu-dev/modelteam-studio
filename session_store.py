@@ -1,6 +1,7 @@
 """Session store — persists active session runs to JSON."""
 
 import json
+import room_io
 import time
 import threading
 import logging
@@ -49,15 +50,18 @@ class SessionStore:
             return
         try:
             raw = json.loads(self._path.read_text("utf-8"))
+            if not isinstance(raw,list) or any(not isinstance(v,dict) for v in raw):
+                raise ValueError("Expected a list of objects")
             if isinstance(raw, list):
                 self._sessions = raw
                 if self._sessions:
                     self._next_id = max(s["id"] for s in self._sessions) + 1
-        except (json.JSONDecodeError, KeyError):
+        except (ValueError, TypeError, KeyError, AttributeError):
+            room_io.quarantine(self._path)
             self._sessions = []
 
     def _save(self):
-        self._path.write_text(
+        room_io.atomic(self._path,
             json.dumps(self._sessions, indent=2, ensure_ascii=False) + "\n",
             "utf-8",
         )
@@ -98,7 +102,7 @@ class SessionStore:
         saved["is_custom"] = True
         custom = [t for t in custom if t.get("id") != saved.get("id")]
         custom.append(saved)
-        custom_path.write_text(json.dumps(custom, indent=2, ensure_ascii=False) + "\n", "utf-8")
+        room_io.atomic(custom_path, json.dumps(custom, indent=2, ensure_ascii=False) + "\n", "utf-8")
         self._templates[saved["id"]] = saved
         return saved
 
@@ -117,7 +121,7 @@ class SessionStore:
 
         new_custom = [t for t in custom if t.get("id") != template_id]
         if len(new_custom) != len(custom):
-            custom_path.write_text(json.dumps(new_custom, indent=2, ensure_ascii=False) + "\n", "utf-8")
+            room_io.atomic(custom_path, json.dumps(new_custom, indent=2, ensure_ascii=False) + "\n", "utf-8")
 
         self._templates.pop(template_id, None)
         return True
@@ -191,7 +195,7 @@ class SessionStore:
 
     def list_all(self, channel: str | None = None) -> list[dict]:
         with self._lock:
-            result = list(self._sessions)
+            result = [dict(s) for s in self._sessions]
         if channel:
             result = [s for s in result if s.get("channel") == channel]
         return result

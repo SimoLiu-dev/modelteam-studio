@@ -1,6 +1,7 @@
 """Job store — bounded work conversations with threaded messages."""
 
 import json
+import room_io
 import time
 import threading
 import uuid
@@ -22,17 +23,20 @@ class JobStore:
             return
         try:
             raw = json.loads(self._path.read_text("utf-8"))
+            if not isinstance(raw,list) or any(not isinstance(v,dict) for v in raw):
+                raise ValueError("Expected a list of objects")
             if isinstance(raw, list):
                 self._jobs = raw
                 if self._jobs:
                     self._next_id = max(a["id"] for a in self._jobs) + 1
                     if self._ensure_sort_orders_locked():
                         self._save()
-        except (json.JSONDecodeError, KeyError):
+        except (ValueError, TypeError, KeyError, AttributeError):
+            room_io.quarantine(self._path)
             self._jobs = []
 
     def _save(self):
-        self._path.write_text(
+        room_io.atomic(self._path,
             json.dumps(self._jobs, indent=2, ensure_ascii=False) + "\n",
             "utf-8",
         )
@@ -98,6 +102,18 @@ class JobStore:
         if status:
             result = [a for a in result if a.get("status") == status]
         return result
+
+    def resolve_message(self,job_id,index,resolution):
+        with self._lock:
+            job=next((v for v in self._jobs if v["id"]==job_id),None)
+            if job is None:
+                raise KeyError(job_id)
+            if index<0:
+                raise IndexError(index)
+            msg=job.get("messages",[])[index]
+            msg["resolved"]=resolution
+            self._save()
+            return dict(job),dict(msg)
 
     def get(self, job_id: int) -> dict | None:
         with self._lock:

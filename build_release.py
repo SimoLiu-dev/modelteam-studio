@@ -15,7 +15,11 @@ OUT_NAME = f"agentchattr-{VERSION}"
 
 # Files and dirs to include (relative to repo root)
 INCLUDE_FILES = [
-    "app.py",
+    "app.py", "archive.py", "room_io.py", "model_board.py", "model_plot.py",
+    "team_menu.py", "start_pair.py", "deepseek_key.py", "model_room.py",
+    "solver.py", "programmer.py", "solver-requirements.txt", "model_task.md","plot_example.py",
+    "experiments.py", "experiment_plot.py", "repair.py", "demo_experiment.py", "starter.py",
+    "建模室复核指南.md","绘图指南.md","编程手使用指南.md",
     "agents.py",
     "config_loader.py",
     "jobs.py",
@@ -60,13 +64,11 @@ def build():
 
         for f in INCLUDE_FILES:
             src = ROOT / f
-            if src.exists():
-                shutil.copy2(src, dest / f)
+            shutil.copy2(src, dest / f)
 
         for d in INCLUDE_DIRS:
             src = ROOT / d
-            if src.exists():
-                shutil.copytree(src, dest / d)
+            shutil.copytree(src, dest / d, ignore=shutil.ignore_patterns("__pycache__","*.pyc","*.log"))
 
         out_path = ROOT / OUT_NAME
         shutil.make_archive(str(out_path), "zip", tmp, OUT_NAME)

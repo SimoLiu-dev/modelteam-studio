@@ -29,10 +29,11 @@ class PageWriterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_messages_keep_their_order(self):
         ws = FakeSocket(delay=0.001)
-        app._attach_page_writer(ws)
+        writer=app._attach_page_writer(ws)
         for i in range(50):
             await ws.send_text(str(i))
-        await asyncio.sleep(0.2)
+        ws._page_writer_stop()
+        await asyncio.wait_for(writer, 3)
         self.assertEqual(ws.sent, [str(i) for i in range(50)])
 
     async def test_a_slow_page_does_not_hold_up_a_broadcast_to_others(self):

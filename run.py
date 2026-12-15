@@ -98,6 +98,16 @@ def main():
 
     static_dir = ROOT / "static"
 
+    import os
+    modeling = os.environ.get("AGENTCHATTR_MODEL_PROJECT")
+    if modeling:
+        import model_room, model_board
+        mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store)
+
+        @app.get("/api/model-inventory")
+        async def model_inventory():
+            return model_room.inventory(Path(modeling))
+
     @app.get("/")
     async def index():
         # Read index.html fresh each request so changes take effect without restart.
@@ -105,6 +115,17 @@ def main():
         # This is safe: same-origin policy prevents cross-origin pages from reading
         # the response body, so only the user's own browser tab gets the token.
         html = (static_dir / "index.html").read_text("utf-8")
+        if modeling:
+            html = html.replace("<body>", f'<body data-model-room="{data_dir.name}">')
+            html = html.replace('<script src="/static/vendor/marked-17.0.6.js"></script>',
+                '<link rel="stylesheet" href="/static/mathlib/katex.min.css">'
+                '<link rel="stylesheet" href="/static/model.css?v=4">'
+                '<script src="/static/vendor/marked-17.0.6.js"></script>'
+                '<script src="/static/mathlib/katex.min.js"></script>'
+                '<script src="/static/model.js?v=5"></script>'
+                '<script src="/static/model-board.js?v=11"></script>'
+                '<link rel="stylesheet" href="/static/programmer.css?v=5">'
+                '<script src="/static/programmer.js?v=8"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',

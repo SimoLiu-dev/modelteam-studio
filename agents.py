@@ -1,6 +1,7 @@
 """Agent trigger — writes to queue files picked up by visible worker terminals."""
 
 import json
+import room_io
 import logging
 from pathlib import Path
 
@@ -42,14 +43,15 @@ class AgentTrigger:
             "time": time.strftime("%H:%M:%S"),
             "channel": channel,
         }
+        if type(kwargs.get("message_id")) is int:
+            entry["message_id"] = kwargs["message_id"]
         custom_prompt = kwargs.get("prompt", "")
         if isinstance(custom_prompt, str) and custom_prompt.strip():
             entry["prompt"] = custom_prompt.strip()
         if job_id is not None:
             entry["job_id"] = job_id
 
-        with open(queue_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        room_io.enqueue(queue_file, entry)
 
         log.info("Queued @%s trigger (ch=%s, job=%s): %s", agent_name, channel, job_id, message[:80])
 
@@ -66,13 +68,14 @@ class AgentTrigger:
             "time": time.strftime("%H:%M:%S"),
             "channel": channel,
         }
+        if type(kwargs.get("message_id")) is int:
+            entry["message_id"] = kwargs["message_id"]
         custom_prompt = kwargs.get("prompt", "")
         if isinstance(custom_prompt, str) and custom_prompt.strip():
             entry["prompt"] = custom_prompt.strip()
         if job_id is not None:
             entry["job_id"] = job_id
 
-        with open(queue_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry) + "\n")
+        room_io.enqueue(queue_file, entry)
 
         log.info("Queued @%s trigger (ch=%s, job=%s): %s", agent_name, channel, job_id, message[:80])

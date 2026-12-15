@@ -46,7 +46,7 @@ function renderChannelTabs() {
 
         const label = document.createElement('span');
         label.className = 'channel-tab-label';
-        label.textContent = '# ' + name;
+        label.textContent = window.modelChannels?.[name] || '# ' + name;
         tab.appendChild(label);
 
         const unread = window.channelUnread[name] || 0;
@@ -122,7 +122,7 @@ function renderChannelSidebar() {
 
         const label = document.createElement('span');
         label.className = 'channel-sidebar-row-label';
-        label.textContent = '# ' + name;
+        label.textContent = window.modelChannels?.[name] || '# ' + name;
         row.appendChild(label);
 
         const unread = window.channelUnread[name] || 0;

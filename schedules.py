@@ -1,6 +1,7 @@
 """Schedule store — recurring prompts fired without human intervention."""
 
 import json
+import room_io
 import math
 import re
 import time
@@ -104,13 +105,16 @@ class ScheduleStore:
             return
         try:
             raw = json.loads(self._path.read_text("utf-8"))
+            if not isinstance(raw,list) or any(not isinstance(v,dict) for v in raw):
+                raise ValueError("Expected a list of objects")
             if isinstance(raw, list):
                 self._schedules = raw
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError, KeyError, AttributeError):
+            room_io.quarantine(self._path)
             self._schedules = []
 
     def _save(self):
-        self._path.write_text(
+        room_io.atomic(self._path,
             json.dumps(self._schedules, indent=2, ensure_ascii=False) + "\n",
             "utf-8",
         )

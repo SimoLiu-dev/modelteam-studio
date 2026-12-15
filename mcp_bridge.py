@@ -6,6 +6,7 @@ Serves two transports for compatibility:
 """
 
 import json
+import room_io
 import os
 import time
 import logging
@@ -155,6 +156,9 @@ def _resolve_tool_identity(
     return provided, None
 
 
+model_board = None  # Set by run.py in project modeling rooms.
+
+
 def chat_send(
     sender: str,
     message: str,
@@ -227,7 +231,9 @@ def chat_send(
         job_attachments = None
         if image_path:
             import shutil, uuid
-            src = Path(image_path)
+            src = room_io.local_path(image_path,config)
+            if src is None or not src.is_file():
+                return "Image must be in project or uploads"
             if not src.exists():
                 return f"Image not found: {image_path}"
             if src.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'):
@@ -278,7 +284,9 @@ def chat_send(
         import shutil
         import uuid
         from pathlib import Path
-        src = Path(image_path)
+        src = room_io.local_path(image_path,config)
+        if src is None or not src.is_file():
+            return "Image must be in project or uploads"
         if not src.exists():
             return f"Image not found: {image_path}"
         if src.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'):
@@ -306,6 +314,46 @@ def chat_send(
     if clean_choices:
         msg_type = "decision"
         metadata = {"choices": clean_choices, "resolved": False}
+
+    if model_board and sender == "claude" and message.lstrip().startswith("【阶段汇总】"):
+        clean_choices = []
+        msg_type, metadata = "chat", None
+        evidence = model_board.summary_evidence(channel)
+        record = evidence["solver"]
+        facts = [f"【本机文件核验 · {evidence['scope']}】"]
+        comparison=evidence.get("comparison") if evidence["scope"]=="本轮对比实验" else None
+        if comparison and comparison["ok"]:
+            plan=comparison["plan"]
+            direction="越小越好" if plan["direction"]=="min" else "越大越好"
+            facts.append(f"{plan['metric']}（{direction}），基线 {plan['methods'][0]}，共 {plan['repeats']} 组配对。")
+            if comparison.get("repeat_evidence"):
+                facts.append(comparison["repeat_evidence"]["note"])
+            for r in comparison["scores"]:
+                facts.append(f"- 第 {r['rank']} 名 {r['method']} · 均值 {r['mean']:.6g} {comparison['unit']}，"
+                             f"样本标准差 {r['sd']:.4g}，耗时中位数 {r['seconds']:.4g} s")
+            facts.append(f"来源 results/{channel}_comparison.csv 与 results/{channel}_trials.csv。")
+        elif comparison:
+            facts.append("本轮实验未通过核验，请勿引用旧排名。")
+        elif record["ok"]:
+            facts.append(f"结果表 {record['rows']} 行，复跑 SHA-256 一致。"
+                         f" 来源 results/{channel}_run.json。")
+            for name, metric in record["metrics"].items():
+                bound = f"，上限 {metric['upper_bound']}" if "upper_bound" in metric else ""
+                facts.append(f"- {name} = {metric['value']} {metric['unit']}{bound}")
+            if not record["metrics"]:
+                facts.append("运行回执未记录结构化数值指标。")
+        else:
+            facts.append(record.get("reason", "缺少可验证的求解回执"))
+        charts = evidence["charts"]
+        if charts:
+            verified = sum(chart.get("audit") == "ok" for chart in charts)
+            failed = sum(chart.get("audit") == "risk" for chart in charts)
+            facts.append(f"本次检查 {len(charts)} 张图，{verified} 张逐行核对一致，"
+                         f"{failed} 张异常，{len(charts)-verified-failed} 张待人工核对。")
+            for chart in charts:
+                if chart.get("audit") == "risk":
+                    facts.append(f"- {chart['name']} · {chart['audit_note']}")
+        message = message.rstrip() + "\n\n" + "\n".join(facts)
 
     msg = store.add(sender, message.strip(), attachments=attachments,
                     reply_to=reply_id, channel=channel,
@@ -411,10 +459,8 @@ def _save_cursors():
     try:
         with _cursors_lock:
             snapshot = dict(_cursors)
-        _CURSORS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _CURSORS_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(snapshot), "utf-8")
-        os.replace(tmp, _CURSORS_FILE)  # atomic on POSIX
+            _CURSORS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            room_io.atomic(_CURSORS_FILE,json.dumps(snapshot))
     except Exception:
         log.warning("Failed to save cursor state to %s", _CURSORS_FILE)
 
@@ -436,9 +482,7 @@ def _save_roles():
         return
     try:
         _ROLES_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = _ROLES_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(_roles), "utf-8")
-        os.replace(tmp, _ROLES_FILE)
+        room_io.atomic(_ROLES_FILE,json.dumps(_roles))
     except Exception:
         log.warning("Failed to save roles to %s", _ROLES_FILE)
 
@@ -904,9 +948,22 @@ def chat_summary(
     return f"Unknown action: {action}. Valid actions: read, write."
 
 
+def chat_evidence(sender: str, channel: str, ctx: Context | None = None) -> str:
+    """Read solver, replay, paired comparison and chart facts for the given modeling channel.
+    For experiments only cite rankings if comparison.ok is true. Check the metric direction and units.
+    Call before a stage summary. Cite numeric metrics only with their units and source.
+    """
+    _, error = _resolve_tool_identity(sender, ctx, field_name="sender", required=True)
+    if error:
+        return error
+    if not _authenticated_instance(ctx) or model_board is None:
+        return "No authenticated modeling room evidence available."
+    return json.dumps(model_board.summary_evidence(channel), ensure_ascii=False)
+
+
 _ALL_TOOLS = [
     chat_send, chat_read, chat_resync, chat_join, chat_who, chat_rules, chat_decision,
-    chat_channels, chat_set_hat, chat_claim, chat_summary, chat_propose_job,
+    chat_channels, chat_set_hat, chat_claim, chat_summary, chat_propose_job, chat_evidence,
 ]
 
 

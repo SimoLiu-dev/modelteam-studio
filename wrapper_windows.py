@@ -188,7 +188,14 @@ def inject(text: str, *, delay: float = 0.3, enter_backend: str = "console_input
                 evt.wVirtualScanCode = 0
                 idx += 1
         written = wintypes.DWORD(0)
-        kernel32.WriteConsoleInputW(handle, records, n_events, ctypes.byref(written))
+        offset=0
+        while offset<n_events:
+            count=min(512,n_events-offset)
+            chunk=(_INPUT_RECORD * count)(*records[offset:offset+count])
+            written.value=0
+            if not kernel32.WriteConsoleInputW(handle,chunk,count,ctypes.byref(written)) or not 0<written.value<=count:
+                raise OSError("Incomplete console input")
+            offset+=written.value
 
     # Scale delay with text length so longer prompts get more processing time
     scaled_delay = max(delay, len(text) * 0.001)

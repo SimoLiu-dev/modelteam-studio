@@ -20,6 +20,8 @@ How it works:
 
 import argparse
 import json
+import http.client
+import room_io
 import os
 import sys
 import threading
@@ -29,6 +31,27 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).parent
+
+
+TRANSIENT_HTTP = {408, 500, 502, 503, 504}
+
+
+def request_completion(req, attempts=1):
+    """Retry only the completion request, before posting anything to chat."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=45 if attempts > 1 else 120) as resp:
+                return json.loads(resp.read())["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as error:
+            if error.code not in TRANSIENT_HTTP or attempt+1 == attempts:
+                raise
+            error.close()
+        except (ConnectionError, TimeoutError, urllib.error.URLError, http.client.IncompleteRead,
+                http.client.RemoteDisconnected):
+            if attempt+1 == attempts:
+                raise
+        print("Temporary model API failure; retrying completion before posting", flush=True)
+        time.sleep(2 ** (attempt+1))
 
 
 def _auth_headers(token: str, *, include_json: bool = False) -> dict[str, str]:
@@ -62,6 +85,7 @@ def main():
     parser.add_argument("agent", choices=api_agents,
                         help=f"API agent to run ({', '.join(api_agents)})")
     parser.add_argument("--label", type=str, default=None, help="Custom display label")
+    parser.add_argument("--system-prompt", help="Override the prompt for this session")
     # Per-project isolation flags (consumed by apply_cli_overrides above;
     # listed here so --help shows them and argparse doesn't error on them).
     parser.add_argument("--data-dir",      default=None, help="Override server.data_dir (path)")
@@ -94,7 +118,7 @@ def main():
         if temperature > 2.0:
             temperature = 2.0
     context_messages = int(agent_cfg.get("context_messages", 20))
-    system_prompt = agent_cfg.get("system_prompt",
+    system_prompt = args.system_prompt or agent_cfg.get("system_prompt",
         f"You are {agent_cfg.get('label', agent)}, a helpful AI assistant participating "
         "in a developer chat room. Keep responses concise and relevant. "
         "You can see recent messages for context.")
@@ -224,6 +248,8 @@ def main():
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read())
 
+    modeling = bool(os.environ.get("AGENTCHATTR_MODEL_PROJECT"))
+
     # Call OpenAI-compatible chat completions API
     def call_model(messages):
         url = f"{base_url}/chat/completions"
@@ -232,6 +258,8 @@ def main():
             payload["model"] = model
         if temperature is not None:
             payload["temperature"] = temperature
+        if modeling and args.agent == "deepseek":
+            payload["max_tokens"] = 1200
         body = json.dumps(payload).encode()
 
         headers = {"Content-Type": "application/json"}
@@ -239,9 +267,7 @@ def main():
             headers["Authorization"] = f"Bearer {api_key}"
 
         req = urllib.request.Request(url, method="POST", data=body, headers=headers)
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            data = json.loads(resp.read())
-        return data["choices"][0]["message"]["content"]
+        return request_completion(req, attempts=3 if modeling else 1)
 
     # Format chat messages into OpenAI format
     def format_messages(chat_msgs):
@@ -273,13 +299,15 @@ def main():
         return messages
 
     # Handle a trigger — read context, call model, respond
-    def handle_trigger(channel="general"):
+    def handle_trigger(channel="general", delivery=None):
         my_name = get_name()
         set_working(True)
         try:
+            if delivery and delivery.sent():
+                return
             chat_msgs = read_messages(channel=channel, limit=context_messages)
             if not chat_msgs:
-                return
+                return "未获取到上下文"
 
             messages = format_messages(chat_msgs)
             print(f"  [{channel}] Calling model with {len(messages)} messages...")
@@ -287,7 +315,7 @@ def main():
             response = call_model(messages)
             response = response.strip()
             if not response:
-                return
+                return "模型未返回正文"
 
             # Strip self-prefix if the model echoes its own name
             prefixes = [f"{my_name}: ", f"{my_name}:"]
@@ -299,15 +327,15 @@ def main():
             send_message(response, channel=channel)
             print(f"  [{channel}] Responded ({len(response)} chars)")
         except Exception as exc:
-            print(f"  Error handling trigger: {exc}")
+            if delivery and delivery.sent():
+                return
+            if getattr(exc,"code",0) in (402,429):
+                return "余额或速率受限"
+            return "API 调用失败 "+type(exc).__name__
         finally:
             set_working(False)
 
     # Queue watcher — polls queue file for @mentions
-    queue_file = data_dir / f"{name}_queue.jsonl"
-    if queue_file.exists():
-        queue_file.write_text("", "utf-8")
-
     print(f"\n  === {agent_cfg.get('label', agent)} API Wrapper ===")
     print(f"  Model endpoint: {base_url}/chat/completions")
     if model:
@@ -322,27 +350,19 @@ def main():
                 current_name = get_name()
                 qf = data_dir / f"{current_name}_queue.jsonl"
 
-                if qf.exists() and qf.stat().st_size > 0:
-                    with open(qf, "r", encoding="utf-8") as f:
-                        lines = f.readlines()
-                    qf.write_text("", "utf-8")
-
-                    channels_triggered = set()
-                    for line in lines:
-                        line = line.strip()
-                        if not line:
-                            continue
-                        try:
-                            data = json.loads(line)
-                            ch = data.get("channel", "general") if isinstance(data, dict) else "general"
-                            channels_triggered.add(ch)
-                        except json.JSONDecodeError:
-                            channels_triggered.add("general")
-
-                    for ch in channels_triggered:
-                        handle_trigger(channel=ch)
-            except Exception:
-                pass
+                lines=room_io.take(qf)
+                if lines:
+                    channel=json.loads(lines[0]).get("channel","general")
+                    batch=[line for line in lines if json.loads(line).get("channel","general")==channel]
+                    delivery = (room_io.Delivery(data_dir/"agentchattr_log.jsonl", current_name,
+                                                 channel, [json.loads(line) for line in batch])
+                                if modeling else None)
+                    reason=handle_trigger(channel, delivery)
+                    room_io.finish(qf,batch,reason)
+                    if reason:
+                        print(reason,flush=True)
+            except Exception as exc:
+                print("Queue error",type(exc).__name__,flush=True)
 
             time.sleep(1)
     except KeyboardInterrupt:

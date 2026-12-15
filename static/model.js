@@ -1,0 +1,111 @@
+(() => {
+    'use strict';
+    window.modelChannels = Object.assign(Object.create(null), {
+        general: '总控台', q1: '第 1 问', q2: '第 2 问', q3: '第 3 问'
+    });
+
+    // Protect TeX before the chat renderer interprets escapes and Markdown.
+    window.modelMath = text => {
+        if (!window.katex) return null;
+        const slots = [];
+        const prefix = 'MM' + crypto.randomUUID().replaceAll('-', '') + 'X';
+        const source = text.replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60|\x60[^\x60\n]*\x60|\\\[[\s\S]+?\\\]|\\\(.+?\\\)|(?<!\\)\$\$[\s\S]+?\$\$|(?<!\\)\$(?![\s$])(?:\\.|[^$\n\\])+?\$/g, part => {
+            if (part.charCodeAt(0) === 96 || part.length > 6000 || slots.length >= 80) return part;
+            slots.push(part);
+            return prefix + slots.length + 'Z';
+        });
+        if (!slots.length) return null;
+        return { source, restore(html) {
+            const template = document.createElement('template');
+            template.innerHTML = html;
+            const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_TEXT);
+            const nodes = [];
+            while (walker.nextNode()) if (walker.currentNode.data.includes(prefix)) nodes.push(walker.currentNode);
+            for (const node of nodes) {
+                const fragment = document.createDocumentFragment();
+                const parts = node.data.split(new RegExp(prefix + '(\\d+)Z', 'g'));
+                parts.forEach((value, i) => {
+                    if (!(i % 2)) return fragment.append(value);
+                    const raw = slots[Number(value) - 1];
+                    const displayMode = raw.startsWith('$$') || raw.startsWith('\\[');
+                    const k = raw.startsWith('$') && !displayMode ? 1 : 2;
+                    const span = document.createElement('span');
+                    try {
+                        katex.render(raw.slice(k, -k), span, {displayMode, trust:false, maxSize:12, maxExpand:500, throwOnError:true});
+                    } catch {
+                        span.textContent = raw;
+                    }
+                    fragment.append(span);
+                });
+                node.replaceWith(fragment);
+            }
+            return template.innerHTML;
+        }};
+    };
+
+    const stages = [
+        ['审题', '请先读建模任务.md 和 inputs/。分解目标、已知数据、约束、单位和评分口径，列出缺失信息与每问交付清单。只审题，不假定缺失数据。'],
+        ['建模', '请按题目和数据设计基线与候选模型，统一训练和验证划分，按相同指标小样本试算，输出对比表，列明假设、计算代价、精度、边界失效条件和选型理由。无数据时仅比较理论并注明未试算。形成题目分析报告与术语表，安排独立反例检查。'],
+        ['求解', '请核对模型和数据是否齐全。按已确定方案编写可复现代码，先验证最小算例再全量求解，保存结果表、图和复现清单，报告实际运行命令、关键数值、单位和异常。'],
+        ['绘图', '请编程手根据本问真实数据与已核验结果，先明确图要说明的结论，再选择互补图型。先检查样本、异常、单位和基线。调用 model_plot.publish 导出彩色、灰度预览、矢量图、绘图数据与来源清单。请建模手独立核对图中数据与口径，不补造缺失值或误差带。'],
+        ['复核', '请安排交叉复核：检查推导、样本划分、基线、残差、极端条件及敏感性。让非原作者按原命令独立复现，核对输入版本与输出偏差，逐项复算关键指标，注明可复现证据、未通过项与修复建议，存入 review/。'],
+        ['论文', '请按核实过的规则整理 paper/ 下的论文证据大纲，让每一问的结论对应到真实数据、公式、图表和可查来源。证据不足时只列缺口，齐全后起草供人工修订的文本。'],
+        ['交付检查', '请盘点现有成果，逐问核对公式与实现、复现命令、数值与单位、图表和引用、匿名要求与当届规则。列出文件位置、验证依据和未完成项，不自动提交。']
+    ];
+    const bar = document.createElement('section');
+    bar.id = 'model-panel';
+    bar.innerHTML = '<div class="mm-actions"><strong>建模工作台</strong></div><details><summary>项目文件</summary><div class="mm-info"></div></details>';
+    const input = document.getElementById('input');
+    input.placeholder = '选择上方阶段，或输入 @claude 和具体任务…';
+    const actions = bar.querySelector('.mm-actions');
+    const mode = document.createElement('label');
+    mode.className = 'mm-mode';
+    mode.title = '在 q1 等分题频道点击求解时，要求 Python 脚本、CSV 和独立校验脚本。MATLAB 或自定义流程请取消勾选。';
+    mode.innerHTML = '<input type="checkbox" checked> Python 复现';
+    actions.after(mode);
+    const useRunner = mode.querySelector('input');
+    for (const [label, task] of stages) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.title = '填入任务，确认后手动发送';
+        btn.onclick = () => {
+            const ch = window.activeChannel || 'general';
+            const scope = window.modelChannels[ch] || ch;
+            const run = label==='求解' && useRunner.checked && /^q[1-9][0-9]{0,2}$/.test(ch);
+            const draft = input.value.trim();
+            if (window.modelReviewWarning && !window.modelReviewWarning(ch, label)) return;
+            if (draft && !confirm('替换当前未发送的草稿？')) return;
+            input.value = '@claude 【' + scope + ' · ' + label + '】' +
+                (run ? '【Python复现】请编程手使用已安装的外部工具 solver.py 执行本问（勿在项目里创建它），保留 src/'+ch+'_solve.py 与 src/'+ch+'_check.py，提交实际运行记录、CSV、复现清单。建模手独立核算，核对单位和极端情况。' : '') +
+                (ch === 'general' ? '' : '只处理本频道问题，产物前缀用 ' + ch + '_。') + task + " 最终汇总请以【阶段汇总】开头，列出证据相对路径及未验证项。";
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+            input.focus();
+        };
+        actions.append(btn);
+    }
+    function showMode() {
+        mode.hidden = !/^q[1-9][0-9]{0,2}$/.test(window.activeChannel || '');
+    }
+    showMode();
+    new MutationObserver(showMode).observe(document.getElementById('channel-tabs'),{childList:true});
+    const details = bar.querySelector('details');
+    const info = bar.querySelector('.mm-info');
+    const names = {inputs:'题目', src:'代码', results:'结果', figures:'图表', review:'复核', paper:'论文'};
+    async function refresh() {
+        try {
+            const response = await fetch('/api/model-inventory', {headers:{'X-Session-Token':window.__SESSION_TOKEN__}, cache:'no-store'});
+            if (!response.ok) throw Error();
+            const data = await response.json();
+            bar.querySelector('summary').textContent = '项目文件 · ' + (data.inputs == null ? '检查输入' : data.inputs + ' 份输入');
+            info.textContent = Object.entries(names).map(([key, label]) => label + ' ' + key + '/ ' + (data[key] ?? '—')).join('　') +
+                '　仅统计目录第一层文件，不代表通过验收。请将原始附件放入项目 inputs/，网页上传不会自动复制。提及 DeepSeek 前请脱敏。';
+        } catch {
+            info.textContent = '无法读取文件统计，请检查本地服务。';
+        }
+    }
+    details.ontoggle = refresh;
+    document.getElementById('channel-bar').after(bar);
+    refresh();
+    setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+})();
