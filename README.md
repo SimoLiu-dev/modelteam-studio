@@ -1,15 +1,16 @@
 # ModelTeam Studio · 数模协作工坊
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
+[![Latest release](https://img.shields.io/github/v/release/SimoLiu-dev/modelteam-studio?label=release)](https://github.com/SimoLiu-dev/modelteam-studio/releases/latest)
 [![Windows](https://img.shields.io/badge/platform-Windows-blue)](#平台说明)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Based on agentchattr](https://img.shields.io/badge/based%20on-agentchattr-2ea44f)](https://github.com/bcurts/agentchattr)
 
 让 Claude 拆题与汇总，让两名 Codex 分别建模、编程与交叉核验，按需加入 DeepSeek 独立复核。每个赛题有独立工作区，按小问保存输入、求解记录、配图和复核结论。
 
-[下载安装包](https://github.com/liu886886/modelteam-studio/releases) · [编程手指南](编程手使用指南.md) · [绘图指南](绘图指南.md) · [复核指南](建模室复核指南.md)
+[下载 v0.8.2](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.8.2) · [全部版本](https://github.com/SimoLiu-dev/modelteam-studio/releases) · [文档索引](docs/README.md) · [建模手指南](docs/guides/建模手使用指南.md)
 
-![编程手面板，展示多方案配置、脚本预检与复核后的排名](workbench.png)
+![编程手面板，展示多方案配置、脚本预检与复核后的排名](docs/assets/workbench.png)
 
 ## 第一次使用
 
@@ -18,7 +19,7 @@
 3. 双击 **启动团队菜单.bat**，点击「新建对比示例」。该示例使用合成日需求数据，在本地完成 4 种算法 × 5 轮配对实验，无需登录模型。打开项目中的 `results/q1_comparison.md` 查看报告。
 4. 实际协作前请先安装并登录 Claude Code、Codex。双击 **启动编程手模式.bat**，选择自己的题目目录，将原始附件放入 `inputs/`。DeepSeek 可选。
 
-![合成日需求示例，左侧为 MAE，右侧为求解耗时](comparison-demo.png)
+![合成日需求示例，左侧为 MAE，右侧为求解耗时](docs/assets/comparison-demo.png)
 
 在这个合成示例中，按上周同日预测的平均绝对误差为 2.97 件，按前一日预测为 5.59 件。每个方案的 70 条记录只覆盖 18 个不同日期，不能当作 70 个独立样本。右图耗时随电脑负载变化。
 
@@ -36,11 +37,11 @@ flowchart LR
     H --> I[人工复核]
 ```
 
-本仓库基于 Ben Curtis 的 [agentchattr](https://github.com/bcurts/agentchattr)（MIT），保留了上游提交历史，并在本地增加了数学建模工作台、编程手辅助模式、DeepSeek 接入、实验/求解工具和本地静态资源。上游完整英文文档保留在 **[README.upstream.md](README.upstream.md)**。
+本仓库基于 Ben Curtis 的 [agentchattr](https://github.com/bcurts/agentchattr)（MIT），保留了上游提交历史，并在本地增加了数学建模工作台、建模手辅助模式、编程手辅助模式、DeepSeek 接入、实验/求解工具和本地静态资源。上游完整英文文档保留在 **[docs/README.upstream.md](docs/README.upstream.md)**。
 
 <details><summary>查看基础聊天室界面</summary>
 
-![AgentChattr 聊天界面](screenshot.png)
+![AgentChattr 聊天界面](docs/assets/screenshot.png)
 
 </details>
 
@@ -49,6 +50,7 @@ flowchart LR
 - **共享聊天室**：多频道、@ 提及自动唤醒、实时更新、消息历史、文件上传/下载、定时消息、会话流程模板、导出/导入。
 - **命令行智能体接入**：通过 MCP 和终端注入，让已安装、已登录的 Codex / Claude Code 等 CLI 智能体参与聊天，不需要中转 API。
 - **数学建模工作台**：按题目隔离项目、分题频道、阶段草稿、进度与复核、文件指纹、Python 求解复跑、科研绘图与数据核验。
+- **建模手辅助模式**：按小问提取任务、抽查数据、比较基线与候选模型，支持 LaTeX 公式预览、符号表、三方深审与返工追踪。
 - **编程手辅助模式**：单方案求解、多方案配对实验、自动调参/灵敏度/消融实验、基线脚本模板、保守的自动调试与修复。
 - **DeepSeek 支持**：通过 DeepSeek API 作为第四个智能体加入；密钥用 Windows DPAPI 加密保存，或从环境变量读取。
 - **本地前端资源**：KaTeX、marked、DOMPurify 已放入 `static/`，不依赖 CDN。
@@ -141,9 +143,9 @@ py -3 -m venv .venv\solver
 
 功能说明见：
 
-- [建模室复核指南.md](建模室复核指南.md)
-- [绘图指南.md](绘图指南.md)
-- [编程手使用指南.md](编程手使用指南.md)
+- [建模室复核指南.md](docs/guides/建模室复核指南.md)
+- [绘图指南.md](docs/guides/绘图指南.md)
+- [编程手使用指南.md](docs/guides/编程手使用指南.md)
 
 ## 建模手辅助模式 · v0.8.2
 
@@ -151,7 +153,7 @@ py -3 -m venv .venv\solver
 
 在「03 审查与交接」可直接人工审查，也可在双 Codex、Claude 和 DeepSeek 全部上线后点 **启动深审**。三方独立检查推导、可实现性和反例，Claude 汇总。若需返工，Codex 修订候选稿，三方重新审查，最多自动修订两次。深审使用已配置的模型服务，会消耗额度。
 
-返工清单按编号显示问题、修改字段和验收标准。Codex-2 与 DeepSeek 分别检查每个编号，未解决项会阻止通过。可以暂停后续审，也可以只重派一个席位。采纳通过深审的修订稿并人工确认后，可将模型配置填入编程手。模型或输入文件变化后，原审查失效。详见 [建模手使用指南](建模手使用指南.md)。
+返工清单按编号显示问题、修改字段和验收标准。Codex-2 与 DeepSeek 分别检查每个编号，未解决项会阻止通过。可以暂停后续审，也可以只重派一个席位。采纳通过深审的修订稿并人工确认后，可将模型配置填入编程手。模型或输入文件变化后，原审查失效。详见 [建模手使用指南](docs/guides/建模手使用指南.md)。
 
 ## 编程手辅助模式
 
@@ -166,7 +168,7 @@ py -3 -m venv .venv\solver
 
 网页只做预检、配置保存和草稿生成，**不会执行项目代码**。实际运行有两种方式：复制面板给出的 PowerShell 命令，在项目根目录手动执行；或者发送草稿，让智能体按流程执行。两种方式选其一，避免重复运行。
 
-详细用法见 [编程手使用指南.md](编程手使用指南.md)。
+详细用法见 [编程手使用指南.md](docs/guides/编程手使用指南.md)。
 
 ## 常用入口
 
@@ -179,37 +181,53 @@ py -3 -m venv .venv\solver
 | `open_chat.html` | 跳转到 <http://127.0.0.1:8300/> |
 | `build_release.py` | 按白名单打包发布 zip，排除 `.venv`、`data` 等本地文件 |
 
+## 文档与资源
+
+- [文档索引](docs/README.md)
+- [最新 Release v0.8.2](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.8.2)
+- [建模手使用指南](docs/guides/建模手使用指南.md)
+- [编程手使用指南](docs/guides/编程手使用指南.md)
+- [绘图指南](docs/guides/绘图指南.md)
+- [建模室复核指南](docs/guides/建模室复核指南.md)
+- [上游完整英文文档](docs/README.upstream.md)
+
 ## 目录结构
 
 ```text
 modelteam-studio/
-├── app.py / run.py               聊天室服务、WebSocket/REST、MCP 服务入口
-├── wrapper*.py                   启动 CLI 智能体并向终端注入消息
-├── mcp_bridge.py / mcp_proxy.py  智能体 MCP 桥接与代理
-├── registry.py / agents.py       智能体注册与身份
-├── team_menu.py / start_pair.py  Windows 团队菜单与双 Codex 启动
-├── deepseek_key.py               DeepSeek 密钥的 DPAPI 加密保存
-├── model_room.py                 建模室项目约定（目录、频道、角色提示）
-├── model_board.py                进度与复核、文件指纹、导出
-├── model_plot.py                 科研绘图样式、版式检查与导出
-├── solver.py                     Python 求解隔离、复跑与核验
-├── experiments.py                配对实验执行与评分
-├── programmer.py                 编程手工作台预检与配置
-├── study.py                      岭回归自动调参/灵敏度/消融分析
-├── starter.py                    基线算法与评分器模板生成
-├── repair.py                     保守的语法修复（全角标点）
-├── demo_experiment.py            新建对比示例
-├── experiment_plot.py            对比实验出图
-├── static/                       网页前端；vendor/ 与 mathlib/ 为本地依赖
-├── tests/                        单元测试、烟测与前端测试脚本
-├── config.toml                   默认配置
-├── config.local.toml.example     本地覆盖配置模板
-├── requirements.txt              主程序依赖
-├── solver-requirements.txt       建模/求解额外依赖
-├── 建模室复核指南.md
-├── 绘图指南.md
-├── 编程手使用指南.md
-└── README.upstream.md            上游完整英文文档
+├── README.md                       项目总览
+├── 一键安装.bat / 启动团队菜单.bat  根目录 Windows 启动器
+├── bootstrap.py                    环境安装与检查
+├── app.py / run.py                 聊天室服务、WebSocket/REST、MCP 入口
+├── wrapper*.py                     启动 CLI 智能体并向终端注入消息
+├── mcp_bridge.py / mcp_proxy.py    智能体 MCP 桥接与代理
+├── registry.py / agents.py         智能体注册与身份
+├── team_menu.py / start_pair.py    Windows 团队菜单与双 Codex 启动
+├── deepseek_key.py                 DeepSeek 密钥的 DPAPI 加密保存
+├── model_room.py                   建模室项目约定（目录、频道、角色提示）
+├── model_board.py                  进度与复核、文件指纹、导出
+├── modeler.py / deep_review.py     建模手辅助与三方深审
+├── model_plot.py                   科研绘图样式、版式检查与导出
+├── solver.py                       Python 求解隔离、复跑与核验
+├── experiments.py                  配对实验执行与评分
+├── programmer.py                   编程手工作台预检与配置
+├── study.py                        岭回归自动调参/灵敏度/消融分析
+├── starter.py                      基线算法与评分器模板生成
+├── repair.py                       保守的语法修复（全角标点）
+├── demo_experiment.py              新建对比示例
+├── experiment_plot.py              对比实验出图
+├── docs/
+│   ├── README.md                   文档索引
+│   ├── README.upstream.md          上游完整英文文档
+│   ├── guides/                     建模手 / 编程手 / 绘图 / 复核指南
+│   └── assets/                     工作台截图、对比示例、聊天界面、角色合集
+├── static/                         网页前端；vendor/ 与 mathlib/ 为本地依赖
+├── tests/                          单元测试、烟测与前端测试脚本
+├── .github/workflows/              Windows 自动验证与标签发布
+├── config.toml                     默认配置
+├── config.local.toml.example       本地覆盖配置模板
+├── requirements.txt                主程序依赖
+└── solver-requirements.txt         建模/求解额外依赖
 ```
 
 ## 配置
@@ -238,7 +256,7 @@ modelteam-studio/
 - `tests/` 里还有 `model_smoke.py`、`programmer_smoke.py`、`experiment_regression.py` 等本地烟测/回归脚本，部分会调用真实模型或本机 CLI；运行前请先阅读文件头部说明。
 - 前端测试 `tests/*.cjs` 需要 Node.js，并在 `.venv/model-ui` 下安装 `jsdom`；不是运行聊天室的必需依赖。
 - 前端测试安装命令为 `Copy-Item tests/package*.json .venv/model-ui/`（先新建该目录），再运行 `npm ci --prefix .venv/model-ui --ignore-scripts`。
-- 推送和合并请求运行 Windows 自动验证。版本标签与 VERSION 对应时，例如 `v0.7.0`，验证通过后自动发布 ZIP 与 SHA-256 文件。
+- 推送和合并请求运行 Windows 自动验证。版本标签与 VERSION 对应时，例如 `v0.8.2`，验证通过后自动发布 ZIP 与 SHA-256 文件。
 
 ## 安全与隐私
 
@@ -258,4 +276,4 @@ modelteam-studio/
 
 本项目采用 **MIT License**，原始版权归 **Ben Curtis** 所有，见 [LICENSE](LICENSE)。上游项目：[bcurts/agentchattr](https://github.com/bcurts/agentchattr)。
 
-本仓库是在上游基础上所做的本地增强版本，并非上游官方发行版。上游完整功能文档（英文）见 [README.upstream.md](README.upstream.md)。
+本仓库是在上游基础上所做的本地增强版本，并非上游官方发行版。上游完整功能文档（英文）见 [docs/README.upstream.md](docs/README.upstream.md)。

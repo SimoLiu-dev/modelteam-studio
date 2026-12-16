@@ -6,6 +6,7 @@ import room_io
 import os
 
 ROOT = Path(__file__).resolve().parent
+GUIDES = ROOT / "docs" / "guides"
 DEFAULT = ROOT.parent / "数学建模工作区"
 STATE = ROOT / "data" / "modeling"
 FOLDERS = ("inputs", "src", "results", "figures", "paper", "review")
@@ -93,7 +94,7 @@ def solver_instruction():
 def plot_instruction():
     return (
         "在绘图任务中只由被分配的编程手出图。先看表结构、样本数、缺失与异常，再明确论点和图型；"
-        "读 "+str(ROOT/"绘图指南.md")+"，参照 "+str(ROOT/"plot_example.py")+"。"
+        "读 "+str(GUIDES/"绘图指南.md")+"，参照 "+str(ROOT/"plot_example.py")+"。"
         "用 "+str(ROOT/".venv/solver/Scripts/python.exe")+" 在项目根运行 src/qN_plot.py。"
         "脚本先 sys.path.insert(0, "+repr(str(ROOT))+")，然后 from model_plot import style,publish,plt；先 style() 再绘制。"
         "调用 publish(fig,'result_q1_name',claim='具体结论',note='口径及单位',sources=['src/q1_plot.py','results/q1_results.csv'],data=实际绘图用的pandas数据框)。"
@@ -119,7 +120,7 @@ def instruction(base, slot):
     return COMMON + WORKERS[min(slot, 2) - 1] + solver_instruction() + plot_instruction() + REPORT + (
         "校验脚本须有独立参照、边界与退化例，检查单位、容差、重根和尺度变化。"
         "结果 CSV 不写计时或随机日期，固定种子重跑须字节一致。绘图表按键与结果表核对，说明变换和排除规则。"
-        f"按当前阶段参照 {ROOT.as_posix()}/编程手使用指南.md 和建模室复核指南.md。"
+        f"按当前阶段参照 {GUIDES.as_posix()}/编程手使用指南.md 和建模室复核指南.md。"
         "只读参考资料，不要启动额外智能体或越权操作。"
     )
 
@@ -139,7 +140,7 @@ def prepare(project, state=STATE):
         if not target.resolve().is_relative_to(project):
             raise ValueError(f"{folder} 指向项目外，请换一个独立文件夹。")
         target.mkdir(exist_ok=True)
-    files = [(project / "建模任务.md", ROOT / "model_task.md"), (project / "使用指南.md", ROOT / "建模室复核指南.md")]
+    files = [(project / "建模任务.md", ROOT / "model_task.md"), (project / "使用指南.md", GUIDES / "建模室复核指南.md")]
     for dst, src in files:
         if not dst.exists() and src.is_file():
             with dst.open("xb") as out:
@@ -173,4 +174,3 @@ def inventory(project):
         except (OSError, ValueError):
             counts[key] = None
     return counts
-

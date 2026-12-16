@@ -13,14 +13,13 @@ OUT_NAME = f"modelteam-studio-{VERSION}"
 
 # Files and dirs to include (relative to repo root)
 INCLUDE_FILES = [
-    "modeler.py","deep_review.py","启动建模手模式.bat","建模手使用指南.md",
+    "modeler.py","deep_review.py","启动建模手模式.bat",
     "bootstrap.py","一键安装.bat","启动聊天室.bat","启动编程手模式.bat","启动团队菜单.bat",
     "环境检测与修复.bat","创建桌面快捷方式.bat",
     "app.py", "archive.py", "room_io.py", "model_board.py", "model_plot.py",
     "team_menu.py", "start_pair.py", "deepseek_key.py", "model_room.py",
     "solver.py", "programmer.py", "solver-requirements.txt", "model_task.md","plot_example.py",
     "experiments.py", "experiment_plot.py", "repair.py", "demo_experiment.py", "starter.py", "study.py",
-    "建模室复核指南.md","绘图指南.md","编程手使用指南.md",
     "agents.py",
     "config_loader.py",
     "jobs.py",
@@ -44,13 +43,8 @@ INCLUDE_FILES = [
     "config.local.toml.example",
     "requirements.txt",
     "README.md",
-    "README.upstream.md",
     "LICENSE",
     "VERSION",
-    "screenshot.png",
-    "comparison-demo.png",
-    "workbench.png",
-    "gang.gif",
 ]
 
 INCLUDE_DIRS = [
@@ -58,6 +52,7 @@ INCLUDE_DIRS = [
     "windows",
     "macos-linux",
     "session_templates",
+    "docs",
 ]
 
 
