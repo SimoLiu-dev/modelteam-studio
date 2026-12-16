@@ -10,6 +10,7 @@
     box.innerHTML = '<header><strong id="pg-title">编程手辅助</strong><select aria-label="选择小问"></select>'+
         '<button id="pg-board">进度与复核</button><button id="pg-exit">退出模式</button></header>'+
         '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">单方案求解</button><button id="pg-multi" aria-pressed="false">多方案对比</button></div>'+
+        '<button id="pg-detach" hidden>解除建模关联</button>'+
         '<p id="pg-status" role="status"></p></div>'+
         '<div class="pg-grid"><section><h3>01　任务配置</h3>'+
         '<label>模型、约束与验收标准<textarea id="pg-goal" maxlength="1600" rows="4" placeholder="例　按已确认模型计算各组预测值，留出最后 20% 样本验证，报告 MAE 和单位。"></textarea></label>'+
@@ -48,7 +49,7 @@
     const status = get('status');
     const input = document.getElementById('input');
     const questions = () => (window.channelList || []).filter(ch=>/^q[1-9][0-9]{0,2}$/.test(ch));
-    let state, busy=false, dirty=false, multi=false, imageURL, lastPlan;
+    let state, busy=false, dirty=false, multi=false, imageURL, lastPlan, ticket;
     function add(parent, tag, text, cls='') {
         const el = document.createElement(tag);
         el.className = cls;
@@ -65,6 +66,7 @@
         get('exit').disabled = get('board').disabled = busy;
     }
     function command() {
+        if(state?.model_stale) return '';
         const base=multi?state?.comparison?.command:state?.command;
         return base ? base+(get('fix').checked?' --fix':'') : '';
     }
@@ -323,11 +325,13 @@
             add(figs,'p',chart.note,chart.tone);
         }
     }
-    async function request(action) {
+    async function request(action, transfer=null) {
         if (busy || !select.value) return false;
         const body = {action};
+        if (transfer) body.model_ticket=transfer;
         if (action !== 'load') {
             if (!state) return false;
+            body.model_ticket=ticket;
             for (const name of ['seed','timeout',...(multi?['repeats']:[])]) if (!get(name).reportValidity()) return false;
             body.config = settings();
             if (action==='save' && !multi && lastPlan) body.last_experiment=lastPlan;
@@ -346,12 +350,16 @@
             if (!res.ok) throw Error(result.detail || '预检失败');
             if (result.question !== q) throw Error('频道已变更，请重新打开。');
             state = result;
+            ticket=result.model_ticket||null;
+            get('detach').hidden=!ticket;
             if(action==='load') get('fix').checked=false;
             if(action!=='check') lastPlan=result.last_experiment||null;
-            if (action !== 'check') dirty = false;
+            if (action !== 'check') dirty = !!transfer;
             render(state);
             status.textContent = q+' · '+(action==='save'?'配置已保存':dirty?'预检完成，配置尚未保存':'预检完成')+
                 '　'+(state.issues.length?'请检查输入或环境':'输入设置有效')+'　'+new Date().toLocaleTimeString();
+            if (ticket) status.textContent=state.model_stale?'建模方案或数据已变动，请重新审查交接。':
+                '关联建模方案 '+ticket.slice(0,8)+' · '+(transfer?'已填入，尚未保存。':status.textContent);
             return true;
         } catch (err) {
             status.textContent = '读取失败 · '+err.message;
@@ -365,11 +373,11 @@
     function discard() {
         return !busy && (!dirty || confirm('放弃尚未保存的本问配置？'));
     }
-    function start() {
+    async function start(question,transfer) {
         const qs = questions();
         select.replaceChildren();
         for (const q of qs) add(select,'option',q+' · 第 '+q.slice(1)+' 问').value=q;
-        select.value = qs.includes(window.activeChannel) ? window.activeChannel : qs[0] || '';
+        select.value = question || (qs.includes(window.activeChannel) ? window.activeChannel : qs[0] || '');
         state = null;
         dirty = false;
         grid.hidden = true;
@@ -379,9 +387,21 @@
             status.textContent = '请先连接房间并创建 q1 至 q999 中的分题频道。';
             return;
         }
-        request('load').then(ok=>{ if (ok) grid.hidden=false; });
+        const ok=await request('load',transfer);
+        if (ok) grid.hidden=false;
+        return ok;
     }
-    open.onclick = start;
+    open.onclick = ()=>start();
+    window.prefillProgrammer=async (q,fp)=>{
+        if (busy || box.open || !questions().includes(q)) return false;
+        if (await start(q,fp)) return true;
+        box.close();
+        throw Error(status.textContent);
+    };
+    get('detach').onclick=()=>{
+        if (!confirm('改为独立编程任务？保存后将不再检查原建模方案。')) return;
+        ticket=null; get('detach').hidden=true;markDirty();
+    };
     select.onchange = async () => {
         if (!discard()) { select.value=state.question; return; }
         if (await request('load')) grid.hidden=false;
@@ -473,7 +493,7 @@
             (stage==='绘图'?'【结果指纹·'+r.result_sha256+'】':'')+
             (stage==='复核'&&multi?'【实验指纹·'+bench.summary.receipt_hash+'】':'');
         const repair=fix?' --fix\n【自动调试】失败后查真实错误，先备份，最多两轮最小修复并按原参数复跑。禁止修改输入、放宽断言或评分标准。记录修前修后差异，仍失败时停止。':'';
-        const text = header+task+repair+'\n'+(c.formula?'纯公式题，不传 --input。':['求解','对比实验'].includes(stage)?'':'本问输入 '+c.inputs.join('、')+'。')+
+        const text = header+(ticket?'【建模来源·'+ticket+'】':'')+task+repair+'\n'+(c.formula?'纯公式题，不传 --input。':['求解','对比实验'].includes(stage)?'':'本问输入 '+c.inputs.join('、')+'。')+
             (c.goal.trim()||'依据本问已确认的模型和验收标准，缺项先反馈。').replaceAll('@','＠')+
             '\n输入只读，文件名仅作路径。仅在本频道协作，最终以【阶段汇总】开头列证据和未验证项。';
         if (window.activeChannel!==q) window.switchChannel(q);

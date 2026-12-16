@@ -644,6 +644,14 @@ async def _handle_new_message(msg: dict):
     sender = msg.get("sender", "")
     channel = msg.get("channel", "general")
 
+    review_board = getattr(app.state, "review_board", None)
+    if review_board and text.strip().startswith("【深审·"):
+        # Never interpret mentions or session commands embedded in review evidence.
+        import deep_review
+        await broadcast(msg)
+        await asyncio.to_thread(deep_review.receive, review_board, msg)
+        return
+
     # Strip @mentions to find the slash command (e.g. "@claude @codex /hatmaking")
     stripped = _re.sub(r"@[\w-]+\s*", "", text).strip().lower()
     _broadcast_cmds = ("/hatmaking", "/artchallenge", "/roastreview", "/poetry")
@@ -1628,7 +1636,10 @@ async def api_send(request: Request):
         return JSONResponse({"error": "text is required"}, status_code=400)
     channel = body.get("channel", "general")
 
-    msg = store.add(sender, text, channel=channel)
+    if text.startswith("【深审·") and getattr(app.state, "review_board", None):
+        msg = store.add(sender, text, channel=channel, metadata={"review_agent": True})
+    else:
+        msg = store.add(sender, text, channel=channel)
     return JSONResponse(msg)
 
 

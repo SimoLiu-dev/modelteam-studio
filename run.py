@@ -103,6 +103,9 @@ def main():
     if modeling:
         import model_room, model_board
         mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store)
+        app.state.review_board = mcp_bridge.model_board
+        app.state.review_board.review_online = lambda: {
+            n for n in registry.get_active_names() if mcp_bridge.is_online(n)}
 
         @app.get("/api/model-inventory")
         async def model_inventory():
@@ -125,7 +128,9 @@ def main():
                 '<script src="/static/model.js?v=5"></script>'
                 '<script src="/static/model-board.js?v=11"></script>'
                 '<link rel="stylesheet" href="/static/programmer.css?v=6">'
-                '<script src="/static/programmer.js?v=8"></script>')
+                '<script src="/static/programmer.js?v=9"></script>'
+                '<link rel="stylesheet" href="/static/modeler.css?v=3">'
+                '<script src="/static/modeler.js?v=3"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',

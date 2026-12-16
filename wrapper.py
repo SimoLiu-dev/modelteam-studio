@@ -1014,6 +1014,12 @@ def main():
 
     def native_turn(wake, channel, messages):
         name, _ = get_identity()
+        marker = messages[0].get("review_key")
+        if marker:
+            import deep_review
+            review = deep_review.task(data_dir, channel, name, marker)
+            if not review:
+                return
         child_env = {**env, **inject_env}
         options = list(launch_args)
         if agent == "codex":
@@ -1023,7 +1029,11 @@ def main():
                 runtime.mkdir(exist_ok=True)
                 for setting in ("sqlite_home", "log_dir"):
                     options.extend(["-c", f'{setting}="{runtime.as_posix()}"'])
-            options.extend(["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", codex_sandbox(selected_project), "-"])
+            sandbox = "read-only" if marker else codex_sandbox(selected_project)
+            options.extend(["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", sandbox, "-"])
+        elif marker:
+            options.extend(["--strict-mcp-config", "--no-session-persistence", "--tools", "",
+                            "--allowedTools", "mcp__agentchattr__chat_send", "-p"])
         else:
             options.extend(["--strict-mcp-config", "--no-session-persistence", "--allowedTools",
                             "mcp__agentchattr__chat_read,mcp__agentchattr__chat_resync,mcp__agentchattr__chat_send,mcp__agentchattr__chat_who,mcp__agentchattr__chat_evidence", "-p"])
@@ -1035,7 +1045,11 @@ def main():
             "Post the answer with chat_send in the same channel, choices=[], sender set to your name. "
             "Never substitute terminal output for a message. Follow your assigned role. " + wake
         )
-        if env.get("AGENTCHATTR_MODEL_PROJECT"):
+        if marker:
+            prompt = (review + "\n唯一允许的操作：用 agentchattr MCP 的 chat_send 发送一次，"
+                      f"sender='{name}', channel='{channel}', choices=[]，message 必须以 {marker} "
+                      "原样开头并紧接上述 JSON。不要仅输出到终端。发完即退出。")
+        elif env.get("AGENTCHATTR_MODEL_PROJECT"):
             import model_room
             prompt = model_room.instruction(agent, registration["slot"]) + " " + prompt
         leader = (agent == "claude" and env.get("AGENTCHATTR_MODEL_PROJECT")
@@ -1052,7 +1066,7 @@ def main():
             import tempfile
             timeout = int(env.get("AGENTCHATTR_TURN_TIMEOUT","1800"))
             with tempfile.TemporaryFile() as output:
-                if leader:
+                if leader or (marker and agent == "claude"):
                     delivery = room_io.Delivery(data_dir/"agentchattr_log.jsonl", name, channel, messages)
                     code = run_leader_turn([command,*options], cwd, child_env, prompt, output, timeout, delivery)
                 else:
@@ -1078,6 +1092,12 @@ def main():
                 if any(x in tail.lower() for x in (b"usage limit",b"insufficient_quota",b"quota exceeded",b"rate limit")):
                     return "额度或速率受限，恢复后再重试"
                 return f"CLI 异常退出 {code}"
+            if marker:
+                for _ in range(10):
+                    if not deep_review.task(data_dir, channel, name, marker):
+                        return
+                    time.sleep(.5)
+                return "未确认深审回执，请在深审面板检查待审席位"
         finally:
             _agent_pid[0] = None
 

@@ -132,6 +132,8 @@ def load_config(root: Path | None = None) -> dict:
             else:
                 print(f"  Warning: Ignoring local agent '{name}' (already defined in config.toml)")
 
+    if "deepseek" in config.get("defaults", {}):
+        config.setdefault("agents", {}).setdefault("deepseek", config["defaults"]["deepseek"])
     _apply_env_overrides(config)
 
     return config

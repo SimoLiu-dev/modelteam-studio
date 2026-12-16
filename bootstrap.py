@@ -48,7 +48,7 @@ def ensure(env,mode):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("mode",choices=["install","check","repair","chat","menu","programmer"])
+    parser.add_argument("mode",choices=["install","check","repair","chat","menu","programmer","modeler"])
     args=parser.parse_args()
     mode=args.mode
     environments=[CHAT] if mode=="chat" else [CHAT,SOLVER]
@@ -60,8 +60,8 @@ def main():
             ready.append(subprocess.run([CHAT/"Scripts/python.exe","-c","import tkinter,team_menu"],cwd=ROOT).returncode==0)
     if not all(ready):
         raise ValueError("环境不完整。请检查 Python 版本、网络及上方错误，然后运行环境检测与修复。")
-    if mode in ("menu","programmer"):
-        extra=["--programmer"] if mode=="programmer" else []
+    if mode in ("menu","programmer","modeler"):
+        extra=["--"+mode] if mode!="menu" else []
         subprocess.run([CHAT/"Scripts/python.exe","-X","utf8","team_menu.py",*extra],cwd=ROOT,check=True)
     print("ModelTeam Studio · 检查通过")
 

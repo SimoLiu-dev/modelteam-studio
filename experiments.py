@@ -30,14 +30,20 @@ FAMILIES = {
                      "贪心作可行基线，局部搜索改善邻域，模拟退火探索局部最优以外的解。统一评估预算，先核可行性，再比目标值。"),
     "clustering": ("聚类分群", "kmeans ward mixture", "silhouette", "max",
                    "比较质心、层次和混合分布假设。统一缩放、距离和候选簇数，另核小簇与重抽样稳定性，轮廓系数不能替代业务解释。"),
+    "evaluation": ("综合评价", "equal_weight topsis", "rank_stability", "max",
+                   "先统一指标方向和尺度。以等权加总为基线，与理想解距离法对照，扰动权重检查排序稳定性。"),
+    "mechanism": ("机理分析", "simplified dynamic", "residual", "min",
+                  "先列守恒关系、初值和边界，再比较简化模型与动态方程。用解析极限或独立观测验证。"),
     "custom": ("自定义实验", "baseline candidate", "loss", "min",
                "明确简明基线、样本键、约束与评价口径。只对同一问题、同一预算下的可比数值排名。"),
 }
 RULES = [
     ("optimization", r"最优化|最小化成本|最大化|规划|调度|路径|背包|选址|排程|分配|优化|可行解"),
     ("clustering", r"聚类|分群|分簇|无监督"),
+    ("evaluation", r"综合评价|综合评分|综合排名|层次分析法|熵权|topsis|评价指标体系"),
+    ("mechanism", r"机理分析|微分方程|守恒定律|动力学|扩散方程|传热"),
     ("classification", r"分类|判别|阳性|违约|类别|召回率|准确率|f1\b"),
-    ("forecast", r"时间序列|未来|趋势|下[一个周月年]|时序|滚动|forecast"),
+    ("forecast", r"时间序列|未来|趋势|下一?(?:个)?[天周月年]|时序|滚动|forecast"),
     ("regression", r"回归|预测|估计|拟合|误差|mae|rmse|regress"),
 ]
 NAME = r"[a-z][a-z0-9_]{0,19}"

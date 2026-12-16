@@ -52,9 +52,9 @@ def detect_tools():
     return [bool(shutil.which("codex")), bool(shutil.which("claude")), bool(deepseek_key.get_key())]
 
 
-def start_team(project, counts, automatic=True, test=False, modeling=False, programmer=False):
+def start_team(project, counts, automatic=True, test=False, modeling=False, programmer=False, modeler=False):
     modeling = modeling and not test
-    fragment = "#programmer" if modeling and programmer else ""
+    fragment = ("#modeler" if modeler else "#programmer" if programmer else "") if modeling else ""
     if modeling and (counts[1] != 1 or counts[0] not in (1, 2) or counts[2] > 1):
         raise ValueError('建模模式需要一名 Claude、一到两名 Codex，可选一名 DeepSeek。')
     if project in (DEFAULT_PROJECT, model_room.DEFAULT):
@@ -80,7 +80,7 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
                     pass
                 else:
                     if f'data-model-room="{run.name}"' in page:
-                        if fragment and "programmer.js?v=8" not in page:
+                        if fragment and ("programmer.js?v=9" not in page or "modeler.js?v=3" not in page):
                             raise RuntimeError("项目仍在运行旧版服务，请结束该房间及对应终端后重新启动。")
                         if not webbrowser.open(old + fragment):
                             raise RuntimeError(f"请打开 {old + fragment}")
@@ -200,7 +200,7 @@ class Menu:
     def __init__(self, root, project):
         self.root = root
         self.modeling = tk.BooleanVar(value=True)
-        self.programmer = tk.BooleanVar(value=False)
+        self.entry = tk.StringVar(value="数学建模室")
         self.project = tk.StringVar(value=str(model_room.DEFAULT if project == DEFAULT_PROJECT else project))
         self.counts = [2, 1, int(bool(deepseek_key.get_key()))]
         self.pool = ThreadPoolExecutor(max_workers=1)
@@ -233,8 +233,9 @@ class Menu:
         tk.Label(options,text="常用组合",fg=MUTED).pack(side="left")
         self.demo = button(options,"新建对比示例",self.create_demo,padx=8,pady=2)
         self.demo.pack(side="left",padx=12)
-        self.assist = tk.Checkbutton(panel, text="直接进入编程手辅助模式", bg="white",
-                                     variable=self.programmer, command=self.render)
+        self.assist = tk.OptionMenu(panel, self.entry, "数学建模室", "建模手辅助模式", "编程手辅助模式",
+                                    command=lambda _: self.render())
+        self.assist.configure(bg="white",relief="flat",width=19)
         self.assist.grid(row=3, column=1, sticky="e", pady=(10, 0))
         self.choices = {}
         for index, (title, counts) in enumerate(PRESETS.items()):
@@ -294,7 +295,7 @@ class Menu:
             messagebox.showerror("示例未完成",f"{future.exception()}\n项目位置 {project}",parent=self.root)
             return
         self.project.set(str(project))
-        self.programmer.set(True)
+        self.entry.set("编程手辅助模式")
         self.render()
         messagebox.showinfo("对比示例已完成",
             f"已选中新项目，第 1 问可查看排行榜。启动聊天室后无需再次派工。\n\n本机报告\n{project / 'results/q1_comparison.md'}",
@@ -382,7 +383,7 @@ class Menu:
         modeling = self.modeling.get()
         self.assist.configure(state="normal" if modeling else "disabled")
         self.demo.configure(state="normal" if modeling else "disabled")
-        title = "编程手辅助模式" if self.programmer.get() else "数学建模室"
+        title = self.entry.get()
         self.heading.configure(text=title if modeling else "ModelTeam Studio")
         if modeling:
             self.auto.set(True)
@@ -406,7 +407,8 @@ class Menu:
         self.launch.configure(text="正在启动聊天室和智能体…")
         counts = (2, 1, 1) if test else tuple(self.counts)
         future = self.pool.submit(start_team, DEFAULT_PROJECT if test else Path(value).resolve(), counts,
-                                  test or self.auto.get(), test, self.modeling.get(), self.programmer.get())
+                                  test or self.auto.get(), test, self.modeling.get(),
+                                  self.entry.get()=="编程手辅助模式", self.entry.get()=="建模手辅助模式")
         self.root.after(150, self.check_launch, future)
 
     def check_launch(self, future):
@@ -426,15 +428,15 @@ if __name__ == "__main__":
     os.chdir(ROOT)
     window = tk.Tk()
     window.withdraw()
-    programmer_mode = sys.argv[1:]==["--programmer"]
-    if programmer_mode:
+    entry = {"--programmer":"编程手辅助模式","--modeler":"建模手辅助模式"}.get(sys.argv[1]) if len(sys.argv)==2 else None
+    if entry:
         sys.argv.pop()
     if len(sys.argv) > 2 or (len(sys.argv) == 2 and not Path(sys.argv[1]).is_dir()):
         messagebox.showerror("AgentChattr", "请拖入一个项目文件夹，或直接双击启动。")
         sys.exit(1)
     menu = Menu(window, Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else DEFAULT_PROJECT)
-    if programmer_mode:
-        menu.programmer.set(True)
+    if entry:
+        menu.entry.set(entry)
         menu.render()
     window.update_idletasks()
     window.resizable(False, False)

@@ -61,6 +61,16 @@ def _auth_headers(token: str, *, include_json: bool = False) -> dict[str, str]:
     return headers
 
 
+def queue_batch(lines):
+    # A deep review is a single isolated turn. Never consume a normal mention with it.
+    first = json.loads(lines[0])
+    if first.get("review_key"):
+        return lines[:1]
+    channel = first.get("channel", "general")
+    return [line for line in lines if (event := json.loads(line)).get("channel", "general") == channel
+            and not event.get("review_key")]
+
+
 def main():
     from config_loader import apply_cli_overrides, load_config
     from wrapper import _register_instance
@@ -251,7 +261,7 @@ def main():
     modeling = bool(os.environ.get("AGENTCHATTR_MODEL_PROJECT"))
 
     # Call OpenAI-compatible chat completions API
-    def call_model(messages):
+    def call_model(messages, review=False):
         url = f"{base_url}/chat/completions"
         payload = {"messages": messages}
         if model:
@@ -259,7 +269,7 @@ def main():
         if temperature is not None:
             payload["temperature"] = temperature
         if modeling and args.agent == "deepseek":
-            payload["max_tokens"] = 1200
+            payload["max_tokens"] = 3200 if review else 1200
         body = json.dumps(payload).encode()
 
         headers = {"Content-Type": "application/json"}
@@ -299,20 +309,27 @@ def main():
         return messages
 
     # Handle a trigger — read context, call model, respond
-    def handle_trigger(channel="general", delivery=None):
+    def handle_trigger(channel="general", delivery=None, marker=None):
         my_name = get_name()
         set_working(True)
         try:
             if delivery and delivery.sent():
                 return
-            chat_msgs = read_messages(channel=channel, limit=context_messages)
-            if not chat_msgs:
-                return "未获取到上下文"
-
-            messages = format_messages(chat_msgs)
+            if marker:
+                import deep_review
+                review = deep_review.task(data_dir, channel, my_name, marker)
+                if not review:
+                    return
+                messages = [{"role": "system", "content": "独立审查数学模型。仅返回要求的 JSON。"},
+                            {"role": "user", "content": review}]
+            else:
+                chat_msgs = read_messages(channel=channel, limit=context_messages)
+                if not chat_msgs:
+                    return "未获取到上下文"
+                messages = format_messages(chat_msgs)
             print(f"  [{channel}] Calling model with {len(messages)} messages...")
 
-            response = call_model(messages)
+            response = call_model(messages, review=bool(marker))
             response = response.strip()
             if not response:
                 return "模型未返回正文"
@@ -324,7 +341,7 @@ def main():
                     response = response[len(prefix):]
                     break
 
-            send_message(response, channel=channel)
+            send_message((marker or "") + response, channel=channel)
             print(f"  [{channel}] Responded ({len(response)} chars)")
         except Exception as exc:
             if delivery and delivery.sent():
@@ -353,11 +370,12 @@ def main():
                 lines=room_io.take(qf)
                 if lines:
                     channel=json.loads(lines[0]).get("channel","general")
-                    batch=[line for line in lines if json.loads(line).get("channel","general")==channel]
+                    batch=queue_batch(lines)
+                    marker=json.loads(batch[0]).get("review_key")
                     delivery = (room_io.Delivery(data_dir/"agentchattr_log.jsonl", current_name,
                                                  channel, [json.loads(line) for line in batch])
-                                if modeling else None)
-                    reason=handle_trigger(channel, delivery)
+                                if modeling and not marker else None)
+                    reason=handle_trigger(channel, delivery, marker)
                     room_io.finish(qf,batch,reason)
                     if reason:
                         print(reason,flush=True)

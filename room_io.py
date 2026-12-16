@@ -163,6 +163,7 @@ class Delivery:
         self.path = path
         self.sender = sender
         self.channel = channel
+        self.review_key = messages[0].get("review_key") if messages else None
         ids = [row.get("message_id") for row in messages]
         self.after_id = max(ids) if ids and all(type(i) is int for i in ids) else None
         self.started = time.time()
@@ -189,6 +190,11 @@ class Delivery:
                         if row["sender"] != self.sender or row["channel"] != self.channel:
                             continue
                         if row["type"] not in ("chat", "decision"):
+                            continue
+                        if self.review_key:
+                            if not row.get("text", "").startswith(self.review_key):
+                                continue
+                        elif (row.get("metadata") or {}).get("review_agent"):
                             continue
                         if (row["id"] > self.after_id if self.after_id is not None
                                 else row["timestamp"] >= self.started):

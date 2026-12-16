@@ -21,9 +21,13 @@ with zipfile.ZipFile(archive) as z:
     files={n.removeprefix(release+"/") for n in z.namelist() if not n.endswith("/")}
     assert files<=set(paths),files-set(paths)
     for name in ["bootstrap.py","一键安装.bat","windows/bootstrap.bat","windows/menu.bat",
+                 "modeler.py","deep_review.py","static/modeler.js","static/modeler.css","启动建模手模式.bat","建模手使用指南.md",
                  "static/index.html","model_plot.py","study.py","team_menu.py","solver.py",
                  "comparison-demo.png","static/programmer.js","建模室复核指南.md","LICENSE"]:
         assert name in files,name
+    import tomllib
+    clean=tomllib.loads(z.read(release+"/config.toml").decode())
+    assert clean["defaults"]["deepseek"]["api_key_env"]=="DEEPSEEK_API_KEY"
     for name in files:
         assert z.read(release+"/"+name)==(root/name).read_bytes(),name
 print("OK: release contents, checksum and basic sensitive-file checks",len(files))

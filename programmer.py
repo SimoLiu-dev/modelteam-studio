@@ -232,10 +232,27 @@ def install(app, board):
                 if action != "load" and body.get("revision") != saved["revision"]:
                     raise HTTPException(409, "配置已在别处更新，请关闭后重新打开")
                 config = validate(saved["config"] if action == "load" else body["config"])
+                ticket=body.get("model_ticket",saved.get("model_ticket"))
+                stale=False
+                if ticket:
+                    from modeler import handoff, matches
+                    try:
+                        proposed=handoff(board,q,ticket,config)
+                        if action=="load" and body.get("model_ticket"):
+                            config=proposed
+                        elif not matches(proposed,config):
+                            raise HTTPException(409,"已修改建模内容，请在建模手修订，或先解除建模关联")
+                    except HTTPException:
+                        if action!="load" or body.get("model_ticket"):
+                            raise
+                        stale=True
                 result = inspect_task(board, q, config)
+                result.update(model_ticket=ticket,model_stale=stale)
                 previous = saved["config"].get("experiment") or saved.get("last_experiment")
                 if action == "save":
                     saved = dict(config=config, revision=saved["revision"]+1)
+                    if ticket:
+                        saved["model_ticket"]=ticket
                     if "experiment" not in config:
                         if body.get("last_experiment") is not None:
                             try:

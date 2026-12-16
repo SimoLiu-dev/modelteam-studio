@@ -3,6 +3,17 @@ port = 8300
 host = "127.0.0.1"
 data_dir = "./data"
 
+# Used only when there is no local [agents.deepseek] entry.
+[defaults.deepseek]
+type = "api"
+base_url = "https://api.deepseek.com"
+model = "deepseek-flash"
+label = "DeepSeek"
+color = "#4d82fc"
+api_key_env = "DEEPSEEK_API_KEY"
+context_messages = 12
+system_prompt = "你是独立审查者。根据提供的材料回答，不虚构已执行的计算或未读取的数据。"
+
 # Add agents here. Each gets a status pill, @mention routing, and color.
 # "cwd" is the working directory for the agent's terminal session.
 # "command" is the CLI command (must be on PATH).

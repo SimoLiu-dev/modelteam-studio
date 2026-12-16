@@ -315,6 +315,10 @@ def chat_send(
         msg_type = "decision"
         metadata = {"choices": clean_choices, "resolved": False}
 
+    if model_board and message.lstrip().startswith("【深审·"):
+        if not _authenticated_instance(ctx):
+            return "Error: authenticated agent session required for review."
+        msg_type, metadata = "chat", {"review_agent": True}
     if model_board and sender == "claude" and message.lstrip().startswith("【阶段汇总】"):
         clean_choices = []
         msg_type, metadata = "chat", None
