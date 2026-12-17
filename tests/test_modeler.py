@@ -5,6 +5,7 @@ import wrapper_api
 import unittest
 from unittest.mock import patch
 import room_io
+import team_roles
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -13,6 +14,40 @@ from store import MessageStore
 
 
 class Modeling(unittest.TestCase):
+    def test_two_sessions_of_one_provider_review(self):
+        _, self.board.team = team_roles.plan((0,2,0))
+        self.board.review_online=lambda:set(self.board.team["members"])
+        self.start_review().raise_for_status()
+        self.assertEqual(list(self.deep()["pending"]),["claude-2"])
+        self.reply("claude-2")
+        self.assertEqual(list(self.deep()["pending"]),["claude-1"])
+        self.reply("claude-1")
+        self.assertEqual(self.deep()["phase"],"通过")
+
+    def test_api_only_team_produces_manual_execution_handoff(self):
+        _, self.board.team = team_roles.plan((0,0,2))
+        self.board.review_online=lambda:set(self.board.team["members"])
+        self.begin_debate().raise_for_status()
+        for i, seat in enumerate(self.board.team["members"]):
+            self.submit(seat,self.proposal(i))
+        for seat in self.board.team["members"]:
+            self.submit(seat,self.scores(seat))
+        debate=self.debate()
+        self.assertFalse(debate["pending"])
+        self.assertEqual(debate["phase"],"实验验证")
+        self.assertIn("experiments.py",debate["manual"]["command"])
+        self.assertEqual(len(debate["ranking"]),2)
+        self.assertLessEqual(debate["ranking"][0]["total"],25)
+
+    def test_board_accepts_task_coordinator_only(self):
+        self.board.store.add("user","@codex-1 【q1 · 建模】请分工",channel="q1")
+        self.board.store.add("claude","【阶段汇总】非本轮总控",channel="q1")
+        self.assertEqual(self.board.rounds()[0]["status"],"进行中")
+        self.board.store.add("codex-1","【阶段汇总】按要求核对方案",channel="q1")
+        row=self.board.rounds()[0]
+        self.assertEqual(row["leader"],"codex-1")
+        self.assertEqual(row["status"],"待复核")
+
     def test_snapshot_sharing_violation(self):
         with patch.object(Path, "read_text", side_effect=[PermissionError(), '{"revision":2}']):
             self.assertEqual(room_io.read_snapshot(Path("snapshot")), {"revision":2})

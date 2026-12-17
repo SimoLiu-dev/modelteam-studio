@@ -1,5 +1,11 @@
 (() => {
     'use strict';
+    window.modelTeam = window.__MODEL_TEAM__ || {
+        leader:'claude',modeler:'codex-1',programmer:'codex-2',reviewer:'deepseek',
+        members:['codex-1','codex-2','deepseek','claude']
+    };
+    const leader = window.modelTeam.leader;
+    const localTools = !window.modelTeam.programmer.startsWith('deepseek');
     window.modelChannels = Object.assign(Object.create(null), {
         general: '总控台', q1: '第 1 问', q2: '第 2 问', q3: '第 3 问'
     });
@@ -56,7 +62,8 @@
     bar.id = 'model-panel';
     bar.innerHTML = '<div class="mm-actions"><strong>建模工作台</strong></div><details><summary>项目文件</summary><div class="mm-info"></div></details>';
     const input = document.getElementById('input');
-    input.placeholder = '选择上方阶段，或输入 @claude 和具体任务…';
+    input.placeholder = '选择上方阶段，或输入 @'+leader+' 和具体任务…';
+    bar.querySelector('strong').title = '当前总控 @'+leader+' · 编程手 @'+window.modelTeam.programmer;
     const actions = bar.querySelector('.mm-actions');
     const mode = document.createElement('label');
     mode.className = 'mm-mode';
@@ -64,6 +71,11 @@
     mode.innerHTML = '<input type="checkbox" checked> Python 复现';
     actions.after(mode);
     const useRunner = mode.querySelector('input');
+    if (!localTools) {
+        useRunner.checked = false;
+        useRunner.disabled = true;
+        mode.title = '没有可执行本地代码的席位。请在编程手面板查看复跑命令。';
+    }
     for (const [label, task] of stages) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -76,7 +88,7 @@
             const draft = input.value.trim();
             if (window.modelReviewWarning && !window.modelReviewWarning(ch, label)) return;
             if (draft && !confirm('替换当前未发送的草稿？')) return;
-            input.value = '@claude 【' + scope + ' · ' + label + '】' +
+            input.value = '@'+leader+' 【' + scope + ' · ' + label + '】' +
                 (run ? '【Python复现】请编程手使用已安装的外部工具 solver.py 执行本问（勿在项目里创建它），保留 src/'+ch+'_solve.py 与 src/'+ch+'_check.py，提交实际运行记录、CSV、复现清单。建模手独立核算，核对单位和极端情况。' : '') +
                 (ch === 'general' ? '' : '只处理本频道问题，产物前缀用 ' + ch + '_。') + task + " 最终汇总请以【阶段汇总】开头，列出证据相对路径及未验证项。";
             input.dispatchEvent(new Event('input', {bubbles:true}));

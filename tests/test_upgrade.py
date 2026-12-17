@@ -121,6 +121,45 @@ class Upgrade(unittest.TestCase):
                                             "task",output,8,delivery),0)
         self.assertTrue(delivery.sent())
 
+    def test_two_seat_summary_matches_current_assignment_and_wake(self):
+        log = self.root / "summary.jsonl"
+        store = MessageStore(str(log))
+        store.add("user","@codex-1 核对方差",channel="q1")
+        store.add("codex-2","@codex-1 旧回报",channel="q1")
+        store.add("codex-1","@codex-2 请按定义核对",channel="q1")
+        wrong = store.add("codex-2","@codex-1 仅其他频道的回报",channel="q2")
+        report = store.add("codex-2","@codex-1 均值为 6，总体方差为 5",channel="q1")
+        ready = lambda wake: room_io.peer_report_ready(log,"q1","codex-1","codex-2",[{ "message_id":wake["id"]}])
+        self.assertFalse(ready(wrong))
+        self.assertTrue(ready(report))
+        store.add("codex-1","【阶段汇总】方差为 5",channel="q1")
+        self.assertFalse(ready(report))
+        store.add("user","@codex-1 下一轮",channel="q1")
+        self.assertFalse(ready(report))
+
+    def test_required_summary_retries_a_clean_exit_without_a_post(self):
+        import os
+        import sys
+        from wrapper import run_leader_turn
+        log = self.root / "summary.jsonl"
+        store = MessageStore(str(log))
+        wake = store.add("codex-2","@codex-1 总体方差为 5",channel="q1")
+        row = dict(id=wake["id"]+1,sender="codex-1",channel="q1",type="chat",text="【阶段汇总】复核通过")
+        flag = self.root/"first-turn"
+        code = (
+            "from pathlib import Path\n"
+            f"first=Path({str(flag)!r})\n"
+            "if first.exists():\n"
+            f"    with Path({str(log)!r}).open('a',encoding='utf8') as f: f.write({json.dumps(row)!r}+'\\n')\n"
+            "else:\n"
+            "    first.touch()\n"
+        )
+        delivery = room_io.Delivery(log,"codex-1","q1",[{"message_id":wake["id"]}],required_prefix="【阶段汇总】")
+        with tempfile.TemporaryFile() as output:
+            run_leader_turn([sys.executable,"-c",code],self.root,os.environ,"task",output,8,delivery)
+        self.assertTrue(delivery.sent())
+        self.assertTrue(flag.exists())
+
     def test_api_retries_only_transient_errors(self):
         import http.client
         from urllib.error import HTTPError

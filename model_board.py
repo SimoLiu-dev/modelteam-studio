@@ -7,6 +7,7 @@ import room_io
 import programmer
 import code_workspace
 import paper_workspace
+import team_roles
 import modeler
 import experiments
 from pathlib import Path
@@ -18,15 +19,16 @@ from model_room import FOLDERS
 from solver import MARKER, PHASES, invocation, validate_metrics, task_id, csv_rows, diagnostic_text
 
 STAGES = ("审题", "建模", "求解", "对比实验", "绘图", "复核", "论文", "交付检查")
-START = re.compile(r"@claude\s*【[^】\n·]+·\s*(" + "|".join(STAGES) + r")\s*】", re.I)
+START = re.compile(r"@("+team_roles.AGENT.pattern+r")\s*【[^】\n·]+·\s*(" + "|".join(STAGES) + r")\s*】", re.I)
 EXT = set(".md .txt .csv .tsv .json .xlsx .xls .mat .py .m .r .jl .ipynb .pdf .docx .tex .bib .svg .png .jpg .jpeg .parquet .npy .npz".split())
 
 
 class Board:
-    def __init__(self, project, data, store):
+    def __init__(self, project, data, store, team=None):
         self.project = Path(project).resolve()
         self.path = Path(data) / "stage-reviews.json"
         self.store = store
+        self.team = team or team_roles.LEGACY
         self.lock = threading.Lock()
         self.cache = {}
         self.plot_cache = {}
@@ -66,12 +68,12 @@ class Board:
             text = msg.get("text","").strip()
             if not msg.get("uid") or msg.get("type") != "chat" or text.startswith(("【深审·","【论证·")):
                 continue
-            if sender not in ("claude","codex","codex-1","codex-2","deepseek","system"):
+            if sender != "system" and not team_roles.AGENT.fullmatch(sender):
                 match = START.search(text[:160])
                 if match:
-                    stage = match[1]
+                    lead, stage = match[1].lower(), match[2]
                     current[ch] = latest[ch,stage] = dict(
-                        uid=msg["uid"], channel=ch, stage=stage, request=msg["id"], started_at=msg["timestamp"],
+                        uid=msg["uid"], channel=ch, stage=stage, leader=lead, request=msg["id"], started_at=msg["timestamp"],
                         summary="", text="", responses=[], status="进行中")
                     if stage=="对比实验":
                         tag=re.search(r"【编程手·([0-9a-f]{20})】",text[:160])
@@ -99,16 +101,16 @@ class Board:
                             params = re.search(r"^【运行参数】([^\r\n]+)", text, re.M)
                             if params:
                                 current[ch]["run_args"] = params[1]
-                elif re.search(r"@claude\b", text, re.I):
+                elif ch in current and re.search(r"@"+re.escape(current[ch]["leader"])+r"(?![\w-])",text,re.I):
                     current.pop(ch, None)
                 continue
             row = current.get(ch)
             if row is None:
                 continue
-            if sender == "claude" and text.startswith("【阶段汇总】"):
+            if sender == row["leader"] and text.startswith("【阶段汇总】"):
                 row.update(summary=msg["uid"], text=text[:3000], status="待复核", message=msg["id"])
                 current.pop(ch)
-            elif sender in ("codex","codex-1","codex-2","deepseek") and sender not in row["responses"]:
+            elif sender != row["leader"] and team_roles.AGENT.fullmatch(sender) and sender not in row["responses"]:
                 row["responses"].append(sender)
         return sorted(latest.values(), key=lambda r:r["request"], reverse=True)
 
@@ -384,8 +386,8 @@ class Board:
             return {"ok":True}
 
 
-def install(app, project, data, store):
-    board = Board(project, data, store)
+def install(app, project, data, store, team=None):
+    board = Board(project, data, store,team)
     programmer.install(app, board)
     code_workspace.install(app, board)
     paper_workspace.install(app, board)
@@ -405,7 +407,9 @@ def install(app, project, data, store):
     def board_view(verify: bool = False):
         result = board.view(verify)
         result["failures"] = room_io.failures(board.path.parent)
-        result["leader_model"] = room_io.leader_model()
+        result["leader"] = board.team["leader"]
+        if team_roles.provider(result["leader"]) == "claude":
+            result["leader_model"] = room_io.leader_model()
         return result
 
     @app.post("/api/model-recovery")

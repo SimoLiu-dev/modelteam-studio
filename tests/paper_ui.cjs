@@ -8,6 +8,7 @@ const assert=require('node:assert/strict');
         w.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
         w.HTMLDialogElement.prototype.close=function(){this.open=false;};
         w.__SESSION_TOKEN__=html.match(/window.__SESSION_TOKEN__="([a-f0-9]+)"/)[1];
+        w.__MODEL_TEAM__=JSON.parse(html.match(/window.__MODEL_TEAM__=(\{[^<]+\});/)[1]);
         w.fetch=(path,opts)=>fetch(new URL(path,url),opts);
         w.activeChannel='q1';
         const $=id=>d.getElementById('pw-'+id);
@@ -34,7 +35,7 @@ const assert=require('node:assert/strict');
         $('read').click();await wait();
         assert.match($('preview').textContent,/2\.9714286 ±/);
         $('review').click();await wait();
-        assert.match(d.getElementById('input').value,/^@claude 【q1 · 论文】/);
+        assert.ok(d.getElementById('input').value.startsWith('@'+w.modelTeam.leader+' 【q1 · 论文】'));
         console.log('OK: paper editor, linked experiment, save, preview and review draft');
     }finally{w.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

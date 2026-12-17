@@ -7,6 +7,7 @@ import tempfile
 import urllib.request
 import deepseek_key
 import model_room
+import team_roles
 import os
 import shutil
 import subprocess
@@ -23,7 +24,7 @@ from contextlib import ExitStack
 
 
 PROVIDERS = ("codex", "claude", "deepseek")
-LABELS = ("Codex", "Claude · 任务分配", "DeepSeek")
+LABELS = ("GPT · Codex", "Claude Code", "DeepSeek")
 PRESETS = {
     "双 Codex": (2, 0, 0),
     "Codex + Claude": (1, 1, 0),
@@ -52,11 +53,11 @@ def detect_tools():
     return [bool(shutil.which("codex")), bool(shutil.which("claude")), bool(deepseek_key.get_key())]
 
 
-def start_team(project, counts, automatic=True, test=False, modeling=False, programmer=False, modeler=False, paper=False):
+def start_team(project, counts, automatic=True, test=False, modeling=False, programmer=False, modeler=False, paper=False, team=None):
     modeling = modeling and not test
     fragment = ("#paper" if paper else "#modeler" if modeler else "#programmer" if programmer else "") if modeling else ""
-    if modeling and (counts[1] != 1 or counts[0] not in (1, 2) or counts[2] > 1):
-        raise ValueError('建模模式需要一名 Claude、一到两名 Codex，可选一名 DeepSeek。')
+    if modeling and team is None and tuple(counts) not in ((2,1,0),(2,1,1)):
+        counts, team = team_roles.plan(counts)
     if project in (DEFAULT_PROJECT, model_room.DEFAULT):
         project.mkdir(exist_ok=True)
     if not project.is_dir():
@@ -71,7 +72,8 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
             run = model_room.prepare(project)
             active = run / "active.json"
             if active.exists():
-                port = json.loads(active.read_text("utf8"))["port"]
+                previous = json.loads(active.read_text("utf8"))
+                port = previous["port"]
                 old = f"http://127.0.0.1:{int(port)}/"
                 try:
                     with urllib.request.urlopen(old, timeout=1) as response:
@@ -80,8 +82,10 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
                     pass
                 else:
                     if f'data-model-room="{run.name}"' in page:
-                        if fragment and ("programmer.js?v=11" not in page or "modeler.js?v=4" not in page or
-                                         (paper and "paper.js?v=2" not in page)):
+                        if team is not None and (previous.get("team") != team or "window.__MODEL_TEAM__" not in page):
+                            raise RuntimeError("该项目已开启其他队伍配置。请先关闭当前房间及其智能体终端，稿件和历史会保留。")
+                        if fragment and ("programmer.js?v=12" not in page or "modeler.js?v=5" not in page or
+                                         (paper and "paper.js?v=3" not in page)):
                             raise RuntimeError("项目仍在运行旧版服务，请结束该房间及对应终端后重新启动。")
                         if not webbrowser.open(old + fragment):
                             raise RuntimeError(f"请打开 {old + fragment}")
@@ -104,6 +108,8 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
         server_env = dict(os.environ,AGENTCHATTR_PROJECT_DIR=str(project))
         if modeling:
             server_env["AGENTCHATTR_MODEL_PROJECT"] = str(project)
+            if team is not None:
+                server_env[team_roles.ENV] = json.dumps(team)
         server = subprocess.Popen(PYTHON + ["run.py", *flags], cwd=ROOT, env=server_env, creationflags=subprocess.CREATE_NEW_CONSOLE)
         for _ in range(40):
             if server.poll() is not None:
@@ -133,6 +139,8 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
                     env.pop(key_name, None)
             if modeling:
                 env["AGENTCHATTR_MODEL_PROJECT"] = str(project)
+                if team is not None:
+                    env[team_roles.ENV] = json.dumps(team)
             if test:
                 env["AGENTCHATTR_TEST"] = "1"
             args = ["wrapper.py", name, "--no-restart"]
@@ -156,7 +164,7 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
             started.append(child)
     if test or modeling:
         token = re.search(r'window.__SESSION_TOKEN__="([a-f0-9]+)"', html).group(1)
-        expected = (["codex-1", "codex-2"] if counts[0] == 2 else ["codex"]) + ["claude"] + (["deepseek"] if counts[2] else [])
+        expected = team_roles.seats(counts)
         for _ in range(30):
             request = urllib.request.Request(room + "api/status", headers={"X-Session-Token": token})
             with urllib.request.urlopen(request, timeout=3) as response:
@@ -167,7 +175,7 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
         else:
             raise RuntimeError("所选成员未全部在线，请检查终端。")
         if modeling:
-            active.write_text(json.dumps({"port": port}), encoding="utf8")
+            active.write_text(json.dumps({"port": port,"team":team}), encoding="utf8")
     if test:
         from websockets.sync.client import connect
         # The launcher supplies only the user request. All later traffic is native.
@@ -204,6 +212,8 @@ class Menu:
         self.entry = tk.StringVar(value="数学建模室")
         self.project = tk.StringVar(value=str(model_room.DEFAULT if project == DEFAULT_PROJECT else project))
         self.counts = [2, 1, int(bool(deepseek_key.get_key()))]
+        self.seat_total = tk.IntVar(value=max(2,sum(n>0 for n in self.counts)))
+        self.assignment = {}
         self.pool = ThreadPoolExecutor(max_workers=1)
         root.title("ModelTeam Studio  ·  数模协作工坊")
         root.configure(bg="white")
@@ -245,7 +255,7 @@ class Menu:
                       padx=(0, 4) if index % 2 == 0 else (4, 0))
             self.choices[counts] = item
 
-        tk.Label(panel, text="自定义数量", fg=MUTED).grid(row=7, column=0, sticky="w", pady=(14, 3))
+        tk.Label(panel, text="模型与席位分配", fg=MUTED).grid(row=7, column=0, sticky="w", pady=(14, 3))
         self.rows = []
         for index, label in enumerate(LABELS):
             row = tk.Frame(panel, bg="white")
@@ -275,6 +285,19 @@ class Menu:
         self.test.grid(row=13, column=1, sticky="ew", pady=(8,0))
         self.coding = button(panel, "四人编程测试（独立目录）", lambda: self.start(test="coding"), pady=5)
         self.coding.grid(row=14, column=0, columnspan=2, sticky="ew", pady=(6,0))
+        team_panel = tk.Frame(panel,bg="white")
+        team_panel.grid(row=15,column=0,columnspan=2,sticky="ew",pady=(12,0))
+        tk.Label(team_panel,text="队伍人数",fg=MUTED).pack(side="left")
+        self.seat_picker = tk.OptionMenu(team_panel,self.seat_total,2,3,4,command=lambda _:self.render())
+        self.seat_picker.pack(side="left",padx=(4,10))
+        self.single = tk.StringVar(value="单模型…")
+        options = {"仅 GPT":(1,0,0),"仅 Claude":(0,1,0),"仅 DeepSeek":(0,0,1)}
+        def single_provider(selection):
+            self.choose(options[selection],keep_size=True)
+            self.single.set("单模型…")
+        tk.OptionMenu(team_panel,self.single,*options,command=single_provider).pack(side="left",padx=6)
+        self.assign_button = button(team_panel,"自定义分工…",self.assign_roles,padx=9)
+        self.assign_button.pack(side="right")
         root.bind("<Escape>", lambda event: root.destroy())
         self.refresh()
 
@@ -348,23 +371,58 @@ class Menu:
 
     def refresh(self):
         self.available = detect_tools()
+        if not any(self.counts[i] and self.available[i] for i in range(len(PROVIDERS))):
+            self.counts = [int(ready) for ready in self.available]
+        else:
+            self.counts = [count if ready else 0 for count,ready in zip(self.counts,self.available)]
         self.coding.configure(state="normal" if all(self.available) and shutil.which("node") else "disabled")
         self.test.configure(state="normal" if all(self.available) else "disabled")
         self.render()
 
-    def choose(self, counts):
+    def choose(self, counts, keep_size=False):
         self.counts = list(counts)
+        if not keep_size:
+            self.seat_total.set(max(2,sum(counts)))
         self.render()
 
     def adjust(self, index, delta):
         self.counts[index] += delta
         self.render()
 
+    def plan(self):
+        counts, defaults = team_roles.plan(self.counts,self.seat_total.get())
+        choices = {key:name for key,name in self.assignment.items() if name in defaults["members"]}
+        return team_roles.plan(counts,overrides=choices)
+
+    def assign_roles(self):
+        _, defaults = self.plan()
+        window = tk.Toplevel(self.root)
+        window.title("团队分工")
+        window.transient(self.root)
+        variables = {}
+        for row,(key,label) in enumerate(team_roles.LABELS.items()):
+            tk.Label(window,text=label).grid(row=row,column=0,padx=12,pady=4,sticky="w")
+            options = defaults["members"]
+            value = self.assignment.get(key)
+            var = variables[key] = tk.StringVar(window,value=value if value in options else "自动")
+            tk.OptionMenu(window,var,"自动",*options).grid(row=row,column=1,padx=12,pady=4,sticky="ew")
+        tk.Label(window,text="自动总控优先 Claude、GPT（Codex）、DeepSeek。").grid(
+            row=4,columnspan=2,padx=12,pady=4)
+        tk.Label(window,text="编程手选 DeepSeek 时，请在本机手动运行实验。").grid(
+            row=5,columnspan=2,padx=12)
+        def save():
+            self.assignment = {key:var.get() for key,var in variables.items() if var.get() != "自动"}
+            window.destroy()
+            self.render()
+        button(window,"应用分工",save,padx=10).grid(row=6,columnspan=2,pady=8)
+        window.grab_set()
+
     def render(self):
         for counts, item in self.choices.items():
             selected = counts == tuple(self.counts)
             item.configure(bg=TINT if selected else LIGHT, fg=TEAL if selected else INK)
         missing = []
+        total = sum(self.counts)
         for index, (status, minus, number, plus) in enumerate(self.rows):
             count = self.counts[index]
             ready = self.available[index]
@@ -373,7 +431,7 @@ class Menu:
             status.configure(text="已检测到" if ready else "未检测到", fg=TEAL if ready else "#a35317")
             number.configure(text=str(count))
             minus.configure(state="normal" if count else "disabled")
-        total = sum(self.counts)
+            plus.configure(state="normal" if not self.modeling.get() or total < 4 else "disabled")
         note = "提及 @deepseek 时，最近 12 条频道消息会作为上下文发给 DeepSeek。"
         if missing == ["DeepSeek 密钥"]:
             note = "请点击「设置密钥」，验证 DeepSeek 官方 API。"
@@ -390,13 +448,23 @@ class Menu:
             self.auto.set(True)
         self.inputs.configure(state="normal" if modeling else "disabled")
         self.wake.configure(state="disabled" if modeling else "normal")
-        valid = not modeling or (self.counts[1] == 1 and self.counts[0] in (1, 2) and self.counts[2] <= 1)
+        valid = not modeling or total <= 4
+        size = self.seat_total.get()
+        providers = sum(count>0 for count in self.counts)
+        valid = valid and (not modeling or providers <= size)
+        self.seat_picker.configure(state="normal" if modeling else "disabled")
+        self.assign_button.configure(state="normal" if modeling and total and valid else "disabled")
         if not valid:
-            note = "建模需要 1 名 Claude、1–2 名 Codex，可选 1 名 DeepSeek。其他组合请关闭建模模式。"
-        elif not missing and not self.counts[2]:
-            note = "请将题目和数据放入项目 inputs 文件夹。" if modeling else "已关闭 DeepSeek。"
+            note = ("模型种类数超过席位数，请减少模型或增加队伍人数。"
+                    if providers > size else "建模房间最多四个席位，请减少所选数量。")
+        elif modeling and total and not missing:
+            effective, team = self.plan()
+            allocation = " / ".join(f"{label} × {n}" for label,n in zip(LABELS,effective) if n)
+            note = f"总控 {team['leader']}  ·  {allocation}"
+            if not team_roles.can_code(team["programmer"]):
+                note += "  ·  本地实验需手动运行"
         self.hint.configure(text=note)
-        self.launch.configure(text=f"打开{title} · {total} 人" if modeling else f"启动 {total} 个智能体并打开聊天室",
+        self.launch.configure(text=f"打开{title} · {size} 席" if modeling else f"启动 {total} 个智能体并打开聊天室",
                               state="normal" if total and not missing and valid else "disabled")
 
     def start(self, test=False):
@@ -407,10 +475,13 @@ class Menu:
         self.root.attributes("-disabled", True)
         self.launch.configure(text="正在启动聊天室和智能体…")
         counts = (2, 1, 1) if test else tuple(self.counts)
+        team = None
+        if self.modeling.get() and not test:
+            counts, team = self.plan()
         future = self.pool.submit(start_team, DEFAULT_PROJECT if test else Path(value).resolve(), counts,
                                   test or self.auto.get(), test, self.modeling.get(),
                                   self.entry.get()=="编程手辅助模式", self.entry.get()=="建模手辅助模式",
-                                  self.entry.get()=="论文手辅助模式")
+                                  self.entry.get()=="论文手辅助模式",team)
         self.root.after(150, self.check_launch, future)
 
     def check_launch(self, future):

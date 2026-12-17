@@ -7,6 +7,7 @@ import time
 from fastapi import HTTPException
 
 import room_io
+import team_roles
 
 ROLES = {
     "codex-1": "逐式核对模型定义、假设、符号量纲和约束可行性，给出推导或边界代入。",
@@ -15,6 +16,11 @@ ROLES = {
 }
 TEAM = (*ROLES, "claude")
 VERIFIERS = ("codex-2", "deepseek")
+LEGACY_ROSTER = dict(leader="claude",reviewers=list(ROLES),verifiers=list(VERIFIERS),reviser="codex-1")
+
+
+def roster(d):
+    return d.get("roster",LEGACY_ROSTER)
 LIMIT = 2
 EDITABLE = ("assumptions", "reason", "validation", "equation", "symbols")
 VERDICTS = ("通过", "返工", "阻塞")
@@ -45,7 +51,7 @@ def unresolved(d):
     result = {}
     for key, finding in d.get("findings", {}).items():
         if not all(r["votes"].get(n, {}).get("checks", {}).get(key, {}).get("ok") is True
-                   for n in VERIFIERS):
+                   for n in roster(d)["verifiers"]):
             result[key] = finding
     return result
 
@@ -55,7 +61,7 @@ def check_opinion(d, name, obj):
     r = d["rounds"][-1]
     items = obj.get("findings", [])
     checks = obj.get("checks", {})
-    required = r.get("verify", []) if name in VERIFIERS else []
+    required = r.get("verify", []) if name in roster(d)["verifiers"] else []
     if not isinstance(checks, dict) or set(checks) != set(required):
         raise ValueError("checks 必须逐项核对且只包含：" + ("、".join(required) or "无"))
     for key, check in checks.items():
@@ -67,7 +73,7 @@ def check_opinion(d, name, obj):
         raise ValueError("存在未解决项，请选返工或阻塞")
     if not isinstance(items, list) or len(items) > 2 or (items and obj["decision"] != "返工"):
         raise ValueError("仅返工时可列出最多两条新增 findings")
-    if obj["decision"] == "返工" and not (items or failed or (name == "claude" and unresolved(d))):
+    if obj["decision"] == "返工" and not (items or failed or (name == roster(d)["leader"] and unresolved(d))):
         raise ValueError("返工需要在 findings 中列出新问题和验收标准")
     for item in items:
         if (not isinstance(item, dict) or set(item) != {"field", "problem", "accept"}
@@ -86,10 +92,10 @@ def assessment_schema(d, name, packet):
             '"problem":"具体缺陷","accept":"可核验的验收标准"}]，每人最多两条，后两项各8–160字。'
             'field 只能是 assumptions、reason、validation、equation、symbols 之一。'
             '其他字段必须改变才可解决时选阻塞。通过或阻塞不填 findings。')
-    if name == "claude":
+    if name == roster(d)["leader"]:
         packet["尚需处理"] = unresolved(d)
         text += "已有未解决项由系统保留，不要重复列入 findings。自行提出额外返工时必须列出新增项。"
-    elif name in VERIFIERS and r.get("verify"):
+    elif name in roster(d)["verifiers"] and r.get("verify"):
         packet["逐项复核"] = {k: d["findings"][k] for k in r["verify"]}
         example = {k: {"ok": None, "evidence": ""} for k in r["verify"]}
         text += ('在同一对象中必须附加 "checks":' + dump(example)
@@ -136,7 +142,8 @@ def task(data, q, name, marker):
               '"action":"修正方法或剩余风险与验收方法"}，后两项各 8–600 字。'
               "有可修复缺陷选返工；缺关键外部条件或无法在允许范围修复选阻塞。")
     if d["phase"] == "评审":
-        instructions += ROLES[name] + "独立判断当前完整版本，尤其核对修改字段。"
+        reviewers = roster(d)["reviewers"]
+        instructions += list(ROLES.values())[reviewers.index(name) % len(ROLES)] + "独立判断当前完整版本，尤其核对修改字段。"
         if len(d["rounds"]) > 1:
             previous = d["rounds"][-2]
             packet["上轮本人意见"] = previous["votes"][name]
@@ -151,7 +158,7 @@ def task(data, q, name, marker):
             packet["修订受阻原因"] = r["blocked"]
         floor = "阻塞" if r.get("blocked") else vote(r["votes"])
         instructions += (f"由你做最终综合。当前最低严重度为{floor}，只能维持或升级严重度。"
-                         "归纳三方依据和分歧，列出未解决风险、返工清单或可交接条件。"
+                         "归纳各席位的依据和分歧，列出未解决风险、返工清单或可交接条件。"
                          f"已返工 {len(d['rounds'])-1}/{LIMIT} 次，达到上限仍未解决须列出人工待办。")
     else:
         packet.update(本轮意见=r["votes"], 队长汇总=r["summary"])
@@ -200,15 +207,16 @@ def advance(board, q, record, name, raw):
     """Validate before changing state. Only an accepted repair creates a new round."""
     import modeler
     d = record["deep"]
+    allocation = roster(d)
     r = d["rounds"][-1]
     obj = parse(raw)
     if d["phase"] == "修订":
         if set(obj) == {"blocked"} and valid_text(obj["blocked"]):
             r["blocked"] = obj["blocked"]
-            # Ask Claude to reconcile the failed repair with the original findings.
+            # Ask the coordinator to reconcile the failed repair with the original findings.
             r["repair_summary"] = r.pop("summary")
             d["phase"] = "汇总"
-            return ["claude"]
+            return [allocation["leader"]]
         patch = obj.get("patch")
         if (set(obj) != {"patch"} or not isinstance(patch, dict) or not patch
                 or not set(patch).issubset(EDITABLE)):
@@ -231,12 +239,12 @@ def advance(board, q, record, name, raw):
         d["changes"] = {k: revised[k] for k in EDITABLE if revised[k] != record["config"][k]}
         d["rounds"].append(dict(fingerprint=state["fingerprint"], votes={}, verify=list(d.get("findings", {}))))
         d["phase"] = "评审"
-        return list(ROLES)
+        return allocation["reviewers"]
     extra = {"findings", "checks"} if d.get("protocol") == 2 else set()
     if (set(obj) - extra != {"decision", "evidence", "action"} or obj["decision"] not in VERDICTS
             or not all(valid_text(obj[k]) for k in ("evidence", "action"))):
         raise ValueError("需要 decision（通过/返工/阻塞）、evidence 与 action（各8–600字）")
-    if name == "claude":
+    if name == allocation["leader"]:
         floor = "阻塞" if r.get("blocked") else vote(r["votes"])
         if VERDICTS.index(obj["decision"]) < VERDICTS.index(floor):
             raise ValueError("汇总结论不能低于" + floor)
@@ -246,15 +254,15 @@ def advance(board, q, record, name, raw):
         check_opinion(d, name, obj)
     if d["phase"] == "评审":
         r["votes"][name] = obj
-        if set(r["votes"]) == set(ROLES):
+        if set(r["votes"]) == set(allocation["reviewers"]):
             d["phase"] = "汇总"
-            return ["claude"]
+            return [allocation["leader"]]
         return []
     r["summary"] = obj
     if obj["decision"] == "返工":
         if len(d["rounds"]) <= LIMIT:
             d["phase"] = "修订"
-            return ["codex-1"]
+            return [allocation["reviser"]]
         d["phase"] = "返工已达上限"
     else:
         d["phase"] = obj["decision"]
@@ -294,8 +302,6 @@ def seats(board, d):
     online = board.review_online() if hasattr(board, "review_online") else set()
     result = {}
     for name in d.get("paused", {}).get("names", []) or d["pending"]:
-        if name not in TEAM:
-            continue
         if name not in online:
             status, reason = "离线", "请先恢复该席位的连接"
         elif d.get("paused"):
@@ -354,7 +360,10 @@ def command(board, q, path, record, state, body):
         if action == "deep_start":
             if d and (d["pending"] or d.get("paused")):
                 raise HTTPException(409, "已有深审进行中")
-            names = list(ROLES)
+            allocation = team_roles.review_config(board.team)
+            names = allocation["reviewers"]
+            if not names:
+                raise HTTPException(409,"深审需要总控和至少一个独立审查席位。可用同一模型补齐席位。")
         elif action == "deep_resume":
             if not d.get("paused"):
                 raise HTTPException(409, "当前没有暂停的深审")
@@ -368,13 +377,14 @@ def command(board, q, path, record, state, body):
                 if expected != d["pending"]:
                     raise HTTPException(409, "任务已变化，请刷新")
                 names = list(d["pending"])
-            elif (target in TEAM and target in d["pending"]
+            elif (isinstance(target,str) and target in d["pending"]
                   and expected.get(target) == d["pending"][target]):
                 names = [target]
             else:
                 raise HTTPException(409, "该席位已回复或已重新派发")
         online = board.review_online() if hasattr(board, "review_online") else set()
-        missing = [n for n in (TEAM if action == "deep_start" else names) if n not in online]
+        required = [*names,allocation["leader"]] if action == "deep_start" else names
+        missing = [n for n in required if n not in online]
         if missing:
             raise HTTPException(409, "请先启动并等待上线：" + "、".join(missing))
         if action == "deep_start":
@@ -385,7 +395,7 @@ def command(board, q, path, record, state, body):
                                    空值数=sum(x["missing"] for x in cols),
                                    非有限值数=sum(x["nonfinite"] for x in cols)))
             record.pop("review", None)
-            record["deep"] = dict(protocol=2, findings={}, phase="评审", pending={}, changes={}, errors={}, sample=sample,
+            record["deep"] = dict(protocol=2, roster=allocation, findings={}, phase="评审", pending={}, changes={}, errors={}, sample=sample,
                                   rounds=[dict(fingerprint=fp, votes={})])
         elif action == "deep_resume":
             d["phase"] = d.pop("paused")["phase"]

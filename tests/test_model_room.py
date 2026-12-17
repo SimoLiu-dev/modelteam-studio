@@ -2,9 +2,33 @@ import tempfile
 import unittest
 from pathlib import Path
 import model_room as m
+import team_roles
 
 
 class ModelingRoom(unittest.TestCase):
+    def test_model_provider_combinations_and_override(self):
+        choices = [
+            ((1,0,0), "codex"), ((0,1,0), "claude"), ((0,0,1), "deepseek"),
+            ((1,1,0), "claude"), ((1,0,1), "codex"), ((0,1,1), "claude"),
+        ]
+        for counts, expected in choices:
+            with self.subTest(counts=counts):
+                for size in (2,3,4):
+                    result, team = team_roles.plan(counts,seat_count=size)
+                    self.assertEqual(sum(result),size)
+                    self.assertEqual([bool(n) for n in result],[bool(n) for n in counts])
+                    self.assertEqual(team_roles.provider(team["leader"]),expected)
+                    self.assertEqual(len(set(team["members"])),size)
+        self.assertEqual(team_roles.plan((2,1,1),seat_count=3)[0],(1,1,1))
+        with self.assertRaisesRegex(ValueError,"模型种类数"):
+            team_roles.plan((1,1,1),seat_count=2)
+        _, team = team_roles.plan((1,1,0),overrides={"leader":"codex","programmer":"claude"})
+        self.assertEqual(team["leader"],"codex")
+        self.assertEqual(team["programmer"],"claude")
+        self.assertIn("@codex",m.instruction("claude",1,team))
+        with self.assertRaises(ValueError):
+            team_roles.plan((1,0,0),overrides={"leader":"claude"})
+
     def test_restart_and_isolation(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

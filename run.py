@@ -101,8 +101,10 @@ def main():
     import os
     modeling = os.environ.get("AGENTCHATTR_MODEL_PROJECT")
     if modeling:
-        import model_room, model_board
-        mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store)
+        import json
+        import model_room, model_board, team_roles
+        team = team_roles.current() or team_roles.LEGACY
+        mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store,team)
         app.state.review_board = mcp_bridge.model_board
         app.state.review_board.review_online = lambda: {
             n for n in registry.get_active_names() if mcp_bridge.is_online(n)}
@@ -125,17 +127,18 @@ def main():
                 '<link rel="stylesheet" href="/static/model.css?v=4">'
                 '<script src="/static/vendor/marked-17.0.6.js"></script>'
                 '<script src="/static/mathlib/katex.min.js"></script>'
-                '<script src="/static/model.js?v=5"></script>'
-                '<script src="/static/model-board.js?v=11"></script>'
+                '<script>window.__MODEL_TEAM__='+json.dumps(team)+';</script>'
+                '<script src="/static/model.js?v=6"></script>'
+                '<script src="/static/model-board.js?v=12"></script>'
                 '<link rel="stylesheet" href="/static/programmer.css?v=6">'
                 '<link rel="stylesheet" href="/static/ide.css?v=1">'
                 '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
                 '<script src="/static/ide.js?v=1"></script>'
-                '<script src="/static/programmer.js?v=11"></script>'
+                '<script src="/static/programmer.js?v=12"></script>'
                 '<link rel="stylesheet" href="/static/modeler.css?v=4">'
-                '<script src="/static/modeler.js?v=4"></script>'
+                '<script src="/static/modeler.js?v=5"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=2">'
-                '<script src="/static/paper.js?v=2"></script>')
+                '<script src="/static/paper.js?v=3"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',

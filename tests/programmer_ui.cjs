@@ -17,6 +17,7 @@ const tick = () => new Promise(resolve=>setTimeout(resolve,20));
         w.switchChannel=q=>w.activeChannel=q;
         w.confirm=()=>true;
         w.__SESSION_TOKEN__=html.match(/window.__SESSION_TOKEN__="([a-f0-9]+)"/)[1];
+        w.__MODEL_TEAM__=JSON.parse(html.match(/window.__MODEL_TEAM__=(\{[^<]+\});/)[1]);
         w.fetch=(path,options)=>fetch(new URL(path,url),options);
         for (const name of ['model','model-board','programmer']) {
             const src=d.querySelector('script[src^="/static/'+name+'.js"]').src;
@@ -85,7 +86,7 @@ const tick = () => new Promise(resolve=>setTimeout(resolve,20));
             d.querySelector('[data-task="对比实验"]').click();
             for(let i=0;i<200 && modal.open;i++) await tick();
             const draft=d.getElementById('input').value;
-            assert.match(draft,/^@claude 【q1 · 对比实验】【编程手·[a-f0-9]{20}】/);
+            assert.match(draft,new RegExp('^@'+w.modelTeam.leader+' 【q1 · 对比实验】【编程手·[a-f0-9]{20}】'));
             assert.match(draft,/自动调试/);
             console.log(JSON.stringify({draft}));
         } else if(process.argv[3]==='ranking') {
@@ -134,7 +135,7 @@ const tick = () => new Promise(resolve=>setTimeout(resolve,20));
             solve.click();
             for(let i=0;i<200 && modal.open;i++) await tick();
             assert.equal(w.activeChannel,'q1');
-            assert.match(input.value,/^@claude 【q1 · 求解】【Python复现】【编程手·[a-f0-9]{20}】/);
+            assert.match(input.value,new RegExp('^@'+w.modelTeam.leader+' 【q1 · 求解】【Python复现】【编程手·[a-f0-9]{20}】'));
             assert.doesNotMatch(input.value,/@deepseek/);
             console.log(JSON.stringify({draft:input.value}));
         } else {

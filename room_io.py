@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 import uuid
@@ -167,14 +168,63 @@ def local_path(value, config):
         return None
 
 
+def peer_report_ready(path, channel, leader, peer, messages):
+    """Identify a fresh reply to the only delegated seat in the current channel task."""
+    wake_ids = {event.get("message_id") for event in messages if type(event.get("message_id")) is int}
+    if not wake_ids:
+        return False
+    mentions_leader = re.compile(r"@"+re.escape(leader)+r"(?![\w-])",re.I)
+    mentions_peer = re.compile(r"@"+re.escape(peer)+r"(?![\w-])",re.I)
+    active = delegated = False
+    report_id = None
+    try:
+        with path.open("rb") as stream:
+            start = max(0,os.fstat(stream.fileno()).st_size-512*1024)
+            stream.seek(start)
+            if start:
+                stream.readline()
+            for line in stream:
+                if not line.endswith(b"\n"):
+                    break
+                try:
+                    row = json.loads(line)
+                except (ValueError,UnicodeError):
+                    continue
+                if (not isinstance(row,dict) or row.get("channel") != channel
+                        or row.get("type") != "chat"
+                        or (row.get("metadata") or {}).get("review_agent")):
+                    continue
+                sender, text = row.get("sender"), row.get("text","")
+                if not isinstance(text,str) or sender == "system":
+                    continue
+                if sender == leader:
+                    if text.lstrip().startswith("【阶段汇总】"):
+                        active = delegated = False
+                        report_id = None
+                    elif active and mentions_peer.search(text):
+                        delegated = True
+                        report_id = None
+                elif sender == peer:
+                    if delegated and mentions_leader.search(text):
+                        report_id = row.get("id")
+                else:
+                    active = bool(mentions_leader.search(text))
+                    delegated = False
+                    report_id = None
+    except OSError:
+        return False
+    return report_id in wake_ids
+
+
 class Delivery:
     """Observe the local durable log before retrying a single channel turn."""
 
-    def __init__(self, path, sender, channel, messages):
+    def __init__(self, path, sender, channel, messages, required_prefix=None):
         self.path = path
         self.sender = sender
         self.channel = channel
         self.review_key = messages[0].get("review_key") if messages else None
+        self.required_prefix = required_prefix
         ids = [row.get("message_id") for row in messages]
         self.after_id = max(ids) if ids and all(type(i) is int for i in ids) else None
         self.started = time.time()
@@ -206,6 +256,8 @@ class Delivery:
                             if not row.get("text", "").startswith(self.review_key):
                                 continue
                         elif (row.get("metadata") or {}).get("review_agent"):
+                            continue
+                        if self.required_prefix and not row.get("text","").lstrip().startswith(self.required_prefix):
                             continue
                         if (row["id"] > self.after_id if self.after_id is not None
                                 else row["timestamp"] >= self.started):

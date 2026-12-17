@@ -314,12 +314,15 @@ def _apply_mcp_inject(
 
     elif mode == "codex_http":
         inject_env["AGENTCHATTR_TOKEN"] = token
+        tools = ["chat_read", "chat_send", "chat_who"]
+        if os.environ.get("AGENTCHATTR_MODEL_PROJECT"):
+            tools.extend(["chat_resync", "chat_evidence"])
         options = {
             "url": server_url,
             "bearer_token_env_var": "AGENTCHATTR_TOKEN",
             "required": True,
             "startup_timeout_sec": 30,
-            "enabled_tools": ["chat_read", "chat_send", "chat_who"],
+            "enabled_tools": tools,
         }
         for tool in options["enabled_tools"]:
             options[f"tools.{tool}.approval_mode"] = "approve"
@@ -641,7 +644,7 @@ def run_leader_turn(command, cwd, env, prompt, output, timeout, delivery):
                             if delivered_at is None:
                                 delivered_at = now
                             if now - delivered_at >= 3:
-                                print("Claude post committed; releasing the leader slot", flush=True)
+                                print("Coordinator post committed; releasing the leader slot", flush=True)
                                 return 0
                         if now >= deadline:
                             if delivery.sent():
@@ -651,15 +654,19 @@ def run_leader_turn(command, cwd, env, prompt, output, timeout, delivery):
                 finally:
                     if process.poll() is None:
                         process.kill()
-                if delivery.sent() or process.returncode == 0:
+                if delivery.sent() or (process.returncode == 0 and not delivery.required_prefix):
                     return 0
                 code = process.returncode
+        if code == 0 and delivery.required_prefix and not attempt:
+            print("Coordinator exited without the required summary; retrying once",flush=True)
+            prompt += "\n上次唤醒已结束但没有发出阶段汇总。请核对回报，然后通过 chat_send 提交正式汇总。"
+            continue
         output.seek(0, os.SEEK_END)
         output.seek(max(0,output.tell()-65536))
         tail = output.read().lower()
         if attempt or not re.search(rb"(\b(502|503|504)\b|econnreset|connection reset|socket hang up|overloaded_error)", tail):
             return code
-        print("Transient Claude request failure; retrying once before any chat post", flush=True)
+        print("Transient coordinator request failure; retrying once before any chat post", flush=True)
         time.sleep(2)
     return code
 
@@ -1013,7 +1020,10 @@ def main():
         run_kwargs["session_name"] = unix_session_name
 
     def native_turn(wake, channel, messages):
+        import team_roles
         name, _ = get_identity()
+        team = team_roles.current()
+        coordinator = team["leader"] if team else "claude"
         marker = messages[0].get("review_key")
         trial = None
         if marker:
@@ -1023,7 +1033,7 @@ def main():
                 return
             if marker.startswith("【论证·实验验证·"):
                 import model_debate
-                if agent != "codex" or not env.get("AGENTCHATTR_MODEL_PROJECT"):
+                if not team_roles.can_code(name) or not env.get("AGENTCHATTR_MODEL_PROJECT"):
                     return "实验仅允许建模房间的编程手执行"
                 trial = model_debate.execution_dir(data_dir,channel,name,marker,selected_project)
         child_env = {**env, **inject_env}
@@ -1037,13 +1047,15 @@ def main():
                     options.extend(["-c", f'{setting}="{runtime.as_posix()}"'])
             sandbox = "read-only" if marker and not trial else codex_sandbox(selected_project)
             options.extend(["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", sandbox, "-"])
-        elif marker:
+        elif marker and not trial:
             options.extend(["--strict-mcp-config", "--no-session-persistence", "--tools", "",
                             "--allowedTools", "mcp__agentchattr__chat_send", "-p"])
         else:
-            options.extend(["--strict-mcp-config", "--no-session-persistence", "--allowedTools",
-                            "mcp__agentchattr__chat_read,mcp__agentchattr__chat_resync,mcp__agentchattr__chat_send,mcp__agentchattr__chat_who,mcp__agentchattr__chat_evidence", "-p"])
-        read_call = "chat_resync" if agent == "claude" else "chat_read with since_id=-1"
+            tools = "mcp__agentchattr__chat_read,mcp__agentchattr__chat_resync,mcp__agentchattr__chat_send,mcp__agentchattr__chat_who,mcp__agentchattr__chat_evidence"
+            if team and (trial or name == team["programmer"]):
+                tools += ",Read,Glob,Grep,Edit,Write"
+            options.extend(["--strict-mcp-config", "--no-session-persistence", "--allowedTools",tools,"-p"])
+        read_call = "chat_resync" if agent == "claude" or name == coordinator else "chat_read with since_id=-1"
         prompt = (
             f"You are {name}. Use the agentchattr MCP server directly. "
             f"Call {read_call}, sender='{name}', limit=30 for recent context. "
@@ -1058,13 +1070,27 @@ def main():
                       "原样开头并紧接上述 JSON。不要仅输出到终端。发完即退出。")
         elif env.get("AGENTCHATTR_MODEL_PROJECT"):
             import model_room
-            prompt = model_room.instruction(agent, registration["slot"]) + " " + prompt
-        leader = (agent == "claude" and env.get("AGENTCHATTR_MODEL_PROJECT")
+            prompt = model_room.instruction(agent, registration["slot"],team) + " " + prompt
+        leader = (name == coordinator and env.get("AGENTCHATTR_MODEL_PROJECT")
                   and not any(message.get("job_id") or message.get("prompt") for message in messages))
         if leader:
             prompt += (" Process only this wake. If dispatch or summary is warranted, send a single "
                        "chat message and exit immediately. For partial replies without action, exit silently. "
                        "Read existing dispatches and replies before deciding, and never resend a dispatch.")
+        require_summary = False
+        if leader and agent == "codex" and team and len(team["members"]) == 2 and all(
+            team_roles.provider(member) == "codex" for member in team["members"]
+        ):
+            peer = next(member for member in team["members"] if member != name)
+            require_summary = room_io.peer_report_ready(
+                data_dir/"agentchattr_log.jsonl",channel,name,peer,messages)
+            if require_summary:
+                prompt += (f"\n本机聊天记录已核对，本轮唯一被派工席位 {peer} 已在 {channel} 回报，"
+                           "没有其他席位可等待，也不需要再次派工。请读取回报，对照用户原任务独立复核，"
+                           "以当前频道本轮的用户原文和对应回报为准。只在本轮任务明确要求时读取相关项目材料，"
+                           "勿使用旧轮次、其他频道或未被引用的本地记录替代本轮输入。"
+                           "明确结论或尚存阻塞。必须使用 chat_send 在本频道发送一条以【阶段汇总】开头的消息，"
+                           "发出后再退出。此唤醒属于收齐回报后的复核，即使回报没有提出新请求也必须汇总。")
 
         print(f"@{name} starting native MCP turn", flush=True)
         _agent_pid[0] = -1
@@ -1074,8 +1100,9 @@ def main():
             timeout = int(env.get("AGENTCHATTR_TURN_TIMEOUT","1800"))
             with tempfile.TemporaryFile() as output:
                 if leader or (marker and agent == "claude"):
-                    delivery = room_io.Delivery(data_dir/"agentchattr_log.jsonl", name, channel, messages)
-                    code = run_leader_turn([command,*options], cwd, child_env, prompt, output, timeout, delivery)
+                    delivery = room_io.Delivery(data_dir/"agentchattr_log.jsonl", name, channel, messages,
+                                                required_prefix="【阶段汇总】" if require_summary else None)
+                    code = run_leader_turn([command,*options], trial or cwd, child_env, prompt, output, timeout, delivery)
                 else:
                     code = subprocess.run([command,*options], cwd=trial or cwd, env=child_env,
                                           input=prompt.encode("utf8"),stdout=output,stderr=subprocess.STDOUT,
@@ -1099,6 +1126,8 @@ def main():
                 if any(x in tail.lower() for x in (b"usage limit",b"insufficient_quota",b"quota exceeded",b"rate limit")):
                     return "额度或速率受限，恢复后再重试"
                 return f"CLI 异常退出 {code}"
+            if require_summary and not delivery.sent():
+                return "双席回报已齐，重试后仍未提交阶段汇总，可在进度与复核中重新唤醒"
             if marker:
                 for _ in range(10):
                     if not deep_review.task(data_dir, channel, name, marker):

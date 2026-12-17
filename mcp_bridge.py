@@ -319,7 +319,7 @@ def chat_send(
         if not _authenticated_instance(ctx):
             return "Error: authenticated agent session required for review."
         msg_type, metadata = "chat", {"review_agent": True}
-    if model_board and sender == "claude" and message.lstrip().startswith("【阶段汇总】"):
+    if model_board and sender == model_board.team["leader"] and message.lstrip().startswith("【阶段汇总】"):
         clean_choices = []
         msg_type, metadata = "chat", None
         evidence = model_board.summary_evidence(channel)

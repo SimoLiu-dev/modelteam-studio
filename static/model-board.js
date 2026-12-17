@@ -18,7 +18,8 @@
     notice.after(recovery);
     function showRecovery() {
         recovery.replaceChildren();
-        create(recovery,'p','Claude Code 配置模型 · '+(state.leader_model||'未知')+'（未核实服务端实际路由）');
+        create(recovery,'p','总控 · '+(state.leader||window.modelTeam.leader)+
+            (state.leader_model?' · CLI 配置模型 '+state.leader_model:''));
         for(const item of state.failures||[]) {
             const line=create(recovery,'div','','mb-tools');
             create(line,'span',new Date(item.time*1000).toLocaleString()+' · '+item.channel+' · '+item.agent+' · '+item.reason);
@@ -108,7 +109,7 @@
         const experiment=bench?'【编程手·'+bench+'】请回读任务 #'+row.request+'，沿用原评分脚本与样本划分，运行已安装的 experiments.py。\n【实验参数】'+
             (row.experiment_args||'见原文').replaceAll('@','＠')+'\n':'';
         const auditTag=audit?'【编程手·'+row.experiment_id+'】【实验指纹·'+audit+'】请独立复核本次对比的评分、切分、成本和排名，勿覆盖实验文件。':'';
-        input.value = '@claude '+header+plot+experiment+auditTag+(python?'【Python复现】'+keep+'请编程手按本问约定执行已安装的外部工具 solver.py（勿在项目里创建它）。':'')+action+' 最终汇总以【阶段汇总】开头。'+
+        input.value = '@'+window.modelTeam.leader+' '+header+plot+experiment+auditTag+(python?'【Python复现】'+keep+'请编程手按本问约定执行已安装的外部工具 solver.py（勿在项目里创建它）。':'')+action+' 最终汇总以【阶段汇总】开头。'+
             (ch==='general'?'':'文件名用 '+ch+'_ 前缀。')+'\n'+refs;
         input.dispatchEvent(new Event('input',{bubbles:true}));
         dirty=false;
@@ -121,7 +122,7 @@
         detail.replaceChildren();
         if (!state.rows.length) {
             create(detail,'h3','还没有阶段记录');
-            create(detail,'p','关闭后选择「审题」等阶段，补充说明并发送给 Claude。收到以【阶段汇总】开头的回复后，可在这里核对证据、确认或返工。');
+            create(detail,'p','关闭后选择「审题」等阶段，补充说明并发送给总控。收到以【阶段汇总】开头的回复后，可在这里核对证据、确认或返工。');
             return;
         }
         const row = state.rows.find(r=>r.uid===selected) ||
@@ -145,7 +146,7 @@
         create(detail,'h3',(names[row.channel]||row.channel)+' / '+row.stage+' · '+row.status);
         create(detail,'p','任务 #'+row.request+'　已发言：'+(row.responses.join('、')||'暂无')+
             (row.reviewed?'　复核于 '+row.reviewed:''),'mb-muted');
-        create(detail,'div',row.text||'正在等候 Claude 的【阶段汇总】。如已中断，可生成续办草稿。','mb-report');
+        create(detail,'div',row.text||'正在等候 '+(row.leader||window.modelTeam.leader)+' 的【阶段汇总】。如已中断，可生成续办草稿。','mb-report');
         if (row.charts && !row.charts.length) create(detail,'p','暂无本轮图表，请等待编程手导出。','risk');
         for (const chart of row.charts || []) {
             const card=create(detail,'div','','mb-solver');

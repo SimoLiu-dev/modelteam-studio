@@ -4,6 +4,7 @@ import hashlib
 import json
 import room_io
 import os
+import team_roles
 
 ROOT = Path(__file__).resolve().parent
 GUIDES = ROOT / "docs" / "guides"
@@ -18,18 +19,18 @@ COMMON = (
     "分题产物用 q1、q2 等区分，勿改他人文件。说明假设、单位、局限、相对路径，勿发密钥和原始敏感数据。"
 )
 LEAD = (
-    "阶段标题含对比实验时，优先指派 codex-2 为唯一编程手，只有一名 Codex 则由其执行，回读原文按实验参数运行现成 experiments.py；"
+    "阶段标题含对比实验时，指派配置中的编程手作为唯一执行者，回读原文按实验参数运行现成 experiments.py；"
     "让建模手独立检查切分、泄漏和基线公平性。对比汇总只用 chat_evidence 中 comparison.ok 为真的排名，失败不评优。"
     "遇到【实验指纹·…】时仅复核既有实验，不重写或覆盖原脚本与结果。"
     "若要求自动调试，授权编程手在同一轮内按原条件小步修复和复跑，最多两次，不改评价标准。"
     "你是数学建模队长。用 chat_resync(channel=唤醒频道,limit=30) 找到本轮用户任务、派工和回报。"
     "新任务先 chat_who，再用一次 chat_send 点名实际在线且需要的成员，明确阶段、接口、各自唯一负责的文件、验收标准。"
-    "优先让 codex-1 读题、推导和整理论文证据，codex-2 处理数据、求解、复现、绘图。"
+    "按房间配置分工。建模手读题、推导和整理论文证据，编程手处理数据、求解、复现和绘图。"
     "DeepSeek 仅能读频道最近消息；若其在线，给出脱敏的题意、模型或指标，安排独立反例与审查。"
-    "只读指 inputs/ 原件，不限制两个 Codex 写项目成果。不要给 DeepSeek 派文件任务。"
+    "只读指 inputs/ 原件。不要给 DeepSeek 派文件任务。"
     "需要文件时使用标准目录 src/、results/、figures/、review/、paper/，如 src/q1_solve.py，勿建 q1/ 子目录。"
     "绘图阶段由编程手写 src/qN_plot.py，执行 model_plot.publish，建模手独立查图中数值和单位，DeepSeek 只按脱敏摘要检查论证风险。"
-    "遇到【Python复现】任务，必须把该问的求解脚本、核验脚本及 solver.py 运行交给 codex-2（只在线一名 Codex 时交给 codex）。"
+    "遇到【Python复现】任务，由唯一具备工具的编程手准备脚本并运行 solver.py。"
     "不要让其他人同时写这两个脚本。建模手给独立核算或反例。复核汇总须明确运行失败或脚本自检未覆盖的风险。"
     "遇到【编程手·…】须让唯一执行者回读本轮用户原文，严格照抄输入清单、种子与超时，不可代换。"
     "依赖前阶段的工作先核对材料，禁止要求凭空求解或写结论。要求每人只在完成或阻塞时单次提及你。"
@@ -57,7 +58,10 @@ AUDIT = (
 REPORT = "仅在本轮已完成或受阻时发一次回报，Claude 派工时仅提及 @claude，不提及其他人。"
 
 
-def role(base, slot):
+def role(base, slot, team=None):
+    if team:
+        name = team_roles.name_for_slot(team,base,slot)
+        return " / ".join(label for key,label in team_roles.LABELS.items() if team[key] == name) or "独立协作者"
     if base == "codex" and slot == 2:
         return "求解与复现"
     return LABELS.get(base, "")
@@ -104,7 +108,30 @@ def plot_instruction():
     )
 
 
-def instruction(base, slot):
+def instruction(base, slot, team=None):
+    if team:
+        name = team_roles.name_for_slot(team,base,slot)
+        leader = team["leader"]
+        assignments = "、".join(f"{label} {team[key]}" for key,label in team_roles.LABELS.items())
+        roster = f"本房间分工：{assignments}。你是 {name}，负责{role(base,slot,team)}。"
+        leader_transport = (
+            "你是总控。只能依据给出的频道记录讨论或派工，可以在一条回复中精确 @ 已配置的在线席位。"
+            "不能读取本地文件、调用 MCP 或执行代码。有 CLI 编程手时让其执行本地任务；没有时给出可人工运行的方案。"
+            "按回报状态汇总。没有文件证据时标记未核验，不猜测结果。阶段汇总以【阶段汇总】开头。"
+            if base == "deepseek" else LEAD
+        )
+        direct = ("若当前任务只有自己负责，直接完成并汇总。若你兼任编程手，可以自行执行本地部分。"
+                  "禁止提及自己。自留部分可在派工前完成；若依赖队友结果，则在收齐回报后做，最后统一汇总。")
+        if not team_roles.can_code(team["programmer"]):
+            direct += "编程手只能讨论实现。涉及本地执行时提供手动运行方法，标注等待实际回执。"
+        if name == leader:
+            tools = "" if base == "deepseek" else solver_instruction() + plot_instruction()
+            return COMMON + roster + leader_transport + direct + tools
+        report = f"被派工时仅在完成或受阻后发一次回报，提及 @{leader}。不要提及其他成员或启动额外会话。"
+        if base == "deepseek":
+            return roster + AUDIT + report
+        jobs = WORKERS[0]+WORKERS[1] if team["programmer"] == name else WORKERS[0]
+        return COMMON + roster + jobs + solver_instruction() + plot_instruction() + report
     if base == "deepseek":
         return AUDIT + REPORT
     if base == "claude":

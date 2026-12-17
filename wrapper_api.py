@@ -259,6 +259,9 @@ def main():
             return json.loads(resp.read())
 
     modeling = bool(os.environ.get("AGENTCHATTR_MODEL_PROJECT"))
+    import team_roles
+    import model_room
+    team = team_roles.current() if modeling else None
 
     # Call OpenAI-compatible chat completions API
     def call_model(messages, review=False):
@@ -287,6 +290,11 @@ def main():
         online = get_online_agents()
         others = [n for n in online if n != my_name]
         parts = [system_prompt]
+        if team:
+            slot = int(my_name.rsplit("-",1)[-1]) if "-" in my_name else 1
+            parts.append(model_room.instruction(agent,slot,team))
+            if my_name == team["leader"]:
+                parts.append("已有派工且回报尚未齐全，无需补充时只输出 <<WAIT>>。收到完整回报再汇总一次。")
         # Inject role if set
         my_role = get_my_role()
         if my_role:
@@ -323,7 +331,8 @@ def main():
                 messages = [{"role": "system", "content": "独立审查数学模型。仅返回要求的 JSON。"},
                             {"role": "user", "content": review}]
             else:
-                chat_msgs = read_messages(channel=channel, limit=context_messages)
+                limit = max(context_messages,30) if team and my_name == team["leader"] else context_messages
+                chat_msgs = read_messages(channel=channel, limit=limit)
                 if not chat_msgs:
                     return "未获取到上下文"
                 messages = format_messages(chat_msgs)
@@ -331,6 +340,8 @@ def main():
 
             response = call_model(messages, review=bool(marker))
             response = response.strip()
+            if not marker and team and my_name == team["leader"] and response == "<<WAIT>>":
+                return
             if not response:
                 return "模型未返回正文"
 

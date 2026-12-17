@@ -2237,7 +2237,8 @@ async def register_agent(request: Request):
     import os
     if os.environ.get("AGENTCHATTR_MODEL_PROJECT"):
         import model_room
-        label = model_room.role(base, result["slot"])
+        import team_roles
+        label = model_room.role(base, result["slot"],team_roles.current())
         if label:
             mcp_bridge.set_role(result["name"], label)
     lead_role = config["agents"][base].get("lead_role")

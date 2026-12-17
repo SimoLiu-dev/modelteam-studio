@@ -40,7 +40,7 @@
         '<footer><button id="pg-save">保存配置</button><button id="pg-check">重新预检</button>'+
         '<button data-task="对比实验" class="primary" hidden>生成对比草稿</button>'+
         '<button data-task="求解" class="primary">生成求解草稿</button><button data-task="绘图">绘图草稿</button>'+
-        '<button data-task="复核">复核草稿</button><small>只填入聊天框，确认发送后才由 Claude 分工。请勿填写密钥或敏感原文。</small></footer>';
+        '<button data-task="复核">复核草稿</button><small>确认发送后由当前总控分工。请勿填写密钥或敏感原文。</small></footer>';
     document.body.append(box);
     const find = selector => box.querySelector(selector);
     const get = id => find('#pg-'+id);
@@ -503,7 +503,7 @@
             '绘图':'请编程手写 src/'+q+'_plot.py，使用 model_plot.publish，直取结果列时用 match 按键对照 results/'+q+'_results.csv，聚合图说明变换并独立复算。复核彩色与灰度图。',
             '复核':multi?'请非原作者独立复核 results/'+q+'_experiment.json、逐轮得分和排名，检查样本泄漏、预算、同种子公平性和异常值。不要改写实验文件。':'请非原作者独立核查输入、约束、误差与边界，逐项对照运行回执与绘图表，区分未执行和已失败，给出最小修复方案。只复核，不覆盖原结果。'
         }[stage];
-        const header = '@claude 【'+q+' · '+stage+'】'+(stage==='求解'?'【Python复现】':'')+'【编程手·'+tag+'】'+
+        const header = '@'+window.modelTeam.leader+' 【'+q+' · '+stage+'】'+(stage==='求解'?'【Python复现】':'')+'【编程手·'+tag+'】'+
             (stage==='绘图'?'【结果指纹·'+r.result_sha256+'】':'')+
             (stage==='复核'&&multi?'【实验指纹·'+bench.summary.receipt_hash+'】':'');
         const repair=fix?' --fix\n【自动调试】失败后查真实错误，先备份，最多两轮最小修复并按原参数复跑。禁止修改输入、放宽断言或评分标准。记录修前修后差异，仍失败时停止。':'';

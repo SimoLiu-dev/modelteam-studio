@@ -19,10 +19,11 @@ from websockets.sync.client import connect
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import team_menu
+import team_roles
 from solver import ENV, digest
 
 
-def review_scenario(page,http,data,project=None,tokens=None):
+def review_scenario(page,http,data,project=None,tokens=None,team=None):
     """Live local room, actual queue files and MCP/REST transports, scripted model outputs."""
     import asyncio
     import deep_review
@@ -49,9 +50,11 @@ def review_scenario(page,http,data,project=None,tokens=None):
                 result=await session.call_tool("chat_send",dict(sender=name,message=text,channel=question,choices=[]))
                 assert result.content[0].text.startswith("Sent"), result.content
 
+    team = team or team_roles.LEGACY
+    roster = team_roles.review_config(team)
+    members = team["members"]
     if tokens is None:
-        tokens={name:post("register",dict(base=name.split("-")[0]))["token"]
-                for name in deep_review.TEAM}
+        tokens={name:post("register",dict(base=team_roles.provider(name)))["token"] for name in members}
     # Simulate the wrapper's presence during multi-second solver runs, too.
     stop=threading.Event()
     def heartbeat():
@@ -65,9 +68,11 @@ def review_scenario(page,http,data,project=None,tokens=None):
     presence=threading.Thread(target=maintain_presence,daemon=True)
     presence.start()
     try:
-        team=list(deep_review.TEAM)
-        turns=team*2+["codex-2"] if project else team+["codex-1",*team]
-        methods=dict(zip(team,["seasonal","moving","trend","ridge"]))
+        review_team=[*roster["reviewers"],roster["leader"]]
+        count=len(members)
+        issue_at=len(review_team)-2
+        turns=members*2+[team["programmer"]] if project else review_team+[roster["reviser"],*review_team]
+        methods=dict(zip(members,["seasonal","moving","trend","ridge"]))
         for i,name in enumerate(turns):
             queue=data/(name+"_queue.jsonl")
             for _ in range(200):
@@ -82,15 +87,15 @@ def review_scenario(page,http,data,project=None,tokens=None):
             event=json.loads(lines[0])
             marker=event["review_key"]
             prompt=deep_review.task(data,question,name,marker)
-            assert prompt and ("history.csv" not in prompt or project and i==8) and "库存" not in prompt
+            assert prompt and ("history.csv" not in prompt or project and i==2*count) and "库存" not in prompt
             if project:
-                debate=json.loads((data/"modeler-q1.json").read_text("utf8"))["debate"]
-                if i<4:
+                debate=room_io.read_snapshot(data/"modeler-q1.json")["debate"]
+                if i<count:
                     obj=dict(method=methods[name],title="模型 "+methods[name],equation=f"y_t=x_{{t-{i+1}}}",
                              approach=f"建模路线 {i+1}",assumption="历史预测条件一致",
                              validation="固定滚动窗口",risk="趋势变化会影响外推")
-                elif i<8:
-                    obj={"ratings":{k:dict(scores=[5 if author=="codex-1" else 2]*5,
+                elif i<2*count:
+                    obj={"ratings":{k:dict(scores=[5 if author==members[0] else 2]*5,
                                       reason="使用统一滚动窗口与误差指标",veto=False)
                                     for k,author in debate["authors"].items() if author!=name}}
                 else:
@@ -103,27 +108,27 @@ def review_scenario(page,http,data,project=None,tokens=None):
                                    cwd=root,check=True,timeout=120,
                                    env=dict(os.environ,MPLCONFIGDIR=str(ROOT/".venv/mpl")))
                     obj=dict(status="done",note="配对实验已运行，查看实际指标与复跑记录")
-            elif i==4:
+            elif i==len(review_team):
                 assert "首窗" in prompt
                 obj=dict(patch={"validation":"首窗至少七天，按时间滚动验证"})
             else:
-                if i>4:
+                if i>len(review_team):
                     assert "首窗至少七天" in prompt
-                obj=dict(decision="返工" if i in (2,3) else "通过",
+                obj=dict(decision="返工" if i in (issue_at,issue_at+1) else "通过",
                          evidence="首窗历史观测长度关系到滞后可用性",action="检查边界并说明验证首窗长度")
-                if i==2:
+                if i==issue_at:
                     obj["findings"]=[dict(field="validation",problem="首个预测窗口历史不足",accept="首窗至少包含七天的历史记录")]
-                if i in (6,7):
+                if i>len(review_team) and name in roster["verifiers"]:
                     assert "R1-1" in prompt
                     obj["checks"]={"R1-1":dict(ok=True,evidence="首窗明确要求七天，满足滞后量需要")}
             text=marker+json.dumps(obj,ensure_ascii=False)
-            if name=="deepseek":
+            if team_roles.provider(name)=="deepseek":
                 post("send",dict(text=text,channel=question),tokens[name])
             else:
                 asyncio.run(send(name,tokens[name],text))
             room_io.finish(queue,lines)
         assert ui.wait(timeout=15)==0
-        print("OK: nine authenticated turns via native queues, MCP and REST",
+        print(f"OK: {len(turns)} authenticated turns via native queues and chat transport",
               "(scripted responses, real paired experiment)" if project else "(scripted review)")
         return tokens
     finally:
@@ -137,7 +142,7 @@ def review_scenario(page,http,data,project=None,tokens=None):
                 post("deregister/"+name,{},token)
 
 
-def main(source, project):
+def main(source, project, gpt_seats=None):
     comparison=source is None
     if comparison:
         import demo_experiment
@@ -154,10 +159,14 @@ def main(source, project):
             sock.bind(("127.0.0.1",0))
         port, http, sse = [str(sock.getsockname()[1]) for sock in socks]
     page="http://127.0.0.1:"+port+"/"
+    counts, team = team_roles.plan((1,0,0), seat_count=gpt_seats) if gpt_seats else ((2,1,0),None)
+    env = dict(os.environ, AGENTCHATTR_PROJECT_DIR=str(project), AGENTCHATTR_MODEL_PROJECT=str(project))
+    if team:
+        env[team_roles.ENV] = json.dumps(team)
     proc = subprocess.Popen([sys.executable,"-X","utf8","run.py","--port",port,
         "--mcp-http-port",http,"--mcp-sse-port",sse,"--data-dir",str(data),
         "--upload-dir",str(data/"uploads")], cwd=ROOT,
-        env=dict(os.environ, AGENTCHATTR_PROJECT_DIR=str(project), AGENTCHATTR_MODEL_PROJECT=str(project)),
+        env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(80):
@@ -171,9 +180,9 @@ def main(source, project):
         else:
             raise TimeoutError("startup")
         token = re.search(r'window.__SESSION_TOKEN__="([a-f0-9]+)"',html)[1]
-        (data/"active.json").write_text(json.dumps({"port":int(port)}))
+        (data/"active.json").write_text(json.dumps({"port":int(port),"team":team}))
         with patch.object(team_menu.webbrowser,"open",return_value=True) as show:
-            team_menu.start_team(project,(2,1,0),modeling=True,programmer=True)
+            team_menu.start_team(project,counts,modeling=True,programmer=True,team=team)
             show.assert_called_once_with(page+"#programmer")
         url=show.call_args.args[0]
         assert "/static/ide.js?" in html and "/static/vendor/ace-1.43.3/ace.js" in html
@@ -195,10 +204,10 @@ def main(source, project):
             except urllib.error.HTTPError as err:
                 assert err.code in (401,403)
             with patch.object(team_menu.webbrowser,"open",return_value=True) as show:
-                team_menu.start_team(project,(2,1,0),modeling=True,modeler=True)
+                team_menu.start_team(project,counts,modeling=True,modeler=True,team=team)
                 show.assert_called_once_with(page+"#modeler")
-            tokens=review_scenario(page,http,data,project)
-            review_scenario(page,http,data,tokens=tokens)
+            tokens=review_scenario(page,http,data,project,team=team)
+            review_scenario(page,http,data,tokens=tokens,team=team)
         req=urllib.request.Request(page+"api/programmer/q1",data=b'{"action":"load"}',
                                    headers={"Content-Type":"application/json"})
         try:
@@ -265,4 +274,5 @@ def main(source, project):
 
 
 if __name__=="__main__":
-    main(None if sys.argv[1]=="--experiment" else Path(sys.argv[1]).resolve(),Path(sys.argv[2]).resolve())
+    main(None if sys.argv[1]=="--experiment" else Path(sys.argv[1]).resolve(),
+         Path(sys.argv[2]).resolve(), int(sys.argv[3]) if len(sys.argv)>3 else None)
