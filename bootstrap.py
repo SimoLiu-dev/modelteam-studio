@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parent
 CHAT=ROOT/".venv"
 SOLVER=CHAT/"solver"
 CHECKS={
-    CHAT:("requirements.txt","import fastapi,uvicorn,mcp.server.fastmcp,win32api,websockets"),
+    CHAT:("requirements.txt","import fastapi,uvicorn,mcp.server.fastmcp,win32api,websockets,docx,pypdf"),
     SOLVER:("solver-requirements.txt","import numpy,pandas,scipy,openpyxl,model_plot; model_plot.style()"),
 }
 
@@ -48,7 +48,7 @@ def ensure(env,mode):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("mode",choices=["install","check","repair","chat","menu","programmer","modeler"])
+    parser.add_argument("mode",choices=["install","check","repair","chat","menu","programmer","modeler","paper"])
     args=parser.parse_args()
     mode=args.mode
     environments=[CHAT] if mode=="chat" else [CHAT,SOLVER]
@@ -60,7 +60,7 @@ def main():
             ready.append(subprocess.run([CHAT/"Scripts/python.exe","-c","import tkinter,team_menu"],cwd=ROOT).returncode==0)
     if not all(ready):
         raise ValueError("环境不完整。请检查 Python 版本、网络及上方错误，然后运行环境检测与修复。")
-    if mode in ("menu","programmer","modeler"):
+    if mode in ("menu","programmer","modeler","paper"):
         extra=["--"+mode] if mode!="menu" else []
         subprocess.run([CHAT/"Scripts/python.exe","-X","utf8","team_menu.py",*extra],cwd=ROOT,check=True)
     print("ModelTeam Studio · 检查通过")

@@ -645,7 +645,7 @@ async def _handle_new_message(msg: dict):
     channel = msg.get("channel", "general")
 
     review_board = getattr(app.state, "review_board", None)
-    if review_board and text.strip().startswith("【深审·"):
+    if review_board and text.strip().startswith(("【深审·","【论证·")):
         # Never interpret mentions or session commands embedded in review evidence.
         import deep_review
         await broadcast(msg)
@@ -1636,7 +1636,7 @@ async def api_send(request: Request):
         return JSONResponse({"error": "text is required"}, status_code=400)
     channel = body.get("channel", "general")
 
-    if text.startswith("【深审·") and getattr(app.state, "review_board", None):
+    if text.startswith(("【深审·","【论证·")) and getattr(app.state, "review_board", None):
         msg = store.add(sender, text, channel=channel, metadata={"review_agent": True})
     else:
         msg = store.add(sender, text, channel=channel)

@@ -30,6 +30,32 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
         };
         await wait();
         assert.ok(get('room').open);
+        if(process.argv[3]==='debate'){
+            get('question').value='q1';
+            get('question').dispatchEvent(new w.Event('change'));await wait();
+            get('files').querySelector('input').click();
+            for(const [k,v] of Object.entries({goal:'预测每日需求',constraints:'预测非负',output:'逐日预测表',
+                    family:'forecast',baseline:'last',metric:'mae',validation:'固定 14 天滚动窗口'}))fill(get(k),v);
+            get('save').click();await wait();
+            d.querySelector('[data-page="3"]').click();await wait();
+            get('repeats').value='2';
+            get('debate-start').click();await wait();
+            assert.match(get('debate-status').textContent,/独立提案|交叉评估/);
+            for(let i=0;i<4500&&!get('debate-status').textContent.includes('已验证');i++)await tick();
+            assert.match(get('debate-status').textContent,/已验证/);
+            assert.match(get('debate-plans').textContent,/75/);
+            assert.match(get('debate-run').textContent,/seasonal/);
+            assert.match(get('debate-run').textContent,/复跑、复评一致/);
+            get('close').click();
+            w.activeChannel='q1';
+            d.getElementById('pg-open').click();
+            for(let i=0;i<250&&d.getElementById('pg-debate').hidden;i++)await tick();
+            assert.match(d.getElementById('pg-debate').textContent,/已验证/);
+            d.querySelector('#pg-debate button').click();await wait();
+            assert.ok(!get('debate').hidden);
+            console.log('OK: Model debate screen, verified metrics and programmer link');
+            return;
+        }
         assert.equal(get('question').value,'q3');
         const path=get('files').querySelector('input');
         assert.ok(path,get('status').textContent);

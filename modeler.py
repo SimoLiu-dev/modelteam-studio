@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 import experiments
 import deep_review
+import model_debate
 import programmer
 import room_io
 
@@ -94,7 +95,7 @@ def specification(c):
     return "\n".join(lines)
 
 
-def inspect(board,q,c):
+def inspect(board,q,c,force=True):
     paths=board.files()
     candidates=sorted(k for k in paths if k.startswith("inputs/") and "@" not in k)
     profiles,hashes,notes={},{},{}
@@ -106,7 +107,7 @@ def inspect(board,q,c):
             issues.append("附件缺失 · "+name)
             continue
         try:
-            hashes[name]=board.digest(paths[name],True)
+            hashes[name]=board.digest(paths[name],force)
             notes[name],profile=programmer.inspect_input(paths[name])
             if profile is not None:
                 profiles[name]=profile
@@ -143,16 +144,20 @@ def inspect(board,q,c):
         options[key]=dict(label=label,baseline=base,candidate=candidate,first=first,second=second,
                           metric=metric,direction=direction,why=why,caution=caution)
     rec["options"]=options
-    payload=json.dumps([q,c,hashes],sort_keys=True,ensure_ascii=False)
     return dict(question=q,config=c,issues=issues,questions=questions,candidates=candidates,profiles=profiles,
-                notes=notes,recommendation=rec,focus=focus,fingerprint=hashlib.sha256(payload.encode()).hexdigest())
+                notes=notes,recommendation=rec,focus=focus,fingerprint=fingerprint(q,c,hashes))
+
+
+def fingerprint(q,c,hashes):
+    payload=json.dumps([q,c,hashes],sort_keys=True,ensure_ascii=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def load(board,q):
     path=board.path.parent/f"modeler-{q}.json"
     if path.is_symlink():
         raise OSError
-    record=json.loads(path.read_text("utf8")) if path.exists() else dict(config=empty(),revision=0)
+    record=room_io.read_snapshot(path) if path.exists() else dict(config=empty(),revision=0)
     if not isinstance(record,dict) or type(record.get("revision")) is not int:
         raise ValueError("建模档案损坏")
     return path,record
@@ -197,20 +202,29 @@ def install(app,board):
             try:
                 path,record=load(board,q)
                 action=body.get("action")
+                if action=="debate_poll":
+                    debate=record.get("debate")
+                    stale=bool(debate and inspect(board,q,record["config"],force=False)["fingerprint"]!=debate["fingerprint"])
+                    return dict(question=q,revision=record["revision"],debate=model_debate.snapshot(board,q,record,stale))
                 if action=="deep_poll":
                     return dict(question=q,revision=record["revision"],deep=record.get("deep"),
                                 seats=deep_review.seats(board,record.get("deep")))
                 commands=("deep_start","deep_stop","deep_retry","deep_pause","deep_resume")
-                if action not in ("load","analyze","save","review","deep_adopt",*commands):
+                debate_actions=("debate_start","debate_retry","debate_stop","debate_verify")
+                if action not in ("load","analyze","save","review","deep_adopt",*commands,*debate_actions):
                     raise ValueError("未知操作")
                 if action!="load" and body.get("revision")!=record["revision"]:
                     raise HTTPException(409,"其他窗口已修改本问，请重新打开")
                 c=validate(body["config"] if action in ("save","analyze") else record["config"])
                 state=inspect(board,q,c)
                 fp=state["fingerprint"]
+                if action in debate_actions:
+                    model_debate.command(board,q,path,record,state,body)
                 if action in commands:
                     deep_review.command(board,q,path,record,state,body)
                 if action=="deep_adopt":
+                    if record.get("debate",{}).get("pending"):
+                        raise HTTPException(409,"请先停止或完成多模型论证")
                     d=record.get("deep")
                     if (not d or d["phase"]!="通过" or deep_review.unresolved(d) or not d["changes"] or d.get("adopted")
                             or state["issues"] or fp!=record.get("fingerprint") or fp!=body.get("fingerprint")):
@@ -221,11 +235,13 @@ def install(app,board):
                     if state["issues"] or fp!=d["rounds"][-1]["fingerprint"]:
                         raise HTTPException(409,"修订稿已变化，请重新深审")
                     d["adopted"]=True
+                    record.pop("debate",None)
                     record.update(config=c,fingerprint=fp)
                 if action=="save":
                     if record.get("fingerprint")!=fp:
                         record.pop("review",None)
                         record.pop("deep",None)
+                        record.pop("debate",None)
                     record.update(config=c,fingerprint=fp)
                 if action=="review":
                     if not record["revision"] or record.get("fingerprint")!=fp or body.get("fingerprint")!=fp:
@@ -242,6 +258,8 @@ def install(app,board):
                     record["revision"]+=1
                     room_io.atomic(path,json.dumps(record,ensure_ascii=False))
                 return dict(state,revision=record["revision"],review=record.get("review"),deep=record.get("deep"),
+                            debate=model_debate.snapshot(board,q,record,record.get("fingerprint")!=fp),
+                            debate_issues=model_debate.blockers(state),
                             seats=deep_review.seats(board,record.get("deep")),
                             stale=bool(record["revision"] and record.get("fingerprint")!=fp),
                             approved=approved(record,state))

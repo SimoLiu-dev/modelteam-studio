@@ -128,9 +128,14 @@ def main():
                 '<script src="/static/model.js?v=5"></script>'
                 '<script src="/static/model-board.js?v=11"></script>'
                 '<link rel="stylesheet" href="/static/programmer.css?v=6">'
-                '<script src="/static/programmer.js?v=9"></script>'
-                '<link rel="stylesheet" href="/static/modeler.css?v=3">'
-                '<script src="/static/modeler.js?v=3"></script>')
+                '<link rel="stylesheet" href="/static/ide.css?v=1">'
+                '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
+                '<script src="/static/ide.js?v=1"></script>'
+                '<script src="/static/programmer.js?v=11"></script>'
+                '<link rel="stylesheet" href="/static/modeler.css?v=4">'
+                '<script src="/static/modeler.js?v=4"></script>'
+                '<link rel="stylesheet" href="/static/paper.css?v=2">'
+                '<script src="/static/paper.js?v=2"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',

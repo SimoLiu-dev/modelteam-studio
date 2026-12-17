@@ -8,7 +8,7 @@
 
 让 Claude 拆题与汇总，让两名 Codex 分别建模、编程与交叉核验，按需加入 DeepSeek 独立复核。每个赛题有独立工作区，按小问保存输入、求解记录、配图和复核结论。
 
-[下载 v0.8.2](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.8.2) · [全部版本](https://github.com/SimoLiu-dev/modelteam-studio/releases) · [文档索引](docs/README.md) · [建模手指南](docs/guides/建模手使用指南.md)
+[下载最新版](https://github.com/SimoLiu-dev/modelteam-studio/releases/latest) · [全部版本](https://github.com/SimoLiu-dev/modelteam-studio/releases) · [文档索引](docs/README.md) · [论文手指南](docs/guides/论文手使用指南.md)
 
 ![编程手面板，展示多方案配置、脚本预检与复核后的排名](docs/assets/workbench.png)
 
@@ -147,7 +147,7 @@ py -3 -m venv .venv\solver
 - [绘图指南.md](docs/guides/绘图指南.md)
 - [编程手使用指南.md](docs/guides/编程手使用指南.md)
 
-## 建模手辅助模式 · v0.8.2
+## 建模手辅助模式
 
 双击 **启动建模手模式.bat**，或在建模工作台点击「建模手辅助」。按小问提取任务、抽查数据、比较基线与候选模型，用 LaTeX 预览公式并维护符号表。可导出分题分析报告和术语表。
 
@@ -155,7 +155,17 @@ py -3 -m venv .venv\solver
 
 返工清单按编号显示问题、修改字段和验收标准。Codex-2 与 DeepSeek 分别检查每个编号，未解决项会阻止通过。可以暂停后续审，也可以只重派一个席位。采纳通过深审的修订稿并人工确认后，可将模型配置填入编程手。模型或输入文件变化后，原审查失效。详见 [建模手使用指南](docs/guides/建模手使用指南.md)。
 
+「04 多模型论证」让 Claude、两位 Codex 和 DeepSeek 各提一案，并交叉评分。将入选方案和基线自动交给 Codex-2，在项目的独立实验目录内进行配对实验。论证页显示评分、否决依据、实测指标和复跑结果。
+
+## 论文手辅助模式
+
+双击「启动论文手模式.bat」，或在建模室点击「论文手辅助」。支持美赛 MCM/ICM 2027 和国赛 CUMCM 2026 两套格式。可分章节写作、引用已验证的实验结果与配图、生成协作审稿草稿并导出可编辑 Word。美赛模式可上传排版后的本地 PDF，核对主报告与 AI 使用报告的页数。详见[论文手使用指南](docs/guides/论文手使用指南.md)。
+
 ## 编程手辅助模式
+
+![编程手代码工作区，包含资源管理器、滚动预测脚本和 GPT 助手](docs/assets/programmer-ide.png)
+
+v0.9.0 增加了 VS Code 风格的代码工作区。左侧打开项目文件，中间编辑脚本，右侧用 GPT 解释代码、检查数据泄漏或推荐优化方案。按 `Ctrl+Space` 使用本地补全，按 `Alt+Enter` 请求 GPT 补全，预览确认后再按 `Ctrl+S` 保存。进入「实验与绘图」可继续原有求解、对比和复核流程。详见[编程手使用指南](docs/guides/编程手使用指南.md)。
 
 在团队菜单中保持数学建模模式，在下拉菜单选择 **编程手辅助模式**。也可在已打开的建模工作台点击「编程手辅助」。每个分题频道单独保存配置。
 
@@ -184,7 +194,7 @@ py -3 -m venv .venv\solver
 ## 文档与资源
 
 - [文档索引](docs/README.md)
-- [最新 Release v0.8.2](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.8.2)
+- [最新 Release](https://github.com/SimoLiu-dev/modelteam-studio/releases/latest)
 - [建模手使用指南](docs/guides/建模手使用指南.md)
 - [编程手使用指南](docs/guides/编程手使用指南.md)
 - [绘图指南](docs/guides/绘图指南.md)

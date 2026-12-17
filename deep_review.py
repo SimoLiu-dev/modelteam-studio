@@ -107,7 +107,13 @@ def task(data, q, name, marker):
     path = data / f"modeler-{q}.json"
     if path.is_symlink() or not path.exists():
         return
-    record = json.loads(path.read_text("utf8"))
+    record = room_io.read_snapshot(path)
+    if marker and marker.startswith("【论证·"):
+        import model_debate
+        debate = record.get("debate")
+        if debate and debate["pending"].get(name) == marker:
+            return model_debate.task(q, name, debate)
+        return
     d = record.get("deep")
     if not d or not marker or d["pending"].get(name) != marker:
         return
@@ -300,11 +306,12 @@ def seats(board, d):
     return result
 
 
-def dispatch(board, q, path, record, names):
+def dispatch(board, q, path, record, names, group="deep"):
     """Commit expected tokens before making any wake visible to a worker."""
-    d = record["deep"]
+    d = record[group]
+    prefix = "【论证·" + d["phase"] if group == "debate" else PREFIX + str(len(d["rounds"]))
     for name in names:
-        d["pending"][name] = PREFIX + str(len(d["rounds"])) + "·" + secrets.token_hex(8) + "】"
+        d["pending"][name] = prefix + "·" + secrets.token_hex(8) + "】"
         d.setdefault("sent_at", {})[name] = time.time()
     d["updated"] = time.time()
     room_io.atomic(path, dump(record))
@@ -317,7 +324,8 @@ def dispatch(board, q, path, record, names):
             d["errors"][name] = "入队失败，请检查磁盘后重派"
             room_io.atomic(path, dump(record))
     if names or not d["pending"]:
-        info = f"深度审查 · 第 {len(d['rounds'])} 轮 · {d['phase']}"
+        info = (f"多模型论证 · {d['phase']}" if group == "debate"
+                else f"深度审查 · 第 {len(d['rounds'])} 轮 · {d['phase']}")
         if names:
             info += " · " + "、".join(names)
         board.store.add("system", info, msg_type="system", channel=q)
@@ -396,25 +404,30 @@ def receive(board, msg):
         return
     with board.lock:
         path, record = modeler.load(board, q)
-        d = record.get("deep")
+        import model_debate
+        debate = msg["text"].strip().startswith(model_debate.PREFIX)
+        group = "debate" if debate else "deep"
+        d = record.get(group)
         marker = d and d["pending"].get(name)
         if not marker or not msg["text"].strip().startswith(marker):
             return
         state = modeler.inspect(board, q, record["config"])
-        if state["issues"] or state["fingerprint"] != record["fingerprint"]:
+        issues = model_debate.blockers(state) if debate else state["issues"]
+        if issues or state["fingerprint"] != record["fingerprint"]:
             d.update(phase="已失效", pending={}, errors={})
-            dispatch(board, q, path, record, [])
+            dispatch(board, q, path, record, [], group)
             return
         try:
-            names = advance(board, q, record, name, msg["text"].strip()[len(marker):])
+            handler = model_debate.advance if debate else advance
+            names = handler(board, q, record, name, msg["text"].strip()[len(marker):])
         except (ValueError, TypeError, RecursionError) as exc:
-            retry = name not in d["errors"]
+            retry = name not in d["errors"] and d["phase"] != model_debate.EXEC
             d["errors"][name] = str(exc)[:160]
-            dispatch(board, q, path, record, [name] if retry else [])
+            dispatch(board, q, path, record, [name] if retry else [], group)
             return
         del d["pending"][name]
         d["errors"].pop(name, None)
-        dispatch(board, q, path, record, names)
+        dispatch(board, q, path, record, names, group)
 
 
 def ready(record, fp):

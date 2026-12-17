@@ -11,7 +11,7 @@
         '<button id="pg-board">进度与复核</button><button id="pg-exit">退出模式</button></header>'+
         '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">单方案求解</button><button id="pg-multi" aria-pressed="false">多方案对比</button></div>'+
         '<button id="pg-detach" hidden>解除建模关联</button>'+
-        '<p id="pg-status" role="status"></p></div>'+
+        '<p id="pg-status" role="status"></p><div id="pg-debate" hidden></div></div>'+
         '<div class="pg-grid"><section><h3>01　任务配置</h3>'+
         '<label>模型、约束与验收标准<textarea id="pg-goal" maxlength="1600" rows="4" placeholder="例　按已确认模型计算各组预测值，留出最后 20% 样本验证，报告 MAE 和单位。"></textarea></label>'+
         '<div class="pg-pair"><label>随机种子<input type="number" id="pg-seed" min="0" max="4294967295" required></label>'+
@@ -45,6 +45,7 @@
     const find = selector => box.querySelector(selector);
     const get = id => find('#pg-'+id);
     const select = find('select');
+    const workspace = window.codeWorkspace?.(box, select);
     const grid = find('.pg-grid');
     const status = get('status');
     const input = document.getElementById('input');
@@ -263,6 +264,17 @@
         }
     }
     function render(s) {
+        const debate=s.debate, panel=get('debate');
+        panel.replaceChildren();
+        panel.hidden=!debate?.job;
+        if(debate?.job){
+            add(panel,'p','建模手论证实验 · '+debate.phase+' · '+debate.job.config.experiment.methods.join(' / '));
+            add(panel,'code',debate.job.folder);
+            add(panel,'button','查看论证与实验').onclick=()=>{
+                if(!discard())return;
+                box.close();window.openModelDebate(s.question);
+            };
+        }
         const c = s.config;
         get('goal').value = c.goal;
         get('seed').value = c.seed;
@@ -382,6 +394,7 @@
         dirty = false;
         grid.hidden = true;
         if (!box.open) box.showModal();
+        workspace?.open(!!transfer);
         controls();
         if (!qs.length) {
             status.textContent = '请先连接房间并创建 q1 至 q999 中的分题频道。';
@@ -404,6 +417,7 @@
     };
     select.onchange = async () => {
         if (!discard()) { select.value=state.question; return; }
+        workspace?.switchQuestion();
         if (await request('load')) grid.hidden=false;
     };
     function markDirty() {

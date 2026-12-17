@@ -11,7 +11,7 @@
         '<header><strong id="md-title">建模手辅助</strong><select id="md-question" aria-label="小问"></select>'+
         '<span id="md-version"></span><button id="md-close">返回聊天室</button></header>'+
         '<nav><button data-page="0">01　审题与数据</button><button data-page="1">02　选型与推导</button>'+
-        '<button data-page="2">03　审查与交接</button></nav>'+
+        '<button data-page="2">03　审查与交接</button><button data-page="3">04　多模型论证</button></nav>'+
         '<div id="md-body" hidden>'+
         '<section><div><label>题面摘录<textarea id="md-problem" maxlength="24000" rows="7" placeholder="粘贴题目，按行标出问题一、问题二或 Q1、Q2。"></textarea></label>'+
         '<div class="md-line"><button id="md-read">导入 TXT / MD</button><input id="md-file" type="file" accept=".txt,.md" hidden>'+
@@ -51,7 +51,15 @@
         '<label>审查依据<textarea maxlength="800" id="md-note" rows="3" placeholder="核对了什么？还存在哪些风险？"></textarea></label>'+
         '<div class="md-line"><button data-decision="阻塞">阻塞</button><button data-decision="返工">返工</button>'+
         '<button data-decision="通过">确认通过</button></div>'+
-        '<button class="md-accent" id="md-transfer">填入编程手 →</button><small>继承本问种子和超时。多方案默认 3 轮并出图，保存前不覆盖现有编程配置。</small></aside></section></div>'+
+        '<button class="md-accent" id="md-transfer">填入编程手 →</button><small>继承本问种子和超时。多方案默认 3 轮并出图，保存前不覆盖现有编程配置。</small></aside></section>'+
+        '<section hidden id="md-debate"><div><h3>独立提案与交叉评分</h3>'+
+        '<div id="md-debate-status" aria-live="polite"></div><div class="md-pair">'+
+        '<label>入选候选数<select id="md-top"><option value="1">前 1 案</option><option value="2">前 2 案</option></select></label>'+
+        '<label>每方案重复轮数<input id="md-repeats" type="number" min="2" max="10" step="1" value="3" required></label></div>'+
+        '<div class="md-line"><button id="md-debate-start" class="md-accent">启动论证与实验</button>'+
+        '<button id="md-debate-stop" hidden>停止</button></div><div id="md-debate-plans"></div></div>'+
+        '<aside><h3>编程实验</h3><div id="md-debate-run"></div><div class="md-line">'+
+        '<button id="md-debate-verify" hidden>核验回执</button><button id="md-debate-retry" hidden>重派实验</button></div></aside></section></div>'+
         '<footer><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
         '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></footer>';
     document.body.append(box);
@@ -105,8 +113,20 @@
         $('stop').disabled=dirty;
         for(const b of all('[data-decision]')) b.disabled=locked||running||(b.dataset.decision==='通过'&&(!passed||!valid||state.issues.length>0));
         $('transfer').disabled=locked||!state?.approved||!valid;
-        $('next').hidden=page===2;
-        $('draft').textContent=['生成审题草稿','生成建模草稿','生成审查草稿'][page];
+        $('next').hidden=page>=2;
+        $('draft').hidden=page===3;
+        $('draft').textContent=['生成审题草稿','生成建模草稿','生成审查草稿'][Math.min(page,2)];
+        const debate=state?.debate;
+        const pending=Object.keys(debate?.pending||{}).length>0;
+        const canRun=debate&&['实验验证','实验受阻','交接受阻'].includes(debate.phase);
+        $('debate-start').hidden=pending;
+        $('debate-start').disabled=locked||!!state?.debate_issues?.length;
+        $('debate-stop').hidden=!pending;
+        $('debate-stop').disabled=dirty;
+        $('debate-verify').hidden=!canRun||!debate.job;
+        $('debate-retry').hidden=!canRun;
+        $('debate-verify').disabled=$('debate-retry').disabled=locked;
+        for(const b of all('[data-debate-seat]'))b.disabled=locked||!debate.seats[b.dataset.debateSeat]?.online;
     }
     function math(target,tex,display){
         target.replaceChildren();
@@ -230,6 +250,7 @@
         $('review').textContent=s.stale?'配置或输入与保存版本不一致，请保存后重审。':
             s.review?'人工审查 · '+s.review.decision+' · '+s.review.note:'待人工审查';
         drawReview();
+        drawDebate();
         $('body').hidden=false;
         controls();
     }
@@ -352,17 +373,100 @@
         for(const line of reviewLines(d))add(details,'p',line);
         if(!d.paused&&!waiting.length&&d.phase!=='通过')add(history,'small','本版不可交接。请处理问题后修改并保存，或重新深审。','md-warning');
     }
+    function debateTable(parent, headers, rows){
+        const table=add(parent,'table','');
+        const heading=add(table,'tr','');
+        for(const label of headers)add(heading,'th',label).scope='col';
+        for(const row of rows){
+            const line=add(table,'tr','');
+            for(const value of row)add(line,'td',String(value));
+        }
+    }
+    function drawDebate(){
+        const d=state.debate;
+        const progress=$('debate-status'),plans=$('debate-plans'),run=$('debate-run');
+        const expanded=new Set([...plans.querySelectorAll('details[open]')].map(x=>x.dataset.plan));
+        for(const area of [progress,plans,run])area.replaceChildren();
+        if(!d){
+            add(progress,'p','四个智能体各提出一案，每人评另外三案。入选方案与已保存的基线使用同一指标做配对实验。');
+            for(const issue of state.debate_issues||[])add(progress,'small',issue,'md-warning');
+            add(run,'p','完成评分后由 Codex-2 在独立目录执行。');
+            return;
+        }
+        const planCount=Object.keys(d.plans).length,voteCount=Object.keys(d.ballots).length;
+        add(progress,'strong',d.phase+' · '+planCount+'/4 案 · '+voteCount+'/4 份评分');
+        for(const [name,seat] of Object.entries(d.seats)){
+            const line=add(progress,'div','','md-line');
+            add(line,'small',name+' · '+seat.status+(seat.reason?' · '+seat.reason:''));
+            if(['独立提案','交叉评估'].includes(d.phase)){
+                const retry=add(line,'button','重派');
+                retry.dataset.debateSeat=name;
+                retry.onclick=()=>{if(confirm('重派给 '+name+' 会发起新的模型请求。继续？'))request('debate_retry',name);};
+            }
+        }
+        for(const [name,error] of Object.entries(d.errors))add(progress,'small',name+' · '+error,'md-warning');
+        if(d.ranking?.length){
+            const selected=d.job?.selected||[];
+            debateTable(plans,['方案','总分 / 75','结论'],d.ranking.map(r=>[
+                r.label+' · '+d.plans[r.author].title,r.total,r.veto.length?'否决':selected.includes(r.label)?'入选':'候补'
+            ]));
+        }
+        for(const [label,author] of Object.entries(d.authors||{})){
+            const plan=d.plans[author];
+            const detail=add(plans,'details','','md-finding');
+            detail.dataset.plan=label;
+            detail.open=expanded.has(label);
+            add(detail,'summary',label+' · '+plan.title+' · '+author);
+            math(add(detail,'div','','md-debate-math'),plan.equation,true);
+            for(const [key,title] of Object.entries({approach:'建模方法',assumption:'假设',validation:'验证',risk:'失效条件'}))
+                add(detail,'p',title+'　'+plan[key]);
+            if(d.ranking?.length){
+                const evaluations=Object.entries(d.ballots).filter(([,ballot])=>ballot[label]);
+                debateTable(detail,['评分者',...d.axes],evaluations.map(([name,ballot])=>[name,...ballot[label].scores]));
+                for(const [name,ballot] of evaluations){
+                    const vote=ballot[label];
+                    add(detail,'small',name+(vote.veto?' · 否决':'')+'　'+vote.reason,vote.veto?'md-warning':'');
+                }
+            }
+        }
+        if(d.reason)add(run,'p',d.reason,'md-warning');
+        if(d.job){
+            const plan=d.job.config.experiment;
+            add(run,'p',plan.methods.join(' / ')+' · '+plan.metric+' · '+plan.repeats+' 轮');
+            add(run,'code',d.job.folder);
+            if(d.job.note&&d.job.note!==d.reason)add(run,'p',d.job.note);
+        }
+        if(d.result?.ok){
+            add(run,'p',d.result.reason);
+            debateTable(run,['排名','方案','均值','标准差'],d.result.scores.map(r=>[
+                r.rank,r.method,Number(r.mean.toPrecision(6))+' '+d.result.unit,Number(r.sd.toPrecision(5))
+            ]));
+            const files=add(run,'details','');
+            add(files,'summary','实验文件');
+            for(const file of d.result.files)add(files,'small',file);
+        }
+    }
     let polling=false;
     async function poll(){
         const s=state;
-        if(polling||busy||!box.open||!s?.deep||(!s.deep.paused&&!Object.keys(s.deep.pending).length))return;
+        if(polling||busy||!box.open||!s)return;
+        const debate=page===3&&!!s.debate;
+        if(!debate&&(!s.deep||(!s.deep.paused&&!Object.keys(s.deep.pending).length)))return;
         polling=true;
         try{
             const res=await fetch('/api/modeler/'+s.question,{method:'POST',cache:'no-store',headers:{
-                'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'},body:'{"action":"deep_poll"}'});
+                'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'},
+                body:JSON.stringify({action:debate?'debate_poll':'deep_poll'})});
             const data=await res.json();
             if(s!==state||busy||!box.open)return;
             if(!res.ok||data.revision!==s.revision){status('房间或版本已变化，请重新打开本问');return;}
+            if(debate){
+                if(JSON.stringify(s.debate)!==JSON.stringify(data.debate)){
+                    s.debate=data.debate;
+                    drawDebate();controls();
+                }
+                return;
+            }
             if(data.deep.updated!==s.deep.updated||JSON.stringify(data.seats)!==JSON.stringify(s.seats)){
                 s.deep=data.deep;
                 s.seats=data.seats;
@@ -403,9 +507,17 @@
         const body={action,revision:state?.revision||0};
         if(action.startsWith('deep_'))Object.assign(body,{fingerprint:state.fingerprint,pending:state.deep?.pending});
         if(action==='deep_retry'&&decision)body.target=decision;
+        if(action.startsWith('debate_')){
+            Object.assign(body,{fingerprint:state.fingerprint,pending:state.debate?.pending,target:decision});
+            if(action==='debate_start'){
+                if(!$('repeats').reportValidity())return false;
+                Object.assign(body,{top:Number($('top').value),repeats:Number($('repeats').value)});
+            }
+        }
         if(action==='review') Object.assign(body,{decision,note:$('note').value,fingerprint:state.fingerprint});
         if(action==='analyze'||action==='save')body.config=read();
         if(action==='save'&&state.deep&&(dirty||state.stale)&&!confirm('方案或输入变化会终止当前深审并清除本问审查记录，继续保存？'))return false;
+        if(action==='save'&&state.debate&&(dirty||state.stale)&&!confirm('保存新版本会解除本问与旧论证的关联。继续保存？'))return false;
         busy=true;controls();status('正在核对本问…');
         try{
             const res=await fetch('/api/modeler/'+q,{method:'POST',cache:'no-store',headers:{
@@ -421,6 +533,7 @@
                 status(action==='deep_adopt'?'已采纳，请核对修订后填写人工依据':'深度审查 · '+data.deep.phase);
                 return true;
             }
+            if(action.startsWith('debate_')){status('多模型论证 · '+data.debate.phase);return true;}
             status((action==='save'?'已保存':action==='review'?'已记录审查':dirty?'分析完成 · 尚未保存':'已加载')+
                 ' · '+(data.approved?'可交接':data.issues.length+' 个待补项'));
             return true;
@@ -428,16 +541,18 @@
         finally{busy=false;controls();}
     }
     const discard=()=>!busy&&(!(dirty||$('note').value.trim())||confirm('放弃本问未保存的修改或审查意见？'));
-    function start(){
+    async function start(question, initialPage=0){
         const list=qs();
         state=null;dirty=false;$('body').hidden=true;
         $('question').replaceChildren();
         for(const q of list)add($('question'),'option',q+' · 第 '+q.slice(1)+' 问').value=q;
-        if(list.includes(window.activeChannel))$('question').value=window.activeChannel;
+        if(list.includes(question||window.activeChannel))$('question').value=question||window.activeChannel;
         box.showModal();go(0);
-        if(list.length)request('load');else status('请先加入 q1 至 q999 分题频道。');
+        if(!list.length){status('请先加入 q1 至 q999 分题频道。');return;}
+        if(await request('load'))go(initialPage);
     }
-    open.onclick=start;
+    open.onclick=()=>start();
+    window.openModelDebate=q=>start(q,3);
     $('question').onchange=()=>{if(discard())request('load');else $('question').value=state.question;};
     $('close').onclick=()=>{if(discard())box.close();};
     box.oncancel=e=>{if(!discard())e.preventDefault();};
@@ -475,6 +590,16 @@
     };
     $('analyze').onclick=()=>request('analyze');
     $('save').onclick=()=>request('save');
+    $('debate-start').onclick=()=>{
+        if(confirm('四个模型将收到本问题的任务定义和抽样统计。模型会自动评分，并由 Codex-2 在独立目录读取输入副本、编写脚本和运行实验。请确认已脱敏且允许这些 API 请求与本地执行。'))request('debate_start');
+    };
+    $('debate-stop').onclick=()=>{
+        if(confirm('停止后续派工并忽略迟到回执。正在执行的任务可能继续。确认停止？'))request('debate_stop');
+    };
+    $('debate-retry').onclick=()=>{
+        if(confirm('在新目录重派实验。正在执行的旧任务可能继续。确认重派？'))request('debate_retry');
+    };
+    $('debate-verify').onclick=()=>request('debate_verify');
     $('begin').onclick=()=>{
         if(confirm('将向所配置的模型服务发送任务定义、选型、公式、符号、匿名抽样计数及必要审查意见。不会自动附带完整题面或原始文件。回复会写入本问频道。会消耗模型额度并替换旧审查记录，确认已脱敏并启动？'))request('deep_start');
     };

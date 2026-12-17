@@ -1015,11 +1015,17 @@ def main():
     def native_turn(wake, channel, messages):
         name, _ = get_identity()
         marker = messages[0].get("review_key")
+        trial = None
         if marker:
             import deep_review
             review = deep_review.task(data_dir, channel, name, marker)
             if not review:
                 return
+            if marker.startswith("【论证·实验验证·"):
+                import model_debate
+                if agent != "codex" or not env.get("AGENTCHATTR_MODEL_PROJECT"):
+                    return "实验仅允许建模房间的编程手执行"
+                trial = model_debate.execution_dir(data_dir,channel,name,marker,selected_project)
         child_env = {**env, **inject_env}
         options = list(launch_args)
         if agent == "codex":
@@ -1029,7 +1035,7 @@ def main():
                 runtime.mkdir(exist_ok=True)
                 for setting in ("sqlite_home", "log_dir"):
                     options.extend(["-c", f'{setting}="{runtime.as_posix()}"'])
-            sandbox = "read-only" if marker else codex_sandbox(selected_project)
+            sandbox = "read-only" if marker and not trial else codex_sandbox(selected_project)
             options.extend(["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", sandbox, "-"])
         elif marker:
             options.extend(["--strict-mcp-config", "--no-session-persistence", "--tools", "",
@@ -1046,7 +1052,8 @@ def main():
             "Never substitute terminal output for a message. Follow your assigned role. " + wake
         )
         if marker:
-            prompt = (review + "\n唯一允许的操作：用 agentchattr MCP 的 chat_send 发送一次，"
+            reply_rule = "完成实验或受阻后" if trial else "唯一允许的操作："
+            prompt = (review + "\n" + reply_rule + "用 agentchattr MCP 的 chat_send 发送一次，"
                       f"sender='{name}', channel='{channel}', choices=[]，message 必须以 {marker} "
                       "原样开头并紧接上述 JSON。不要仅输出到终端。发完即退出。")
         elif env.get("AGENTCHATTR_MODEL_PROJECT"):
@@ -1070,7 +1077,7 @@ def main():
                     delivery = room_io.Delivery(data_dir/"agentchattr_log.jsonl", name, channel, messages)
                     code = run_leader_turn([command,*options], cwd, child_env, prompt, output, timeout, delivery)
                 else:
-                    code = subprocess.run([command,*options], cwd=cwd, env=child_env,
+                    code = subprocess.run([command,*options], cwd=trial or cwd, env=child_env,
                                           input=prompt.encode("utf8"),stdout=output,stderr=subprocess.STDOUT,
                                           timeout=timeout).returncode
                 output.seek(0, os.SEEK_END)
@@ -1097,7 +1104,7 @@ def main():
                     if not deep_review.task(data_dir, channel, name, marker):
                         return
                     time.sleep(.5)
-                return "未确认深审回执，请在深审面板检查待审席位"
+                return "未确认任务回执，请在建模手面板检查待回复席位"
         finally:
             _agent_pid[0] = None
 

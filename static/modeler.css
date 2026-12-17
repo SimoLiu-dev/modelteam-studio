@@ -34,6 +34,12 @@
 #md-room #md-preview {overflow:auto;color:var(--text)}
 #md-room #md-equation {font-family:Consolas,monospace}
 #md-room .md-warning {color:#f1c483}
+#md-room #md-debate table {font-size:12px}
+#md-room #md-debate th {text-align:right;padding:5px;color:#acd9ef}
+#md-room #md-debate th:first-child {text-align:left}
+#md-room #md-debate-status {margin-bottom:14px}
+#md-room #md-debate-run code {white-space:pre-wrap;overflow-wrap:anywhere}
+#md-room .md-debate-math {overflow:auto}
 #md-room .md-pair {display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
 #md-room .md-symbol {display:grid;grid-template-columns:1fr 1.4fr .8fr 1.25fr 30px;gap:5px;margin-bottom:8px}
 #md-room .md-symbol :is(input,button,select) {padding:6px;font-size:13px}

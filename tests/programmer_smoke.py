@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -21,11 +22,13 @@ import team_menu
 from solver import ENV, digest
 
 
-def review_scenario(page,http,data):
+def review_scenario(page,http,data,project=None,tokens=None):
     """Live local room, actual queue files and MCP/REST transports, scripted model outputs."""
     import asyncio
     import deep_review
     import room_io
+    import experiments
+    import model_debate
     from mcp import ClientSession
     from mcp.client.streamable_http import streamablehttp_client
 
@@ -36,20 +39,36 @@ def review_scenario(page,http,data):
         req=urllib.request.Request(page+"api/"+path,data=json.dumps(body).encode(),headers=headers)
         return json.load(urllib.request.urlopen(req,timeout=5))
 
+    question="q1" if project else "q3"
+
     async def send(name,token,text):
         async with streamablehttp_client("http://127.0.0.1:"+http+"/mcp",
                 headers={"Authorization":"Bearer "+token},timeout=5) as (read,write,_):
             async with ClientSession(read,write) as session:
                 await session.initialize()
-                result=await session.call_tool("chat_send",dict(sender=name,message=text,channel="q3",choices=[]))
+                result=await session.call_tool("chat_send",dict(sender=name,message=text,channel=question,choices=[]))
                 assert result.content[0].text.startswith("Sent"), result.content
 
-    tokens={name:post("register",dict(base=name.split("-")[0]))["token"]
-            for name in ("codex-1","codex-2","deepseek","claude")}
-    ui=subprocess.Popen(["node","tests/modeler_ui.cjs",page+"#modeler","review"],cwd=ROOT)
+    if tokens is None:
+        tokens={name:post("register",dict(base=name.split("-")[0]))["token"]
+                for name in deep_review.TEAM}
+    # Simulate the wrapper's presence during multi-second solver runs, too.
+    stop=threading.Event()
+    def heartbeat():
+        for agent,token in tokens.items():
+            post("heartbeat/"+agent,{},token)
+    def maintain_presence():
+        while not stop.wait(4):
+            heartbeat()
+    heartbeat()
+    ui=subprocess.Popen(["node","tests/modeler_ui.cjs",page+"#modeler","debate" if project else "review"],cwd=ROOT)
+    presence=threading.Thread(target=maintain_presence,daemon=True)
+    presence.start()
     try:
-        for i,name in enumerate(["codex-1","codex-2","deepseek","claude","codex-1",
-                                 "codex-1","codex-2","deepseek","claude"]):
+        team=list(deep_review.TEAM)
+        turns=team*2+["codex-2"] if project else team+["codex-1",*team]
+        methods=dict(zip(team,["seasonal","moving","trend","ridge"]))
+        for i,name in enumerate(turns):
             queue=data/(name+"_queue.jsonl")
             for _ in range(200):
                 lines=room_io.take(queue)
@@ -62,9 +81,29 @@ def review_scenario(page,http,data):
             assert len(lines)==1
             event=json.loads(lines[0])
             marker=event["review_key"]
-            prompt=deep_review.task(data,"q3",name,marker)
-            assert prompt and "history.csv" not in prompt and "库存" not in prompt
-            if i==4:
+            prompt=deep_review.task(data,question,name,marker)
+            assert prompt and ("history.csv" not in prompt or project and i==8) and "库存" not in prompt
+            if project:
+                debate=json.loads((data/"modeler-q1.json").read_text("utf8"))["debate"]
+                if i<4:
+                    obj=dict(method=methods[name],title="模型 "+methods[name],equation=f"y_t=x_{{t-{i+1}}}",
+                             approach=f"建模路线 {i+1}",assumption="历史预测条件一致",
+                             validation="固定滚动窗口",risk="趋势变化会影响外推")
+                elif i<8:
+                    obj={"ratings":{k:dict(scores=[5 if author=="codex-1" else 2]*5,
+                                      reason="使用统一滚动窗口与误差指标",veto=False)
+                                    for k,author in debate["authors"].items() if author!=name}}
+                else:
+                    job=debate["job"]
+                    root=model_debate.execution_dir(data,question,name,marker,project)
+                    assert job["config"]["experiment"]["methods"]==["last","seasonal"]
+                    for script in experiments.scripts(question,job["config"]["experiment"]):
+                        shutil.copyfile(project/script,root/script)
+                    subprocess.run([ENV,"-X","utf8",ROOT/"experiments.py",*experiments.arguments(question,job["config"])],
+                                   cwd=root,check=True,timeout=120,
+                                   env=dict(os.environ,MPLCONFIGDIR=str(ROOT/".venv/mpl")))
+                    obj=dict(status="done",note="配对实验已运行，查看实际指标与复跑记录")
+            elif i==4:
                 assert "首窗" in prompt
                 obj=dict(patch={"validation":"首窗至少七天，按时间滚动验证"})
             else:
@@ -79,18 +118,23 @@ def review_scenario(page,http,data):
                     obj["checks"]={"R1-1":dict(ok=True,evidence="首窗明确要求七天，满足滞后量需要")}
             text=marker+json.dumps(obj,ensure_ascii=False)
             if name=="deepseek":
-                post("send",dict(text=text,channel="q3"),tokens[name])
+                post("send",dict(text=text,channel=question),tokens[name])
             else:
                 asyncio.run(send(name,tokens[name],text))
             room_io.finish(queue,lines)
         assert ui.wait(timeout=15)==0
-        print("OK: nine authenticated review turns via native queues, MCP and REST (scripted responses)")
+        print("OK: nine authenticated turns via native queues, MCP and REST",
+              "(scripted responses, real paired experiment)" if project else "(scripted review)")
+        return tokens
     finally:
+        stop.set()
+        presence.join(6)
         if ui.poll() is None:
             ui.terminate()
             ui.wait(timeout=5)
-        for name,token in tokens.items():
-            post("deregister/"+name,{},token)
+        if not project:
+            for name,token in tokens.items():
+                post("deregister/"+name,{},token)
 
 
 def main(source, project):
@@ -132,6 +176,16 @@ def main(source, project):
             team_menu.start_team(project,(2,1,0),modeling=True,programmer=True)
             show.assert_called_once_with(page+"#programmer")
         url=show.call_args.args[0]
+        assert "/static/ide.js?" in html and "/static/vendor/ace-1.43.3/ace.js" in html
+        request=urllib.request.Request(page+"api/code/files",data=b'{"action":"list"}',
+                                       headers={"Content-Type":"application/json"})
+        try:
+            urllib.request.urlopen(request)
+            raise AssertionError("editor accepted a request without session token")
+        except urllib.error.HTTPError as err:
+            assert err.code in (401,403)
+        request.add_header("X-Session-Token",token)
+        assert any(name.startswith("src/") for name in json.load(urllib.request.urlopen(request))["files"])
         if comparison:
             denied=urllib.request.Request(page+"api/modeler/q1",data=b'{"action":"load"}',
                                           headers={"Content-Type":"application/json"})
@@ -143,7 +197,8 @@ def main(source, project):
             with patch.object(team_menu.webbrowser,"open",return_value=True) as show:
                 team_menu.start_team(project,(2,1,0),modeling=True,modeler=True)
                 show.assert_called_once_with(page+"#modeler")
-            review_scenario(page,http,data)
+            tokens=review_scenario(page,http,data,project)
+            review_scenario(page,http,data,tokens=tokens)
         req=urllib.request.Request(page+"api/programmer/q1",data=b'{"action":"load"}',
                                    headers={"Content-Type":"application/json"})
         try:
@@ -175,6 +230,7 @@ def main(source, project):
             actual=json.load(urllib.request.urlopen(board))["rows"][0]
             assert actual["experiment_id"]==bench["id"] and actual["comparison"]["ok"]
             assert actual["comparison"]["scores"][0]["method"]=="seasonal"
+            subprocess.run(["node","tests/paper_ui.cjs",page+"#paper"],cwd=ROOT,check=True)
             print("OK: paired comparison dispatch, CLI, authentication and board",project)
             return
         subprocess.run([ENV,"-X","utf8",ROOT/"solver.py","q1","--input","inputs/cases.csv"],

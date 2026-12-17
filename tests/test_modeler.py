@@ -3,6 +3,8 @@ import json
 import deep_review
 import wrapper_api
 import unittest
+from unittest.mock import patch
+import room_io
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,6 +13,13 @@ from store import MessageStore
 
 
 class Modeling(unittest.TestCase):
+    def test_snapshot_sharing_violation(self):
+        with patch.object(Path, "read_text", side_effect=[PermissionError(), '{"revision":2}']):
+            self.assertEqual(room_io.read_snapshot(Path("snapshot")), {"revision":2})
+        with patch.object(Path, "read_text", side_effect=PermissionError()), patch.object(room_io.time,"sleep"):
+            with self.assertRaises(PermissionError):
+                room_io.read_snapshot(Path("snapshot"))
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -50,6 +59,115 @@ class Modeling(unittest.TestCase):
         self.assertEqual(self.post(q="../q1").status_code,404)
         self.assertEqual(self.post(q="q0").status_code,400)
         self.assertEqual(self.post("save",revision=0,config=dict(c,inputs=["inputs/../a"])).status_code,400)
+
+    def debate(self):
+        return self.post("debate_poll").json()["debate"]
+
+    def begin_debate(self, **options):
+        c=dict(self.plan(),equation="",symbols=[],reason="",assumptions="",candidate="")
+        self.ticket=self.post("save",config=c,revision=0).json()["fingerprint"]
+        return self.post("debate_start",revision=1,fingerprint=self.ticket,**options)
+
+    def submit(self,name,value,marker=None,auth=True):
+        key=marker or self.debate()["pending"][name]
+        deep_review.receive(self.board,dict(sender=name,channel="q1",metadata=dict(review_agent=auth),
+                                          text=key+json.dumps(value,ensure_ascii=False)))
+
+    def proposal(self,i):
+        return dict(method=["seasonal","moving","trend","ridge"][i],
+                    title=["上周同日","移动均值","局部趋势","岭回归"][i],equation=f"y_t=x_{{t-{i+1}}}",
+                    approach=f"使用第 {i+1} 个滞后量预测未来的需求值",assumption="历史规律在验证阶段保持稳定",
+                    validation="滚动切分并独立核验七天窗口",risk="节假日可能出现结构突变")
+
+    def proposals(self):
+        for i,n in enumerate(deep_review.TEAM):
+            self.submit(n,self.proposal(i))
+        self.assertEqual(self.debate()["phase"],"交叉评估")
+
+    def scores(self,name,block=False):
+        d=self.debate()
+        return {"ratings":{k:dict(scores=[5-i]*5,reason="滚动评估具备可比性，需要检查周期失效",veto=block)
+                for i,(k,n) in enumerate(d["authors"].items()) if n!=name}}
+
+    def test_debate_independence_and_no_self_vote(self):
+        self.begin_debate().raise_for_status()
+        d=self.debate()
+        key=d["pending"]["codex-1"]
+        data=self.board.path.parent
+        self.submit("codex-2",self.proposal(0),key)
+        self.submit("codex-1",self.proposal(0),auth=False)
+        self.assertFalse(self.debate()["plans"])
+        self.submit("codex-1",self.proposal(0))
+        prompt=deep_review.task(data,"q1","deepseek",d["pending"]["deepseek"])
+        for private in ("库存","history.csv","seasonal"):
+            self.assertNotIn(private,prompt)
+        self.submit("codex-2",self.proposal(0))
+        self.assertIn("codex-2",self.debate()["errors"])
+        self.submit("codex-2",self.proposal(1),d["pending"]["codex-2"])
+        self.assertNotIn("codex-2",self.debate()["plans"])
+        for i,n in enumerate(deep_review.TEAM[1:],1):
+            self.submit(n,self.proposal(i))
+        d=self.debate()
+        self.assertIsNone(deep_review.task(data,"q1","codex-1",key))
+        prompt=deep_review.task(data,"q1","codex-1",d["pending"]["codex-1"])
+        self.assertNotIn("seasonal",prompt)
+        self.assertIn("moving",prompt)
+        self.assertNotIn("codex-2",prompt)
+        ballot=self.scores("codex-1")
+        own=next(k for k,v in d["authors"].items() if v=="codex-1")
+        ballot["ratings"][own]=next(iter(ballot["ratings"].values()))
+        self.submit("codex-1",ballot)
+        self.assertFalse(self.debate()["ballots"])
+        malformed=self.scores("codex-1")
+        next(iter(malformed["ratings"].values()))["scores"][0]=True
+        self.submit("codex-1",malformed)
+        self.assertFalse(self.debate()["ballots"])
+
+    def test_debate_handoff_without_overwriting_programmer(self):
+        import model_debate
+        base=self.pg().json()["config"]
+        self.pg("save",config=dict(base,seed=77,goal="原始配置"),revision=0).raise_for_status()
+        self.begin_debate(top=2,repeats=4).raise_for_status()
+        self.proposals()
+        for agent in deep_review.TEAM:
+            self.submit(agent,self.scores(agent))
+        d=self.debate()
+        self.assertEqual(d["phase"],"实验验证")
+        self.assertEqual(list(d["pending"]),["codex-2"])
+        self.assertEqual(d["ranking"][0]["total"],75)
+        job=d["job"]
+        self.assertEqual(job["config"]["seed"],77)
+        self.assertEqual(job["config"]["experiment"]["repeats"],4)
+        self.assertEqual(job["config"]["experiment"]["methods"],["last"]+[x["method"] for x in d["ranking"][:2]])
+        key=d["pending"]["codex-2"]
+        data=self.board.path.parent
+        root=model_debate.execution_dir(data,"q1","codex-2",key,self.board.project)
+        self.assertEqual((root/"inputs/history.csv").read_bytes(),self.csv.read_bytes())
+        self.assertIn("experiments.py",deep_review.task(data,"q1","codex-2",key))
+        self.assertEqual(self.pg().json()["config"]["goal"],"原始配置")
+        self.assertEqual(self.pg().json()["debate"]["job"]["id"],job["id"])
+        self.submit("codex-2",dict(status="done",note="口头宣称完成不能代替实验记录"))
+        self.assertEqual(self.debate()["phase"],"实验受阻")
+        self.assertFalse(self.debate().get("result"))
+        self.post("debate_retry",revision=2,fingerprint=self.ticket,pending={}).raise_for_status()
+        self.assertNotEqual(self.debate()["job"]["folder"],job["folder"])
+        self.post("debate_stop",revision=3,pending=self.debate()["pending"]).raise_for_status()
+        self.assertFalse(self.debate()["pending"])
+        self.assertFalse(self.post().json()["approved"])
+
+    def test_debate_veto_and_input_change(self):
+        self.begin_debate().raise_for_status()
+        self.proposals()
+        for n in deep_review.TEAM:
+            self.submit(n,self.scores(n,block=True))
+        self.assertEqual(self.debate()["phase"],"无可行方案")
+        self.assertNotIn("job",self.debate())
+        self.post("debate_start",revision=2,fingerprint=self.ticket).raise_for_status()
+        self.csv.write_text("day,y\n1,999\n",encoding="utf8")
+        self.assertEqual(self.debate()["phase"],"已失效")
+        self.submit("claude",self.proposal(3))
+        self.assertEqual(self.debate()["phase"],"已失效")
+        self.assertFalse(self.debate()["pending"])
 
     def start_review(self):
         s=self.post("save",config=self.plan(),revision=0).json()

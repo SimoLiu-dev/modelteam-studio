@@ -37,6 +37,17 @@ def quarantine(path):
     log.error("Preserved unreadable state at %s", target)
 
 
+def read_snapshot(path):
+    """Windows may briefly deny a competing open during atomic replacement."""
+    for attempt in range(6):
+        try:
+            return json.loads(path.read_text("utf8"))
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(.025 * (attempt+1))
+
+
 def write_config(path, obj):
     if path.exists():
         old = path.read_text("utf-8")

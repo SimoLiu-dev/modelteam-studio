@@ -5,6 +5,8 @@ import math
 import json
 import room_io
 import programmer
+import code_workspace
+import paper_workspace
 import modeler
 import experiments
 from pathlib import Path
@@ -62,7 +64,7 @@ class Board:
         for msg in self.store.get_recent(2**31):
             ch, sender = msg.get("channel","general"), msg.get("sender","")
             text = msg.get("text","").strip()
-            if not msg.get("uid") or msg.get("type") != "chat" or text.startswith("【深审·"):
+            if not msg.get("uid") or msg.get("type") != "chat" or text.startswith(("【深审·","【论证·")):
                 continue
             if sender not in ("claude","codex","codex-1","codex-2","deepseek","system"):
                 match = START.search(text[:160])
@@ -385,6 +387,8 @@ class Board:
 def install(app, project, data, store):
     board = Board(project, data, store)
     programmer.install(app, board)
+    code_workspace.install(app, board)
+    paper_workspace.install(app, board)
     modeler.install(app, board)
 
     @app.get("/api/model-preview/{name}")

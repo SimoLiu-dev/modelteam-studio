@@ -247,6 +247,12 @@ def install(app, board):
                             raise
                         stale=True
                 result = inspect_task(board, q, config)
+                if action in ("load","check"):
+                    import modeler, model_debate
+                    _,source=modeler.load(board,q)
+                    if source.get("debate"):
+                        original=modeler.inspect(board,q,source["config"])
+                        result["debate"]=model_debate.snapshot(board,q,source,original["fingerprint"]!=source["fingerprint"])
                 result.update(model_ticket=ticket,model_stale=stale)
                 previous = saved["config"].get("experiment") or saved.get("last_experiment")
                 if action == "save":
