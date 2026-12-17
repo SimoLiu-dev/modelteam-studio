@@ -56,7 +56,7 @@
         btn.onclick = action;
         return btn;
     };
-    const tone = s => s==='已通过' ? 'ok' : ['文件变动','待返工'].includes(s) ? 'risk' : 'wait';
+    const tone = s => s==='已通过' ? 'ok' : ['文件变动','待返工','待处理','已终止','已暂停'].includes(s) ? 'risk' : 'wait';
     function badge() {
         const count = state.rows.filter(r=>r.status!=='已通过' && r.status!=='进行中').length;
         open.textContent = '进度与复核' + (count ? ' · '+count : '')+(state.failures?.length?' · '+state.failures.length+' 项失败':'');
@@ -146,7 +146,7 @@
         create(detail,'h3',(names[row.channel]||row.channel)+' / '+row.stage+' · '+row.status);
         create(detail,'p','任务 #'+row.request+'　已发言：'+(row.responses.join('、')||'暂无')+
             (row.reviewed?'　复核于 '+row.reviewed:''),'mb-muted');
-        create(detail,'div',row.text||'正在等候 '+(row.leader||window.modelTeam.leader)+' 的【阶段汇总】。如已中断，可生成续办草稿。','mb-report');
+        create(detail,'div',row.text||(row.managed?'请在项目驾驶舱查看任务进度和恢复操作。':'正在等候 '+(row.leader||window.modelTeam.leader)+' 的【阶段汇总】。如已中断，可生成续办草稿。'),'mb-report');
         if (row.charts && !row.charts.length) create(detail,'p','暂无本轮图表，请等待编程手导出。','risk');
         for (const chart of row.charts || []) {
             const card=create(detail,'div','','mb-solver');
@@ -225,6 +225,9 @@
         if (row.status==='已通过') {
             if (row.stage!==stages.at(-1)) button(tools,'下一阶段草稿',()=>draft(row,'下一阶段'));
             if (row.channel!=='general') button(tools,'交接到总控台',()=>draft(row,'交接'));
+        } else if (row.managed && !row.summary) {
+            button(tools,'项目驾驶舱',()=>{dialog.close();document.getElementById('co-open').click()});
+            return;
         } else if (row.status==='进行中') button(tools,'续办草稿',()=>draft(row,'续办'));
         else if (row.status!=='待复核') button(tools,'返工草稿',()=>draft(row,'返工'));
         create(detail,'h4','绑定证据文件 · SHA-256');

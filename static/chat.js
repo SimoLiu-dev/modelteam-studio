@@ -508,6 +508,15 @@ function handleServerEvent(event) {
         pendingHistory.push(...event.messages);
         return;
     }
+    if (event.type === 'cooperation_error') {
+        const input = document.getElementById('input');
+        if (event.channel === activeChannel && !input.value.trim()) {
+            input.value = event.text;
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+        showToast(event.detail, 'error');
+        return;
+    }
     if (event.type === 'history_complete') {
         historyReceived = true;
         scheduleHistoryRender();
@@ -2578,7 +2587,7 @@ function updateSendButton() {
 function sendMessage() {
     const input = document.getElementById('input');
     let text = input.value.trim();
-    const codingTask = text.match(/^@claude\s*【(q[1-9][0-9]{0,2}) · (?:求解|对比实验|绘图|复核)】(?:【Python复现】)?【编程手·/);
+    const codingTask = text.match(/^@(?:claude|codex|deepseek)(?:-\d+)?\s*【(q[1-9][0-9]{0,2}) · (?:求解|对比实验|绘图|复核)】(?:【Python复现】)?【编程手·/);
     if (codingTask && codingTask[1] !== activeChannel) {
         alert('这份编程手草稿属于 ' + codingTask[1] + '，请切回对应频道再发送。');
         return;
@@ -2592,7 +2601,7 @@ function sendMessage() {
 
     // Prepend active mention toggles if the message doesn't already mention them
     // Skip for non-broadcast slash commands (e.g. /clear, /continue)
-    let skipMentions = !!codingTask;
+    let skipMentions = !!codingTask || (window.modelTeam && text.startsWith('@'+window.modelTeam.leader+' 【'));
     if (text.startsWith('/')) {
         const cmdWord = text.split(/\s/)[0].toLowerCase();
         const matchedCmd = SLASH_COMMANDS.find(c => c.cmd.startsWith(cmdWord) || cmdWord.startsWith(c.cmd.split(/\s/)[0]));

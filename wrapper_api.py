@@ -36,11 +36,11 @@ ROOT = Path(__file__).parent
 TRANSIENT_HTTP = {408, 500, 502, 503, 504}
 
 
-def request_completion(req, attempts=1):
+def request_completion(req, attempts=1, timeout=None):
     """Retry only the completion request, before posting anything to chat."""
     for attempt in range(attempts):
         try:
-            with urllib.request.urlopen(req, timeout=45 if attempts > 1 else 120) as resp:
+            with urllib.request.urlopen(req, timeout=timeout or (45 if attempts > 1 else 120)) as resp:
                 return json.loads(resp.read())["choices"][0]["message"]["content"]
         except urllib.error.HTTPError as error:
             if error.code not in TRANSIENT_HTTP or attempt+1 == attempts:
@@ -64,11 +64,11 @@ def _auth_headers(token: str, *, include_json: bool = False) -> dict[str, str]:
 def queue_batch(lines):
     # A deep review is a single isolated turn. Never consume a normal mention with it.
     first = json.loads(lines[0])
-    if first.get("review_key"):
+    if first.get("review_key") or first.get("turn_id"):
         return lines[:1]
     channel = first.get("channel", "general")
     return [line for line in lines if (event := json.loads(line)).get("channel", "general") == channel
-            and not event.get("review_key")]
+            and not event.get("review_key") and not event.get("turn_id")]
 
 
 def main():
@@ -247,8 +247,8 @@ def main():
             return json.loads(resp.read())
 
     # Send message back to chat
-    def send_message(text, channel="general"):
-        body = json.dumps({"text": text, "channel": channel}).encode()
+    def send_message(text, channel="general", **extra):
+        body = json.dumps({"text": text, "channel": channel, **extra}).encode()
         req = urllib.request.Request(
             f"http://127.0.0.1:{server_port}/api/send",
             method="POST",
@@ -264,7 +264,7 @@ def main():
     team = team_roles.current() if modeling else None
 
     # Call OpenAI-compatible chat completions API
-    def call_model(messages, review=False):
+    def call_model(messages, review=False, managed_timeout=None):
         url = f"{base_url}/chat/completions"
         payload = {"messages": messages}
         if model:
@@ -280,6 +280,8 @@ def main():
             headers["Authorization"] = f"Bearer {api_key}"
 
         req = urllib.request.Request(url, method="POST", data=body, headers=headers)
+        if managed_timeout:
+            return request_completion(req, attempts=1, timeout=min(120,managed_timeout))
         return request_completion(req, attempts=3 if modeling else 1)
 
     # Format chat messages into OpenAI format
@@ -363,6 +365,24 @@ def main():
         finally:
             set_working(False)
 
+    def managed_reply(job, event):
+        name=get_name()
+        slot=int(name.rsplit("-",1)[-1]) if "-" in name else 1
+        rules=model_room.instruction(agent,slot,job["team"])
+        set_working(True)
+        try:
+            result=call_model([{"role":"system","content":rules},
+                               {"role":"user","content":job["prompt"]}],
+                              review=True,managed_timeout=job["seconds"]).strip()
+            if result and result!="<<WAIT>>":
+                send_message(result,job["channel"],turn_id=event["turn_id"])
+        except urllib.error.HTTPError as exc:
+            if exc.code in TRANSIENT_HTTP:
+                return "临时服务错误"
+            raise
+        finally:
+            set_working(False)
+
     # Queue watcher — polls queue file for @mentions
     print(f"\n  === {agent_cfg.get('label', agent)} API Wrapper ===")
     print(f"  Model endpoint: {base_url}/chat/completions")
@@ -382,7 +402,13 @@ def main():
                 if lines:
                     channel=json.loads(lines[0]).get("channel","general")
                     batch=queue_batch(lines)
-                    marker=json.loads(batch[0]).get("review_key")
+                    first=json.loads(batch[0])
+                    if first.get("turn_id"):
+                        from cooperation import run_turn
+                        run_turn(server_port,get_token(),first,lambda job: managed_reply(job,first))
+                        room_io.finish(qf,batch)
+                        continue
+                    marker=first.get("review_key")
                     delivery = (room_io.Delivery(data_dir/"agentchattr_log.jsonl", current_name,
                                                  channel, [json.loads(line) for line in batch])
                                 if modeling and not marker else None)

@@ -29,6 +29,7 @@ class Board:
         self.path = Path(data) / "stage-reviews.json"
         self.store = store
         self.team = team or team_roles.LEGACY
+        self.engine = None
         self.lock = threading.Lock()
         self.cache = {}
         self.plot_cache = {}
@@ -62,14 +63,31 @@ class Board:
         return result
 
     def rounds(self):
+        messages = self.store.get_recent(2**31)
+        if not self.engine:
+            return self._parse(messages)
+        # Keep independent rounds isolated from ordinary chat and reused channel IDs.
+        rows = self._parse(m for m in messages if not (m.get("metadata") or {}).get("cooperation"))
+        for state, events in self.engine.archive():
+            for row in self._parse(events):
+                row["managed"]=True
+                if state in ("已终止", "已暂停", "待处理"):
+                    row["status"] = state
+                rows.append(row)
+        latest = {}
+        for row in sorted(rows, key=lambda r:r["started_at"], reverse=True):
+            latest.setdefault((row["channel"],row["stage"]),row)
+        return list(latest.values())
+
+    def _parse(self, messages):
         current, latest = {}, {}
-        for msg in self.store.get_recent(2**31):
+        for msg in messages:
             ch, sender = msg.get("channel","general"), msg.get("sender","")
             text = msg.get("text","").strip()
             if not msg.get("uid") or msg.get("type") != "chat" or text.startswith(("【深审·","【论证·")):
                 continue
             if sender != "system" and not team_roles.AGENT.fullmatch(sender):
-                match = START.search(text[:160])
+                match = START.match(text[:160])
                 if match:
                     lead, stage = match[1].lower(), match[2]
                     current[ch] = latest[ch,stage] = dict(
@@ -107,8 +125,10 @@ class Board:
             row = current.get(ch)
             if row is None:
                 continue
-            if sender == row["leader"] and text.startswith("【阶段汇总】"):
-                row.update(summary=msg["uid"], text=text[:3000], status="待复核", message=msg["id"])
+            meta = msg.get("metadata") or {}
+            managed_summary = meta.get("cooperation") == row["uid"] and meta.get("phase") == "汇总"
+            if (sender == row["leader"] or managed_summary) and text.startswith("【阶段汇总】"):
+                row.update(leader=sender, summary=msg["uid"], text=text[:3000], status="待复核", message=msg["id"])
                 current.pop(ch)
             elif sender != row["leader"] and team_roles.AGENT.fullmatch(sender) and sender not in row["responses"]:
                 row["responses"].append(sender)
@@ -388,6 +408,8 @@ class Board:
 
 def install(app, project, data, store, team=None):
     board = Board(project, data, store,team)
+    import cooperation
+    cooperation.install(app, board)
     programmer.install(app, board)
     code_workspace.install(app, board)
     paper_workspace.install(app, board)

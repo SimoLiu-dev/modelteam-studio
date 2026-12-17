@@ -224,6 +224,7 @@ class Delivery:
         self.sender = sender
         self.channel = channel
         self.review_key = messages[0].get("review_key") if messages else None
+        self.turn_id = messages[0].get("turn_id") if messages else None
         self.required_prefix = required_prefix
         ids = [row.get("message_id") for row in messages]
         self.after_id = max(ids) if ids and all(type(i) is int for i in ids) else None
@@ -252,6 +253,11 @@ class Delivery:
                             continue
                         if row["type"] not in ("chat", "decision"):
                             continue
+                        if self.turn_id:
+                            if (row.get("metadata") or {}).get("turn_id") != self.turn_id:
+                                continue
+                            self.confirmed = True
+                            return True
                         if self.review_key:
                             if not row.get("text", "").startswith(self.review_key):
                                 continue

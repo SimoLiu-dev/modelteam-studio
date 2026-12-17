@@ -22,7 +22,7 @@ with zipfile.ZipFile(archive) as z:
     assert files<=set(paths),files-set(paths)
     for name in ["bootstrap.py","一键安装.bat","windows/bootstrap.bat","windows/menu.bat",
                  "modeler.py","deep_review.py","model_debate.py","static/modeler.js","static/modeler.css","启动建模手模式.bat","docs/guides/建模手使用指南.md",
-                 "static/index.html","static/studio.svg","static/model.css","static/model.js","docs/assets/modeler.png",
+                 "static/index.html","static/studio.svg","cooperation.py","static/cooperation.js","static/cooperation.css","static/model.css","static/model.js","docs/assets/modeler.png",
                  "model_plot.py","study.py","team_menu.py","solver.py",
                  "paper_workspace.py","mcm_report.py","team_roles.py","启动论文手模式.bat","static/paper.js","static/paper.css",
                  "docs/assets/paper-preview.png","docs/guides/论文手使用指南.md",

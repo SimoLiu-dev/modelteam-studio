@@ -159,6 +159,45 @@ def _resolve_tool_identity(
 model_board = None  # Set by run.py in project modeling rooms.
 
 
+def summary_text(board, channel, message):
+    evidence = board.summary_evidence(channel)
+    record = evidence["solver"]
+    facts = [f"【本机文件核验 · {evidence['scope']}】"]
+    comparison=evidence.get("comparison") if evidence["scope"]=="本轮对比实验" else None
+    if comparison and comparison["ok"]:
+        plan=comparison["plan"]
+        direction="越小越好" if plan["direction"]=="min" else "越大越好"
+        facts.append(f"{plan['metric']}（{direction}），基线 {plan['methods'][0]}，共 {plan['repeats']} 组配对。")
+        if comparison.get("repeat_evidence"):
+            facts.append(comparison["repeat_evidence"]["note"])
+        for r in comparison["scores"]:
+            facts.append(f"- 第 {r['rank']} 名 {r['method']} · 均值 {r['mean']:.6g} {comparison['unit']}，"
+                         f"样本标准差 {r['sd']:.4g}，耗时中位数 {r['seconds']:.4g} s")
+        facts.append(f"来源 results/{channel}_comparison.csv 与 results/{channel}_trials.csv。")
+    elif comparison:
+        facts.append("本轮实验未通过核验，请勿引用旧排名。")
+    elif record["ok"]:
+        facts.append(f"结果表 {record['rows']} 行，复跑 SHA-256 一致。"
+                     f" 来源 results/{channel}_run.json。")
+        for name, metric in record["metrics"].items():
+            bound = f"，上限 {metric['upper_bound']}" if "upper_bound" in metric else ""
+            facts.append(f"- {name} = {metric['value']} {metric['unit']}{bound}")
+        if not record["metrics"]:
+            facts.append("运行回执未记录结构化数值指标。")
+    else:
+        facts.append(record.get("reason", "缺少可验证的求解回执"))
+    charts = evidence["charts"]
+    if charts:
+        verified = sum(chart.get("audit") == "ok" for chart in charts)
+        failed = sum(chart.get("audit") == "risk" for chart in charts)
+        facts.append(f"本次检查 {len(charts)} 张图，{verified} 张逐行核对一致，"
+                     f"{failed} 张异常，{len(charts)-verified-failed} 张待人工核对。")
+        for chart in charts:
+            if chart.get("audit") == "risk":
+                facts.append(f"- {chart['name']} · {chart['audit_note']}")
+    return message.rstrip() + "\n\n" + "\n".join(facts)
+
+
 def chat_send(
     sender: str,
     message: str,
@@ -322,42 +361,24 @@ def chat_send(
     if model_board and sender == model_board.team["leader"] and message.lstrip().startswith("【阶段汇总】"):
         clean_choices = []
         msg_type, metadata = "chat", None
-        evidence = model_board.summary_evidence(channel)
-        record = evidence["solver"]
-        facts = [f"【本机文件核验 · {evidence['scope']}】"]
-        comparison=evidence.get("comparison") if evidence["scope"]=="本轮对比实验" else None
-        if comparison and comparison["ok"]:
-            plan=comparison["plan"]
-            direction="越小越好" if plan["direction"]=="min" else "越大越好"
-            facts.append(f"{plan['metric']}（{direction}），基线 {plan['methods'][0]}，共 {plan['repeats']} 组配对。")
-            if comparison.get("repeat_evidence"):
-                facts.append(comparison["repeat_evidence"]["note"])
-            for r in comparison["scores"]:
-                facts.append(f"- 第 {r['rank']} 名 {r['method']} · 均值 {r['mean']:.6g} {comparison['unit']}，"
-                             f"样本标准差 {r['sd']:.4g}，耗时中位数 {r['seconds']:.4g} s")
-            facts.append(f"来源 results/{channel}_comparison.csv 与 results/{channel}_trials.csv。")
-        elif comparison:
-            facts.append("本轮实验未通过核验，请勿引用旧排名。")
-        elif record["ok"]:
-            facts.append(f"结果表 {record['rows']} 行，复跑 SHA-256 一致。"
-                         f" 来源 results/{channel}_run.json。")
-            for name, metric in record["metrics"].items():
-                bound = f"，上限 {metric['upper_bound']}" if "upper_bound" in metric else ""
-                facts.append(f"- {name} = {metric['value']} {metric['unit']}{bound}")
-            if not record["metrics"]:
-                facts.append("运行回执未记录结构化数值指标。")
-        else:
-            facts.append(record.get("reason", "缺少可验证的求解回执"))
-        charts = evidence["charts"]
-        if charts:
-            verified = sum(chart.get("audit") == "ok" for chart in charts)
-            failed = sum(chart.get("audit") == "risk" for chart in charts)
-            facts.append(f"本次检查 {len(charts)} 张图，{verified} 张逐行核对一致，"
-                         f"{failed} 张异常，{len(charts)-verified-failed} 张待人工核对。")
-            for chart in charts:
-                if chart.get("audit") == "risk":
-                    facts.append(f"- {chart['name']} · {chart['audit_note']}")
-        message = message.rstrip() + "\n\n" + "\n".join(facts)
+        message = summary_text(model_board, channel, message)
+
+    engine = getattr(model_board, "engine", None)
+    if engine and not (metadata or {}).get("review_agent"):
+        import cooperation
+        marker = cooperation.MARK.match(message.strip())
+        if marker:
+            if not _authenticated_instance(ctx):
+                return "Error: authenticated agent session required."
+            try:
+                msg = engine.post(sender,channel,marker[1],message.strip()[marker.end():],
+                                  attachments=attachments,reply_to=reply_id)
+            except ValueError as exc:
+                return "Error: "+str(exc)
+            _update_cursor(sender,[msg],channel)
+            return f"Sent (id={msg['id']})"
+        if engine.executing(sender,channel):
+            return "Error: 本轮必须使用任务提示中的【协作·…】前缀，请带原标识重发。"
 
     msg = store.add(sender, message.strip(), attachments=attachments,
                     reply_to=reply_id, channel=channel,

@@ -245,7 +245,7 @@ def _install_security_middleware(token: str, cfg: dict):
             # Allow registered agents to authenticate via Bearer token
             # for /api/messages and /api/send (no browser session needed).
             auth_header = request.headers.get("authorization", "")
-            if auth_header.lower().startswith("bearer ") and (path in ("/api/messages", "/api/send") or path.startswith("/api/rules/")):
+            if auth_header.lower().startswith("bearer ") and (path in ("/api/messages", "/api/send", "/api/cooperation/turn") or path.startswith("/api/rules/")):
                 bearer = auth_header[7:].strip()
                 if _self.registry and _self.registry.resolve_token(bearer):
                     return await call_next(request)
@@ -645,6 +645,10 @@ async def _handle_new_message(msg: dict):
     channel = msg.get("channel", "general")
 
     review_board = getattr(app.state, "review_board", None)
+    if review_board and (msg.get("metadata") or {}).get("cooperation"):
+        # The engine owns these wakes. Mentions in evidence must not start another turn.
+        await broadcast(msg)
+        return
     if review_board and text.strip().startswith(("【深审·","【论证·")):
         # Never interpret mentions or session commands embedded in review evidence.
         import deep_review
@@ -1201,6 +1205,19 @@ async def _page_events(websocket):
                 if reply_to is not None:
                     reply_to = int(reply_to)
 
+                board = getattr(app.state, "review_board", None)
+                engine = getattr(board, "engine", None)
+                if engine:
+                    try:
+                        uid = await asyncio.to_thread(engine.start, sender, text, channel,
+                                                      attachments=attachments, reply_to=reply_to)
+                        if uid:
+                            continue
+                    except (ValueError, OSError) as exc:
+                        detail = str(exc) if isinstance(exc, ValueError) else "保存协作任务失败，请检查驾驶舱和磁盘。"
+                        await websocket.send_json(dict(type="cooperation_error",detail=detail,
+                                                       text=text,channel=channel))
+                        continue
                 store.add(sender, text, attachments=attachments, reply_to=reply_to,
                           channel=channel)
 
@@ -1636,6 +1653,12 @@ async def api_send(request: Request):
         return JSONResponse({"error": "text is required"}, status_code=400)
     channel = body.get("channel", "general")
 
+    engine = getattr(getattr(app.state,"review_board",None),"engine",None)
+    if engine and "turn_id" in body:
+        try:
+            return JSONResponse(await asyncio.to_thread(engine.post,sender,channel,body["turn_id"],text))
+        except ValueError as exc:
+            return JSONResponse({"error":str(exc)},status_code=409)
     if text.startswith(("【深审·","【论证·")) and getattr(app.state, "review_board", None):
         msg = store.add(sender, text, channel=channel, metadata={"review_agent": True})
     else:

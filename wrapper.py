@@ -499,7 +499,7 @@ def _model_batches(lines):
         except json.JSONDecodeError:
             continue
         if isinstance(event, dict):
-            key = (event.get("channel", "general"), event.get("job_id"), event.get("prompt"))
+            key = (event.get("channel", "general"), event.get("job_id"), event.get("prompt"), event.get("turn_id"))
             grouped.setdefault(key, []).append(line)
     return list(grouped.values())
 
@@ -599,6 +599,15 @@ def _queue_watcher(get_identity_fn, inject_fn, *, native=False, is_multi_instanc
                     # detection in CLIs (Claude Code shows "[Pasted text +N]")
                     # which can break injection of long session prompts
                     clean = "".join(c if ord(c)>=32 and not 127<=ord(c)<=159 else " " for c in prompt)
+                    first = json.loads(lines[0])
+                    if first.get("turn_id"):
+                        if not native:
+                            raise RuntimeError("协作任务需要自动唤醒模式")
+                        from cooperation import run_turn
+                        run_turn(server_port,get_token_fn(),first,
+                                 lambda job: inject_fn(clean,channel,[dict(first,assignment=job)]))
+                        room_io.finish(queue_file,lines)
+                        continue
                     try:
                         if native:
                             reason = inject_fn(clean, channel, [json.loads(line) for line in lines])
@@ -657,6 +666,8 @@ def run_leader_turn(command, cwd, env, prompt, output, timeout, delivery):
                 if delivery.sent() or (process.returncode == 0 and not delivery.required_prefix):
                     return 0
                 code = process.returncode
+        if getattr(delivery,"turn_id",None):
+            return code  # managed retries are budgeted by the room
         if code == 0 and delivery.required_prefix and not attempt:
             print("Coordinator exited without the required summary; retrying once",flush=True)
             prompt += "\n上次唤醒已结束但没有发出阶段汇总。请核对回报，然后通过 chat_send 提交正式汇总。"
@@ -1025,6 +1036,10 @@ def main():
         team = team_roles.current()
         coordinator = team["leader"] if team else "claude"
         marker = messages[0].get("review_key")
+        assignment = messages[0].get("assignment")
+        if assignment:
+            team = assignment["team"]
+        crosscheck = assignment and assignment["phase"]=="交叉复核"
         trial = None
         if marker:
             import deep_review
@@ -1045,14 +1060,14 @@ def main():
                 runtime.mkdir(exist_ok=True)
                 for setting in ("sqlite_home", "log_dir"):
                     options.extend(["-c", f'{setting}="{runtime.as_posix()}"'])
-            sandbox = "read-only" if marker and not trial else codex_sandbox(selected_project)
+            sandbox = "read-only" if crosscheck or (marker and not trial) else codex_sandbox(selected_project)
             options.extend(["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", sandbox, "-"])
         elif marker and not trial:
             options.extend(["--strict-mcp-config", "--no-session-persistence", "--tools", "",
                             "--allowedTools", "mcp__agentchattr__chat_send", "-p"])
         else:
             tools = "mcp__agentchattr__chat_read,mcp__agentchattr__chat_resync,mcp__agentchattr__chat_send,mcp__agentchattr__chat_who,mcp__agentchattr__chat_evidence"
-            if team and (trial or name == team["programmer"]):
+            if team and not crosscheck and (trial or name == team["programmer"]):
                 tools += ",Read,Glob,Grep,Edit,Write"
             options.extend(["--strict-mcp-config", "--no-session-persistence", "--allowedTools",tools,"-p"])
         read_call = "chat_resync" if agent == "claude" or name == coordinator else "chat_read with since_id=-1"
@@ -1071,7 +1086,13 @@ def main():
         elif env.get("AGENTCHATTR_MODEL_PROJECT"):
             import model_room
             prompt = model_room.instruction(agent, registration["slot"],team) + " " + prompt
-        leader = (name == coordinator and env.get("AGENTCHATTR_MODEL_PROJECT")
+        if assignment:
+            tag = "【协作·"+messages[0]["turn_id"]+"】"
+            prompt = (model_room.instruction(agent, registration["slot"],team) + "\n" + wake + "\n" +
+                      assignment["prompt"] + "\n本次回执协议优先：仅用 agentchattr MCP chat_send 发送一次，"
+                      f"sender='{name}', channel='{channel}', choices=[]。message 的第一个字符起必须原样写 "
+                      + tag + "，再接正文。汇总时将【阶段汇总】放在此标识之后。不要只输出到终端。")
+        leader = (not assignment and name == coordinator and env.get("AGENTCHATTR_MODEL_PROJECT")
                   and not any(message.get("job_id") or message.get("prompt") for message in messages))
         if leader:
             prompt += (" Process only this wake. If dispatch or summary is warranted, send a single "
@@ -1099,7 +1120,9 @@ def main():
             import tempfile
             timeout = int(env.get("AGENTCHATTR_TURN_TIMEOUT","1800"))
             with tempfile.TemporaryFile() as output:
-                if leader or (marker and agent == "claude"):
+                if assignment:
+                    timeout=min(timeout,assignment["seconds"])
+                if assignment or leader or (marker and agent == "claude"):
                     delivery = room_io.Delivery(data_dir/"agentchattr_log.jsonl", name, channel, messages,
                                                 required_prefix="【阶段汇总】" if require_summary else None)
                     code = run_leader_turn([command,*options], trial or cwd, child_env, prompt, output, timeout, delivery)
@@ -1123,6 +1146,8 @@ def main():
                 print(text[-600:])
             print(f"@{name} exit {code}", flush=True)
             if code:
+                if assignment and re.search(rb"\b(502|503|504)\b|connection reset|overloaded_error",tail.lower()):
+                    return "临时服务错误"
                 if any(x in tail.lower() for x in (b"usage limit",b"insufficient_quota",b"quota exceeded",b"rate limit")):
                     return "额度或速率受限，恢复后再重试"
                 return f"CLI 异常退出 {code}"

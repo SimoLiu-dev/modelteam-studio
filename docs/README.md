@@ -14,7 +14,7 @@ ModelTeam Studio 的使用文档、上游说明与界面截图都集中在这里
 - [建模手使用指南](guides/建模手使用指南.md) — 建模手辅助模式、多席位深审与返工交接
 - [编程手使用指南](guides/编程手使用指南.md) — 求解、多方案配对实验、自动调参与修复
 - [绘图指南](guides/绘图指南.md) — 科研绘图、版式检查与数据核对
-- [建模室复核指南](guides/建模室复核指南.md) — 分题复核、文件指纹与进度确认
+- [建模室复核指南](guides/建模室复核指南.md) — 项目驾驶舱、协作恢复、分题复核与文件指纹
 
 ## 图片资源
 
@@ -28,6 +28,6 @@ ModelTeam Studio 的使用文档、上游说明与界面截图都集中在这里
 
 ## 发布与下载
 
-- [最新版本 v0.12.0](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.12.0)
+- [最新发布版](https://github.com/SimoLiu-dev/modelteam-studio/releases/latest)
 - [全部 Releases](https://github.com/SimoLiu-dev/modelteam-studio/releases)
 - [项目仓库](https://github.com/SimoLiu-dev/modelteam-studio)

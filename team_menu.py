@@ -84,12 +84,14 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
                     if f'data-model-room="{run.name}"' in page:
                         if team is not None and (previous.get("team") != team or "window.__MODEL_TEAM__" not in page):
                             raise RuntimeError("该项目已开启其他队伍配置。请先关闭当前房间及其智能体终端，稿件和历史会保留。")
-                        if fragment and ("programmer.js?v=12" not in page or "modeler.js?v=5" not in page or
+                        if "cooperation.js" not in page or fragment and ("programmer.js?v=12" not in page or "modeler.js?v=5" not in page or
                                          (paper and "paper.js?v=3" not in page)):
                             raise RuntimeError("项目仍在运行旧版服务，请结束该房间及对应终端后重新启动。")
                         if not webbrowser.open(old + fragment):
                             raise RuntimeError(f"请打开 {old + fragment}")
                         return
+            if team is None and tuple(counts) == (2, 1, 0):
+                counts, team = team_roles.plan(counts)
         else:
             check = ROOT / "data" / "checks"
             check.mkdir(parents=True, exist_ok=True)

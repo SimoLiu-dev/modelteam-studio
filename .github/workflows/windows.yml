@@ -36,6 +36,7 @@ jobs:
           npm ci --prefix .venv/model-ui --ignore-scripts
       - run: node tests/model_ui.cjs
       - run: node tests/model_board_ui.cjs
+      - run: node tests/cooperation_ui.cjs
       - run: .venv/Scripts/python.exe tests/programmer_smoke.py --experiment ../modelteam-demo
       - run: .venv/Scripts/python.exe tests/verify_demo.py ../modelteam-demo
       - run: python build_release.py
