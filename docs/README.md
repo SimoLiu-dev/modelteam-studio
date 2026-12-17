@@ -19,6 +19,7 @@ ModelTeam Studio 的使用文档、上游说明与界面截图都集中在这里
 ## 图片资源
 
 - [工作台截图](assets/workbench.png)
+- [建模手截图](assets/modeler.png)
 - [对比示例](assets/comparison-demo.png)
 - [基础聊天室界面](assets/screenshot.png)
 - [代码工作区截图](assets/programmer-ide.png)
@@ -27,6 +28,6 @@ ModelTeam Studio 的使用文档、上游说明与界面截图都集中在这里
 
 ## 发布与下载
 
-- [最新版本 v0.11.0](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.11.0)
+- [最新版本 v0.12.0](https://github.com/SimoLiu-dev/modelteam-studio/releases/tag/v0.12.0)
 - [全部 Releases](https://github.com/SimoLiu-dev/modelteam-studio/releases)
 - [项目仓库](https://github.com/SimoLiu-dev/modelteam-studio)

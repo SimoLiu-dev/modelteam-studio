@@ -14,7 +14,9 @@ ModelTeam Studio 是一个本地运行的 AI 数学建模协作工作台。它�
 
 [下载最新版](https://github.com/SimoLiu-dev/modelteam-studio/releases/latest) · [全部版本](https://github.com/SimoLiu-dev/modelteam-studio/releases) · [文档索引](docs/README.md) · [论文手指南](docs/guides/论文手使用指南.md)
 
-![编程手面板，展示多方案配置、脚本预检与复核后的排名](docs/assets/workbench.png)
+![浅色建模工作台，左侧切换辅助工具与任务阶段，顶部切换分题频道](docs/assets/workbench.png)
+
+**v0.12.0** 将聊天、建模、编程和论文工作区统一为浅色界面。宽屏下从左侧切换工具和任务阶段，窄屏下入口移到频道下方。空白频道可直接打开建模手，或生成审题草稿，确认后再发送。
 
 ## 为什么不是普通 AI 聊天室
 
@@ -71,7 +73,9 @@ flowchart LR
 
 ### 建模手工作台
 
-把“读题”变成可检查的中间产物：
+![建模手的审题与数据页面，左侧整理题面与输入，右侧记录目标、约束与交付要求](docs/assets/modeler.png)
+
+桌面端采用双栏布局，工作区最大宽度为 1520 像素。阅读长题面时可以滚动中间内容，顶部切换小问与步骤，底部保存或继续。窄屏自动切换为单栏。
 
 - 按小问提取任务、抽查数据、比较基线与候选模型；支持 LaTeX 公式预览和符号表。
 - 导出分题分析报告与术语表。

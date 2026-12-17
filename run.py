@@ -124,20 +124,20 @@ def main():
             html = html.replace("<body>", f'<body data-model-room="{data_dir.name}">')
             html = html.replace('<script src="/static/vendor/marked-17.0.6.js"></script>',
                 '<link rel="stylesheet" href="/static/mathlib/katex.min.css">'
-                '<link rel="stylesheet" href="/static/model.css?v=4">'
+                '<link rel="stylesheet" href="/static/model.css?v=5">'
                 '<script src="/static/vendor/marked-17.0.6.js"></script>'
                 '<script src="/static/mathlib/katex.min.js"></script>'
                 '<script>window.__MODEL_TEAM__='+json.dumps(team)+';</script>'
-                '<script src="/static/model.js?v=6"></script>'
+                '<script src="/static/model.js?v=7"></script>'
                 '<script src="/static/model-board.js?v=12"></script>'
-                '<link rel="stylesheet" href="/static/programmer.css?v=6">'
-                '<link rel="stylesheet" href="/static/ide.css?v=1">'
+                '<link rel="stylesheet" href="/static/programmer.css?v=7">'
+                '<link rel="stylesheet" href="/static/ide.css?v=2">'
                 '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
-                '<script src="/static/ide.js?v=1"></script>'
+                '<script src="/static/ide.js?v=2"></script>'
                 '<script src="/static/programmer.js?v=12"></script>'
-                '<link rel="stylesheet" href="/static/modeler.css?v=4">'
+                '<link rel="stylesheet" href="/static/modeler.css?v=5">'
                 '<script src="/static/modeler.js?v=5"></script>'
-                '<link rel="stylesheet" href="/static/paper.css?v=2">'
+                '<link rel="stylesheet" href="/static/paper.css?v=3">'
                 '<script src="/static/paper.js?v=3"></script>')
         injected = html.replace(
             "</head>",

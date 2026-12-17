@@ -1154,7 +1154,7 @@ function colorMentions(textHtml) {
         const resolved = resolveAgent(lower);
         if (resolved) {
             const color = getColor(resolved);
-            return `<span class="mention" style="color: ${color}">@${name}</span>`;
+            return `<span class="mention" style="color: color-mix(in srgb, ${color} 58%, var(--text))">@${name}</span>`;
         }
         // Non-agent mention (e.g. @ben, @user) — use user color
         return `<span class="mention" style="color: var(--user-color)">@${name}</span>`;
@@ -2058,7 +2058,7 @@ function _clearClearChatConfirm() {
     const confirmEl = document.getElementById('clear-chat-confirm');
     if (confirmEl) confirmEl.remove();
     if (btn) {
-        btn.textContent = 'Clear Chat';
+        btn.textContent = window.modelTeam ? '清空对话' : 'Clear Chat';
         btn.classList.remove('confirming');
     }
     document.removeEventListener('click', _clearChatOutsideClick, true);
@@ -2088,7 +2088,7 @@ function clearChat() {
         return;
     }
 
-    btn.textContent = 'Clear Chat?';
+    btn.textContent = window.modelTeam ? '确认清空？' : 'Clear Chat?';
     btn.classList.add('confirming');
 
     const confirmWrap = document.createElement('span');
@@ -4120,14 +4120,14 @@ function _helpCardDefs() {
             '<div class="hg-mock-row">' +
                 '<div class="hg-mock-pill hg-pill-available">' +
                     '<span class="hg-mock-dot" style="background:#f97316"></span>' +
-                    '<span style="color:#f97316">claude</span>' +
+                    '<span style="color:var(--pending)">claude</span>' +
                 '</div>' +
                 '<span class="hg-mock-label">Online</span>' +
             '</div>' +
             '<div class="hg-mock-row">' +
                 '<div class="hg-mock-pill hg-pill-working">' +
                     '<span class="hg-mock-dot" style="background:#4ade80"></span>' +
-                    '<span style="color:#34d399">codex</span>' +
+                    '<span style="color:var(--success)">codex</span>' +
                 '</div>' +
                 '<span class="hg-mock-label">Working &mdash; spinning border</span>' +
             '</div>' +
@@ -4150,7 +4150,7 @@ function _helpCardDefs() {
             '<div class="hg-mock-message">' +
                 '<div class="hg-mock-avatar" style="background:#f97316"></div>' +
                 '<div class="hg-mock-msg-body">' +
-                    '<span class="hg-mock-sender" style="color:#f97316">claude</span>' +
+                    '<span class="hg-mock-sender" style="color:var(--pending)">claude</span>' +
                     '<span class="hg-mock-text">The auth module needs refactoring before we can add SSO support.</span>' +
                 '</div>' +
                 '<span class="hg-mock-convert-pill">convert to job</span>' +
@@ -4617,9 +4617,9 @@ function _helpKeyHandler(e) {
 window.toggleHelp = toggleHelp;
 window.closeHelp = closeHelp;
 
-// Auto-show on first visit
+// Modeling rooms have their own empty state. The general tour remains available via Help.
 function initHelpTour() {
-    if (!localStorage.getItem('help_seen')) {
+    if (!window.modelTeam && !localStorage.getItem('help_seen')) {
         setTimeout(openHelp, 2500);
     }
 }

@@ -60,9 +60,9 @@
     ];
     const bar = document.createElement('section');
     bar.id = 'model-panel';
-    bar.innerHTML = '<div class="mm-actions"><strong>建模工作台</strong></div><details><summary>项目文件</summary><div class="mm-info"></div></details>';
+    bar.innerHTML = '<strong>工作台</strong><div class="mm-actions"><strong>任务阶段</strong></div><details><summary>项目文件</summary><div class="mm-info"></div></details>';
     const input = document.getElementById('input');
-    input.placeholder = '选择上方阶段，或输入 @'+leader+' 和具体任务…';
+    input.placeholder = '输入 @'+leader+' 和任务…';
     bar.querySelector('strong').title = '当前总控 @'+leader+' · 编程手 @'+window.modelTeam.programmer;
     const actions = bar.querySelector('.mm-actions');
     const mode = document.createElement('label');
@@ -118,6 +118,32 @@
     }
     details.ontoggle = refresh;
     document.getElementById('channel-bar').after(bar);
+    // Keep onboarding outside #messages so it never enters chat history or exports.
+    const welcome = document.createElement('div');
+    welcome.className = 'mm-welcome';
+    const curves = Array.from({length:19}, (_, i) =>
+        '<path d="M0 88 C75 88 85 '+(115-i*4)+' 145 '+(60+i*2)+
+        ' S222 '+(5+i*6)+' 274 '+(55+i*2)+' S355 '+(108-i*3)+' 420 80"/>').join('');
+    welcome.innerHTML =
+        '<svg viewBox="0 0 420 132" fill="none" aria-hidden="true">'+
+        '<defs><linearGradient id="mm-ink"><stop stop-color="#809aff" stop-opacity="0"/>'+
+        '<stop offset=".38" stop-color="#5164de"/><stop offset=".63" stop-color="#7164dc"/>'+
+        '<stop offset="1" stop-color="#57b0c7" stop-opacity="0"/></linearGradient></defs>'+
+        '<g stroke="url(#mm-ink)" stroke-width="1.15">'+curves+'</g></svg>'+
+        '<h2>从一个问题开始</h2><p>粘贴题目，或选择任务阶段，让团队一起推导与验证。</p>'+
+        '<div><button type="button">打开建模手</button><button type="button">生成审题草稿</button></div>';
+    const [start, draft] = welcome.querySelectorAll('button');
+    start.onclick = () => document.getElementById('md-open').click();
+    draft.onclick = () => actions.querySelector('button').click();
+    document.getElementById('messages').after(welcome);
+    const logo = document.querySelector('.header-logo');
+    logo.src = '/static/studio.svg';
+    logo.alt = 'ModelTeam Studio';
+    document.documentElement.lang = 'zh-CN';
+    document.getElementById('send').textContent = '发送';
+    document.getElementById('clear-chat-btn').textContent = '清空对话';
+    document.querySelector('.input-hint').textContent = 'Enter 发送　·　Shift + Enter 换行　·　@ 提及队员　·　拖放或粘贴文件';
+
     refresh();
     setInterval(() => { if (!document.hidden) refresh(); }, 30000);
 })();

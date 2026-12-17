@@ -17,7 +17,7 @@
 }
 
 #jobs-panel.hidden {
-    margin-right: calc(-1 * var(--panel-w));
+    margin-right: calc(-1 * min(var(--panel-w), 50vw));
     opacity: 0;
     pointer-events: none;
 }
@@ -107,7 +107,7 @@
 .job-card.reorder-dragging {
     opacity: 0.35;
     transform: scale(0.97);
-    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--shadow-md);
 }
 
 .job-card.reorder-target-before::before,
@@ -229,7 +229,7 @@
 
 .archive-selectable.archive-holding {
     transform: translateY(-2px) scale(1.012);
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.28);
+    box-shadow: var(--shadow-md);
     background: color-mix(in srgb, var(--bg-msg-hover) 80%, var(--white-03));
     z-index: 2;
 }
@@ -263,7 +263,7 @@
     border-radius: 10px;
     border: 1px solid rgba(248, 113, 113, 0.28);
     background: color-mix(in srgb, var(--bg-msg-hover) 86%, rgba(248, 113, 113, 0.08));
-    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.36);
+    box-shadow: var(--shadow-md);
     transform: rotate(-1.2deg) scale(1.01);
     z-index: 9999;
 }
@@ -441,7 +441,7 @@ body.archive-no-select * {
     padding: 2px 4px;
     margin: 0;
 }
-.jobs-conv-title:hover { background: rgba(255,255,255,0.05); }
+.jobs-conv-title:hover { background: var(--white-06); }
 
 .job-title-input {
     width: 100%;
@@ -455,7 +455,7 @@ body.archive-no-select * {
     padding: 2px 4px;
     outline: none;
 }
-.job-title-input:focus { border-color: rgba(255,255,255,0.3); }
+.job-title-input:focus { border-color: var(--border-strong); }
 
 .jobs-status-toggles {
     display: flex;
@@ -513,7 +513,7 @@ body.archive-no-select * {
     margin: 0;
     font-size: 12px;
     line-height: 1.5;
-    color: rgba(255, 255, 255, 0.75);
+    color: var(--text-muted);
     border-left: 3px solid rgba(168, 85, 247, 0.5);
     background: rgba(168, 85, 247, 0.06);
     border-bottom: 1px solid var(--border);
@@ -521,7 +521,7 @@ body.archive-no-select * {
 }
 .job-brief-card .job-brief-text p { margin: 0 0 4px; }
 .job-brief-card .job-brief-text p:last-child { margin-bottom: 0; }
-.job-brief-card .job-brief-text a { color: rgba(168, 85, 247, 0.9); }
+.job-brief-card .job-brief-text a { color: var(--accent); }
 .job-brief-card .job-brief-text code {
     background: rgba(168, 85, 247, 0.1);
     padding: 1px 4px;
@@ -710,11 +710,11 @@ body.archive-no-select * {
 
 /* Suggestion messages in jobs */
 .job-suggestion {
-    border: 1px solid rgba(124, 58, 237, 0.2);
+    border: 1px solid rgba(71, 82, 206, 0.2);
     border-radius: var(--radius-md);
     margin: 4px 8px;
     padding: 8px 10px;
-    background: rgba(124, 58, 237, 0.04);
+    background: rgba(71, 82, 206, 0.04);
 }
 
 .suggestion-pill {
@@ -856,7 +856,7 @@ body.archive-no-select * {
     height: 8px;
     border-radius: var(--radius-full);
     background: var(--accent);
-    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+    box-shadow: var(--shadow-md);
     flex-shrink: 0;
 }
 
@@ -919,7 +919,7 @@ body.archive-no-select * {
     background: var(--bg-header);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--shadow-md);
     margin-bottom: 4px;
     z-index: 21;
 }
@@ -1066,7 +1066,7 @@ body.archive-no-select * {
 .convert-job-modal {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.7);
+    background: var(--bg-overlay);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1083,7 +1083,7 @@ body.archive-no-select * {
     padding: 24px 28px;
     min-width: 360px;
     max-width: 480px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--shadow-md);
     animation: modal-slide-in 0.2s ease-out;
 }
 
@@ -1109,7 +1109,7 @@ body.archive-no-select * {
     padding: 10px 14px;
     font-size: 12px;
     line-height: 1.5;
-    color: rgba(255, 255, 255, 0.7);
+    color: var(--text-muted);
     margin-bottom: 14px;
 }
 
@@ -1225,7 +1225,7 @@ body.archive-no-select * {
 }
 
 .job-breadcrumb-link:hover {
-    background: rgba(255, 255, 255, 0.07);
+    background: var(--bg-subtle);
     border-color: var(--white-12);
     color: var(--text);
 }
@@ -1256,7 +1256,7 @@ body.archive-no-select * {
 }
 
 .job-group-summary:hover {
-    background: rgba(255, 255, 255, 0.07);
+    background: var(--bg-subtle);
     border-color: var(--white-12);
     color: var(--text);
 }

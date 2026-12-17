@@ -350,7 +350,7 @@ window.codeWorkspace = function (box, question) {
     }
     function setupEditor(){
         ace.config.set('basePath','/static/vendor/ace-1.43.3');
-        editor=ace.edit($('editor'),{theme:'ace/theme/tomorrow_night',fontSize:15,
+        editor=ace.edit($('editor'),{theme:'ace/theme/textmate',fontSize:15,
             fontFamily:'Consolas, "Cascadia Mono", monospace',highlightActiveLine:true,
             showPrintMargin:false,scrollPastEnd:0.3,useWorker:false,displayIndentGuides:true});
         editor.renderer.setPadding(14);
