@@ -77,6 +77,153 @@ body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :
 .mt-chip-info    { color: var(--accent);  background: var(--accent-soft); }
 .mt-chip-idle    { color: var(--text-dim); background: var(--bg-subtle); }
 
+/* ---------- Start page (建模项目欢迎页) ---------- */
+
+.mm-welcome .mm-start-art {
+    width: min(300px, 64%);
+    max-height: 9dvh;
+    margin: 0 auto 6px;
+    flex: none;
+}
+
+.mm-start {
+    width: min(700px, 100%);
+    margin: 0 auto;
+    padding: 22px 26px 18px;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg);
+    box-shadow: var(--shadow-sm);
+    text-align: left;
+}
+
+.mm-start h2 {
+    margin: 0 0 8px;
+    font-size: clamp(22px, 2vw, 28px);
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--text);
+    text-align: center;
+}
+
+.mm-start-lead {
+    max-width: 36em;
+    margin: 0 auto 16px;
+    font-size: var(--mt-fs-body);
+    line-height: 1.75;
+    color: var(--text-dim);
+    text-align: center;
+}
+
+.mm-start-label {
+    display: block;
+    margin: 0 0 6px;
+    font-size: var(--mt-fs-hint);
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.mm-start textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 92px;
+    max-height: 220px;
+    resize: vertical;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg-subtle);
+    color: var(--text);
+    font: var(--mt-fs-body)/1.65 var(--ui-font);
+    overflow-y: auto;
+}
+
+.mm-start textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent);
+}
+
+.mm-start textarea[aria-invalid="true"] { border-color: var(--danger); }
+
+.mm-start-error {
+    margin: 6px 0 0;
+    font-size: var(--mt-fs-hint);
+    line-height: 1.6;
+    color: var(--danger);
+}
+
+.mm-start-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.mm-start-actions button {
+    min-height: var(--mt-control-h);
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-body) var(--ui-font);
+    cursor: pointer;
+}
+
+.mm-start-actions button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.mm-start-actions #mm-start-send {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--text-on-accent);
+}
+
+.mm-start-actions #mm-start-send:hover {
+    border-color: var(--user-color);
+    background: var(--user-color);
+    color: var(--text-on-accent);
+}
+
+.mm-start .mt-hint { margin: 10px 0 0; }
+
+.mm-start-draft-row {
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.mm-start-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: var(--mt-fs-hint) var(--ui-font);
+    cursor: pointer;
+}
+
+.mm-start-link:hover {
+    color: var(--user-color);
+    text-decoration: underline;
+}
+
+.mm-start :is(button, textarea):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 560px), (max-height: 620px) {
+    .mm-welcome .mm-start-art { display: none; }
+    .mm-start { padding: 18px 16px 14px; }
+    .mm-start-actions button { flex: 1 1 auto; }
+}
+
 /* ---------- Settings bar: basic row + collapsed 高级设置 ---------- */
 
 #settings-bar .settings-advanced {

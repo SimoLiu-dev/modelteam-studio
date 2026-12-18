@@ -124,11 +124,11 @@ def main():
             html = html.replace("<body>", f'<body data-model-room="{data_dir.name}">')
             html = html.replace('<script src="/static/vendor/marked-17.0.6.js"></script>',
                 '<link rel="stylesheet" href="/static/mathlib/katex.min.css">'
-                '<link rel="stylesheet" href="/static/model.css?v=6">'
+            '<link rel="stylesheet" href="/static/model.css?v=7">'
                 '<script src="/static/vendor/marked-17.0.6.js"></script>'
                 '<script src="/static/mathlib/katex.min.js"></script>'
                 '<script>window.__MODEL_TEAM__='+json.dumps(team)+';</script>'
-                '<script src="/static/model.js?v=9"></script>'
+            '<script src="/static/model.js?v=10"></script>'
                 '<script src="/static/model-board.js?v=17"></script>'
                 '<link rel="stylesheet" href="/static/cooperation.css?v=4">'
                 '<script src="/static/cooperation.js?v=4"></script>'
@@ -207,4 +207,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

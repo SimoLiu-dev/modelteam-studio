@@ -68,18 +68,10 @@ body[data-model-room] .channel-add {opacity:1}
     #model-panel button {font-size:12px;padding-inline:2px}
 }
 
-.mm-welcome {display:none;text-align:center;min-height:100%;align-items:center;justify-content:center;flex-direction:column;padding:16px 10px 6vh}
+.mm-welcome {display:none;min-height:100%;align-items:center;justify-content:center;flex-direction:column;padding:12px 12px 3vh}
 #loading-indicator.hidden ~ #messages:empty + .mm-welcome {display:flex}
-.mm-welcome svg {width:min(420px,90%);max-height:19dvh}
-.mm-welcome h2 {font-size:clamp(22px,2vw,29px);font-weight:600;letter-spacing:.03em}
-.mm-welcome p {font-size:14px;line-height:1.8;color:var(--text-dim);margin:12px 0 24px}
-.mm-welcome button {font:500 14px var(--ui-font);border-radius:var(--mt-radius-control);cursor:pointer;padding:10px 17px;border:1px solid var(--border-strong);color:var(--text-muted);background:var(--bg);box-shadow:var(--shadow-sm)}
-.mm-welcome button:first-child {background:var(--accent);color:white;border-color:var(--accent);margin-right:10px}
-.mm-welcome button:hover {border-color:var(--accent);box-shadow:var(--shadow-md)}
 @media(max-width:560px),(max-height:620px){
     .mm-welcome {padding-block:6px}
-    .mm-welcome p {font-size:13px;margin:8px 0 16px}
-    .mm-welcome button {padding:8px 12px;font-size:13px}
 }
 
 #mm-board { margin:auto; width:min(1200px,94vw); padding:0; border:1px solid var(--border-strong); border-radius:var(--mt-radius-dialog); background:var(--bg-header); color:var(--text-muted); font:14px/1.6 var(--ui-font); }

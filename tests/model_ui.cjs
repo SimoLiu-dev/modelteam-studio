@@ -42,20 +42,50 @@ assert.match(input.value,/^@claude .*第 2 问.*q2_/);
 const before=input.value;
 const welcome = d.querySelector('.mm-welcome');
 assert.ok(!d.getElementById('messages').contains(welcome));
-input.value='';
-welcome.querySelector('button:last-child').click();
-assert.equal(input.value,'');
+const startProblem=welcome.querySelector('#mm-start-problem');
+const startSend=welcome.querySelector('#mm-start-send');
+const startError=welcome.querySelector('#mm-start-error');
+const startExample=welcome.querySelector('#mm-start-example');
+const startDraft=welcome.querySelector('#mm-start-draft');
+const startOpen=welcome.querySelector('#mm-start-open');
+assert.ok(startProblem && startSend && startError && startDraft);
+let startSent=0;
+w.sendMessage=()=>{startSent++;};
+input.value=before;
+// 空输入：不发送，就地显示提示，焦点回到开始页输入框
+startSend.click();
+assert.equal(startSent,0);
+assert.equal(input.value,before);
+assert.equal(startError.hidden,false);
+assert.equal(d.activeElement,startProblem);
+// 看示例：填入题目，但不会发送，也不改聊天输入框
+startExample.click();
+assert.match(startProblem.value,/负荷预测/);
+assert.equal(input.value,before);
+assert.equal(startSent,0);
+// 有内容：写入聊天输入框并发送一次
+startProblem.value='题目：预测未来 14 天的电力负荷。\n说明数据清洗与验证方式。';
+startProblem.dispatchEvent(new w.Event('input',{bubbles:true}));
+assert.equal(startError.hidden,true);
+startSend.click();
+assert.equal(startSent,1);
+assert.equal(input.value,'题目：预测未来 14 天的电力负荷。\n说明数据清洗与验证方式。');
+assert.equal(startProblem.value,'');
+// 生成审题草稿文字链接：仍打开任务卡，不改输入框
+input.value=before;
+startProblem.value='';
+startDraft.click();
+assert.equal(input.value,before);
 assert.ok(card.open);
 assert.equal(card.querySelector('#mm-tc-title').textContent,'审题');
 card.querySelector('[data-act="cancel"]').click();
 assert.equal(card.open,false);
-input.value=before;
 const modeler = d.createElement('button');
 modeler.id='md-open';
 d.body.append(modeler);
 let opened=false;
 modeler.onclick=()=>{opened=true;};
-welcome.querySelector('button').click();
+startOpen.click();
 assert.ok(opened);
 assert.equal(input.value,before);
 // 输入框已有草稿时，任务卡会提示发送将替换草稿；取消不改动草稿
