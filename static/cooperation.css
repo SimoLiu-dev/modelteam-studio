@@ -4,8 +4,8 @@
 #model-panel #co-open {color:var(--accent);background:var(--accent-soft)}
 #model-panel #co-open:hover {background:var(--accent-hover)}
 #co-room {
-    width:min(1460px,95vw);height:92dvh;max-width:95vw;max-height:92dvh;
-    border:1px solid var(--border);border-radius:18px;margin:auto;padding:0;
+    width:min(1520px,95vw);height:92dvh;max-width:95vw;max-height:92dvh;
+    border:1px solid var(--border);border-radius:var(--mt-radius-dialog);margin:auto;padding:0;
     color:var(--text);background:var(--bg);font:14px/1.6 var(--ui-font);
 }
 #co-room[open] {display:flex;flex-direction:column}

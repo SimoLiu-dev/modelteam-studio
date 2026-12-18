@@ -128,8 +128,9 @@
     function render(){
         const {sections,items,notes,compiled}=data;
         $('nav').replaceChildren();
-        for(const [key,title] of sections){
+        for(const [key,title,,english] of sections){
             const b=put($('nav'),'button',title);
+            if(english&&english!==title)put(b,'small',english);
             b.dataset.key=key;b.onclick=()=>select(key);
         }
         $('items').replaceChildren();

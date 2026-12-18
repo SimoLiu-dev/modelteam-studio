@@ -1,5 +1,5 @@
 #pg .primary { background:var(--accent); color:var(--text-on-accent); border-color:var(--accent); }
-#pg { width:min(940px,94vw); max-height:90dvh; padding:0; color:var(--text-muted); background:var(--bg-header); border:1px solid var(--border-strong); border-radius:16px; font:14px/1.55 var(--ui-font); }
+#pg { width:min(960px,94vw); max-height:90dvh; padding:0; color:var(--text-muted); background:var(--bg-header); border:1px solid var(--border-strong); border-radius:var(--mt-radius-dialog); font:14px/1.55 var(--ui-font); }
 #pg[open] { display:flex; flex-direction:column; margin:auto; }
 #pg::backdrop { background:var(--bg-overlay); }
 #pg header,#pg footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:14px 20px; }

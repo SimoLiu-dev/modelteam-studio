@@ -68,14 +68,14 @@ function enableDragScroll(el) {
 
 // --- Notification sounds ---
 const SOUND_OPTIONS = [
-    { value: 'soft-chime', label: 'Soft Chime' },
-    { value: 'bright-ping', label: 'Bright Ping' },
-    { value: 'gentle-pop', label: 'Gentle Pop' },
-    { value: 'alert-tone', label: 'Alert Tone' },
-    { value: 'pluck', label: 'Pluck' },
-    { value: 'click', label: 'Click' },
-    { value: 'warm-bell', label: 'Warm Bell' },
-    { value: 'none', label: 'None' },
+    { value: 'soft-chime', label: '柔和铃声' },
+    { value: 'bright-ping', label: '清脆提示' },
+    { value: 'gentle-pop', label: '轻柔提示音' },
+    { value: 'alert-tone', label: '警示音' },
+    { value: 'pluck', label: '拨弦' },
+    { value: 'click', label: '点击声' },
+    { value: 'warm-bell', label: '温暖钟声' },
+    { value: 'none', label: '无' },
 ];
 const DEFAULT_SOUND = 'soft-chime';
 const CROSS_CHANNEL_SOUND = 'pluck';
@@ -118,8 +118,8 @@ function buildSoundSettings() {
         row.className = 'sound-row';
         const label = document.createElement('span');
         label.className = 'sound-label';
-        label.textContent = name === 'default' ? 'Default sound'
-            : name === 'cross-channel' ? 'Background alerts'
+        label.textContent = name === 'default' ? '默认提示音'
+            : name === 'cross-channel' ? '后台提醒'
             : (agentConfig[name]?.label || name);
         const select = document.createElement('select');
         select.className = 'sound-select';
@@ -137,7 +137,7 @@ function buildSoundSettings() {
         if (name !== 'default' && name !== 'cross-channel') {
             const o = document.createElement('option');
             o.value = '';
-            o.textContent = 'Use default';
+            o.textContent = '跟随默认';
             if (!soundPrefs[name]) o.selected = true;
             select.insertBefore(o, select.firstChild);
         }
@@ -4124,170 +4124,56 @@ function _helpCardDefs() {
             anchor: '#agent-status',
             row: 'top',
             html:
-            '<div class="hg-module-title">Agents <span class="hg-loc">header pills</span></div>' +
-            '<p class="hg-module-desc">The status pills in the header show who is here and what they\'re doing.</p>' +
-            '<div class="hg-mock-row">' +
-                '<div class="hg-mock-pill hg-pill-available">' +
-                    '<span class="hg-mock-dot" style="background:#f97316"></span>' +
-                    '<span style="color:var(--pending)">claude</span>' +
-                '</div>' +
-                '<span class="hg-mock-label">Online</span>' +
-            '</div>' +
-            '<div class="hg-mock-row">' +
-                '<div class="hg-mock-pill hg-pill-working">' +
-                    '<span class="hg-mock-dot" style="background:#4ade80"></span>' +
-                    '<span style="color:var(--success)">codex</span>' +
-                '</div>' +
-                '<span class="hg-mock-label">Working &mdash; spinning border</span>' +
-            '</div>' +
-            '<div class="hg-mock-row">' +
-                '<div class="hg-mock-pill hg-pill-offline">' +
-                    '<span class="hg-mock-dot" style="background:#555"></span>' +
-                    '<span style="color:#555">gemini</span>' +
-                '</div>' +
-                '<span class="hg-mock-label">Offline</span>' +
-            '</div>' +
-            '<p class="hg-module-tip">Click any pill to rename it, assign a role, or change its colour.</p>'
+            '<div class="hg-module-title">队员状态 <span class="hg-loc">顶栏</span></div>' +
+            '<p class="hg-module-desc">顶栏的胶囊显示每位队员的状态：待命、工作中（边框转动）或离线。点击胶囊可以改名、分配角色或更换颜色。</p>'
         },
         {
             id: 'hg-jobs',
             anchor: '#jobs-toggle',
             row: 'top',
             html:
-            '<div class="hg-module-title">Jobs <span class="hg-loc">hover any message + sidebar</span></div>' +
-            '<p class="hg-module-desc">Jobs turn conversation into tracked work. Any message can become a job.</p>' +
-            '<div class="hg-mock-message">' +
-                '<div class="hg-mock-avatar" style="background:#f97316"></div>' +
-                '<div class="hg-mock-msg-body">' +
-                    '<span class="hg-mock-sender" style="color:var(--pending)">claude</span>' +
-                    '<span class="hg-mock-text">The auth module needs refactoring before we can add SSO support.</span>' +
-                '</div>' +
-                '<span class="hg-mock-convert-pill">convert to job</span>' +
-            '</div>' +
-            '<p class="hg-module-tip">Hover any message to see <strong>convert to job</strong>. This opens the Jobs sidebar.</p>' +
-            '<div class="hg-mock-panel">' +
-                '<div class="hg-mock-panel-header">' +
-                    '<span>Jobs sidebar</span>' +
-                    '<span class="hg-mock-panel-add">+</span>' +
-                '</div>' +
-                '<div class="hg-mock-job-card">' +
-                    '<span class="hg-mock-job-dot" style="background:#6a6a80"></span>' +
-                    '<span class="hg-mock-job-title">Auth refactor</span>' +
-                    '<div class="hg-mock-job-toggles">' +
-                        '<span class="hg-mock-toggle hg-toggle-open active">TO DO</span>' +
-                        '<span class="hg-mock-toggle hg-toggle-done">ACTIVE</span>' +
-                        '<span class="hg-mock-toggle hg-toggle-archived">CLOSED</span>' +
-                    '</div>' +
-                '</div>' +
-            '</div>' +
-            '<p class="hg-module-tip">Jobs live in the sidebar. Each one opens its own thread, and you can track it from TO DO to ACTIVE to CLOSED.</p>'
+            '<div class="hg-module-title">任务看板 <span class="hg-loc">右上角图标</span></div>' +
+            '<p class="hg-module-desc">把对话里的约定变成可追踪的任务：待办 → 进行中 → 已关闭。可在「设置 → 高级功能」里显示或隐藏。</p>'
         },
         {
             id: 'hg-rules',
             anchor: '#rules-toggle',
             row: 'top',
             html:
-            '<div class="hg-module-title">Rules <span class="hg-loc">top-right panel</span></div>' +
-            '<p class="hg-module-desc">Rules tell agents how to work in this room. Active rules are followed automatically.</p>' +
-            '<div class="hg-mock-panel">' +
-                '<div class="hg-mock-panel-header">' +
-                    '<span>Rules</span>' +
-                    '<span class="hg-mock-panel-counter">2</span>' +
-                    '<span class="hg-mock-panel-add">+</span>' +
-                '</div>' +
-                '<div class="hg-mock-rule-card">' +
-                    '<span class="hg-mock-rule-dot draft"></span>' +
-                    '<span class="hg-mock-rule-text">Run tests before committing</span>' +
-                    '<span class="hg-mock-rule-badge">draft</span>' +
-                '</div>' +
-                '<div class="hg-mock-rule-card">' +
-                    '<span class="hg-mock-rule-dot active"></span>' +
-                    '<span class="hg-mock-rule-text">Always explain your reasoning before making changes</span>' +
-                '</div>' +
-            '</div>' +
-            '<p class="hg-module-tip"><span class="hg-mock-rule-dot active" style="display:inline-block;vertical-align:middle;margin-top:0;margin-right:4px"></span> <strong>Active</strong> = agents follow this. ' +
-            '<span class="hg-mock-rule-dot draft" style="display:inline-block;vertical-align:middle;margin-top:0;margin-left:4px;margin-right:4px"></span> <strong>Draft</strong> = not active yet. ' +
-            'You or agents can add rules.</p>'
+            '<div class="hg-module-title">协作规则 <span class="hg-loc">右上角图标</span></div>' +
+            '<p class="hg-module-desc">写下团队必须遵守的规则，队员每次被触发时都会收到提醒。规则需要你确认后才会生效。</p>'
         },
         {
             id: 'hg-channels',
             anchor: '#channel-tabs',
             row: 'middle',
-            light: true,
-            wide: true,
             html:
-            '<div class="hg-module-title">Channels <span class="hg-loc">top bar</span></div>' +
-            '<p class="hg-module-desc">Split conversations by topic. Each channel has its own message history.</p>' +
-            '<div class="hg-mock-channels">' +
-                '<span class="hg-mock-ch active"># general</span>' +
-                '<span class="hg-mock-ch"># design</span>' +
-                '<span class="hg-mock-ch"># backend</span>' +
-                '<span class="hg-mock-ch-add">+</span>' +
-            '</div>' +
-            '<p class="hg-module-tip">Click <strong>+</strong> to create a new channel. Agents can be mentioned in any channel.</p>'
+            '<div class="hg-module-title">频道 <span class="hg-loc">顶部标签</span></div>' +
+            '<p class="hg-module-desc">「总控台」放全局讨论，每一小问有独立频道（第 1 问、第 2 问…）。点「+」新建频道，右键可重命名或删除。</p>'
         },
         {
             id: 'hg-mentions',
             anchor: '.mention-toggle',
             row: 'bottom',
-            light: true,
             html:
-            '<div class="hg-module-title">Mentions <span class="hg-loc">pills above composer</span></div>' +
-            '<p class="hg-module-desc">Type <strong>@</strong> in the composer to mention an agent. The pills above the input let you pre-select who to address. Selected agents are mentioned automatically when you send.</p>' +
-            '<p class="hg-module-tip">Mentioned agents receive a trigger and will respond in the channel.</p>'
+            '<div class="hg-module-title">提及队员 <span class="hg-loc">输入框上方</span></div>' +
+            '<p class="hg-module-desc">在消息里输入 @ 加队员名字即可点名。下方的开关决定这条消息会唤醒哪些队员。</p>'
         },
         {
             id: 'hg-sessions',
             anchor: '#session-launch-btn',
             row: 'bottom',
             html:
-            '<div class="hg-module-title">Sessions <span class="hg-loc">play button</span></div>' +
-            '<p class="hg-module-desc">Sessions are structured multi-agent workflows with phases and roles. Launch one to coordinate agents on a shared goal.</p>' +
-            '<div class="hg-mock-sessions">' +
-                '<div class="hg-mock-session-card">' +
-                    '<span class="hg-mock-session-icon">&#9654;</span>' +
-                    '<div class="hg-mock-session-info">' +
-                        '<span class="hg-mock-session-name">Brainstorm</span>' +
-                        '<span class="hg-mock-session-desc">Free-form idea generation with all agents</span>' +
-                    '</div>' +
-                '</div>' +
-                '<div class="hg-mock-session-card">' +
-                    '<span class="hg-mock-session-icon">&#9654;</span>' +
-                    '<div class="hg-mock-session-info">' +
-                        '<span class="hg-mock-session-name">Code Review</span>' +
-                        '<span class="hg-mock-session-desc">Structured review with phases and roles</span>' +
-                    '</div>' +
-                '</div>' +
-                '<div class="hg-mock-session-card">' +
-                    '<span class="hg-mock-session-icon">&#9654;</span>' +
-                    '<div class="hg-mock-session-info">' +
-                        '<span class="hg-mock-session-name">Design Review</span>' +
-                        '<span class="hg-mock-session-desc">Critique and iterate on design decisions</span>' +
-                    '</div>' +
-                '</div>' +
-            '</div>' +
-            '<div class="hg-custom-session">' +
-                '<strong>Custom sessions</strong> &mdash; describe a goal and agents will organise themselves into a structured workflow.' +
-            '</div>' +
-            '<p class="hg-module-tip">Click the <strong>&#9654; play button</strong> next to the composer to start.</p>'
+            '<div class="hg-module-title">结构化会话 <span class="hg-loc">输入框左侧 ▶</span></div>' +
+            '<p class="hg-module-desc">选一个会话模板（如方案评审、立项规划），队员会按固定流程轮流发言，结束后给出总结。</p>'
         },
         {
             id: 'hg-scheduling',
             anchor: '#schedule-btn',
             row: 'bottom',
             html:
-            '<div class="hg-module-title">Scheduling <span class="hg-loc">clock button</span></div>' +
-            '<p class="hg-module-desc">Schedule any message for later delivery, or set up recurring prompts on a timer.</p>' +
-            '<div class="hg-mock-sched-entry">' +
-                '<span class="hg-sched-time">3:00 PM</span>' +
-                '<span style="flex:1;color:var(--text)">@codex check deployment status</span>' +
-                '<span class="hg-sched-recur">every 1h</span>' +
-            '</div>' +
-            '<div class="hg-mock-sched-entry">' +
-                '<span class="hg-sched-time">Tomorrow 9 AM</span>' +
-                '<span style="flex:1;color:var(--text)">@claude summarise overnight changes</span>' +
-            '</div>' +
-            '<p class="hg-module-tip">Click the <strong>&#9201; clock button</strong> next to Send to schedule a one-time or recurring message.</p>'
+            '<div class="hg-module-title">定时消息 <span class="hg-loc">发送按钮旁的时钟</span></div>' +
+            '<p class="hg-module-desc">把消息安排在稍后发送，或按固定间隔重复提醒团队，适合比赛期间定时催进度。</p>'
         }
     ];
 }
@@ -4397,7 +4283,7 @@ function _openHelpAnchored(cardDefs) {
     // Dismiss hint
     var hint = document.createElement('div');
     hint.className = 'hg-dismiss-hint';
-    hint.textContent = 'Press Esc or click outside to close';
+    hint.textContent = '按 Esc 或点击空白处关闭';
     overlay.appendChild(hint);
 
     document.body.appendChild(overlay);
@@ -4519,7 +4405,7 @@ function _openHelpStacked(cardDefs) {
     // Sticky header
     var header = document.createElement('div');
     header.className = 'hg-modal-header';
-    header.innerHTML = '<span class="hg-modal-title">Guide</span>';
+    header.innerHTML = '<span class="hg-modal-title">使用帮助</span>';
     var closeBtn = document.createElement('button');
     closeBtn.className = 'hg-modal-close';
     closeBtn.innerHTML = '&times;';

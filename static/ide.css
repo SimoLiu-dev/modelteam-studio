@@ -100,7 +100,7 @@
 .ide-compose .ide-row { justify-content:space-between; }
 #pg #ide :is(#ide-send,#ide-first,.ide-preview button:first-of-type) { background:var(--accent); color:var(--text-on-accent); padding:5px 14px; }
 #pg #ide #ide-recommend { background:var(--bg-subtle); }
-#ide-disclaimer { color:var(--faint); padding:0 14px 12px; font-size:11px; }
+#ide-disclaimer { color:var(--faint); padding:0 14px 12px; font-size:12px; }
 @media(max-width:860px){
     #ide-assistant,#ide-explorer { position:absolute; z-index:15; inset:0 auto 0 48px; width:min(355px,calc(100% - 48px)); background:var(--panel); box-shadow:var(--shadow-md); }
     #ide-assistant { left:auto; right:0; }

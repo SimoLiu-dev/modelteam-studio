@@ -2,8 +2,8 @@
     background:var(--accent); border-color:var(--accent); color:white;
 }
 #race-room {
-    width:min(1100px,95vw); max-width:95vw; max-height:92dvh; margin:auto;
-    padding:0; border:1px solid var(--border); border-radius:18px;
+    width:min(1200px,95vw); max-width:95vw; max-height:92dvh; margin:auto;
+    padding:0; border:1px solid var(--border); border-radius:var(--mt-radius-dialog);
     background:var(--bg); color:var(--text); font:14px/1.55 var(--ui-font);
 }
 #race-room[open] {display:flex;flex-direction:column}

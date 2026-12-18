@@ -84,24 +84,70 @@
         useRunner.disabled = true;
         mode.title = '没有可执行本地代码的席位。请在编程手面板查看复跑命令。';
     }
+    const stageHints = {
+        '审题': ['通读题面与 inputs/ 下的附件，拆出每问目标', '目标拆解、缺失信息、交付清单', '总控汇总，建模手接手'],
+        '建模': ['设计基线与候选模型，统一验证口径', '模型对比表、假设与符号表', '总控确认，编程手实现'],
+        '求解': ['按已定方案写可复现代码并运行', '结果表、运行记录、复现清单', '建模手核算，复核手复现'],
+        '绘图': ['依据已核验结果选图并导出', '彩色与灰度预览、矢量图、绘图数据', '建模手核对口径'],
+        '复核': ['交叉检查推导、数据划分与极端情况', '复核意见、未通过项与修复建议', '总控决定返工或通过'],
+        '论文': ['按已核实的证据整理论文章节', '证据大纲与章节草稿', '论文手工作台与人工确认'],
+        '交付检查': ['盘点成果并逐问核对交付要求', '文件位置、验证依据、未完成项', '你确认后提交']
+    };
+    // 任务卡：点任务阶段先看要点，再决定填入输入框还是直接发送。
+    const card = document.createElement('dialog');
+    card.id = 'mm-task-card';
+    card.setAttribute('aria-labelledby', 'mm-tc-title');
+    card.innerHTML =
+        '<div class="tc-head"><strong id="mm-tc-title"></strong><span class="mt-chip mt-chip-info" id="mm-tc-scope"></span></div>' +
+        '<div class="tc-body"><p class="tc-lead">完整指令已按当前频道写好。可以先填入输入框修改，也可以直接发送。</p>' +
+        '<ul class="tc-points"><li><b>做什么</b><span id="mm-tc-do"></span></li><li><b>产出什么</b><span id="mm-tc-out"></span></li>' +
+        '<li><b>交给谁</b><span id="mm-tc-to"></span></li></ul><p class="tc-note" id="mm-tc-note" hidden>发送会替换输入框里尚未发出的草稿。</p>' +
+        '<details class="tc-full"><summary>查看完整指令</summary><pre class="tc-command" id="mm-tc-command"></pre></details></div>' +
+        '<div class="tc-foot"><button type="button" data-act="cancel">取消</button><button type="button" data-act="fill">填入输入框</button>' +
+        '<button type="button" data-act="send" class="tc-primary">直接发送</button></div>';
+    document.body.append(card);
+    const tc = id => card.querySelector('#mm-tc-' + id);
+    let pendingText = '';
+    const closeCard = () => { if (typeof card.close === 'function') card.close(); else card.removeAttribute('open'); };
+    const putDraft = text => {
+        input.value = text;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.focus();
+    };
+    card.addEventListener('click', event => {
+        const act = event.target.closest('button[data-act]');
+        if (!act) return;
+        if (act.dataset.act === 'cancel') { closeCard(); return; }
+        putDraft(pendingText);
+        closeCard();
+        if (act.dataset.act === 'send' && typeof window.sendMessage === 'function') window.sendMessage();
+    });
+    function openTaskCard(label, task) {
+        const ch = window.activeChannel || 'general';
+        const scope = window.modelChannels[ch] || ch;
+        if (window.modelReviewWarning && !window.modelReviewWarning(ch, label)) return;
+        const run = label==='求解' && useRunner.checked && /^q[1-9][0-9]{0,2}$/.test(ch);
+        pendingText = '@'+leader+' 【' + scope + ' · ' + label + '】' +
+            (run ? '【Python复现】请编程手使用已安装的外部工具 solver.py 执行本问（勿在项目里创建它），保留 src/'+ch+'_solve.py 与 src/'+ch+'_check.py，提交实际运行记录、CSV、复现清单。建模手独立核算，核对单位和极端情况。' : '') +
+            (ch === 'general' ? '' : '只处理本频道问题，产物前缀用 ' + ch + '_。') + task + " 最终汇总请以【阶段汇总】开头，列出证据相对路径及未验证项。";
+        const [todo, output, handoff] = stageHints[label] || ['', '', ''];
+        tc('title').textContent = label;
+        tc('scope').textContent = scope;
+        tc('do').textContent = todo;
+        tc('out').textContent = output;
+        tc('to').textContent = handoff;
+        tc('command').textContent = pendingText;
+        tc('note').hidden = !input.value.trim();
+        card.querySelector('details').open = false;
+        if (card.open) closeCard();
+        if (typeof card.showModal === 'function') card.showModal(); else card.setAttribute('open', '');
+    }
     for (const [label, task] of stages) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = label;
-        btn.title = '填入任务，确认后手动发送';
-        btn.onclick = () => {
-            const ch = window.activeChannel || 'general';
-            const scope = window.modelChannels[ch] || ch;
-            const run = label==='求解' && useRunner.checked && /^q[1-9][0-9]{0,2}$/.test(ch);
-            const draft = input.value.trim();
-            if (window.modelReviewWarning && !window.modelReviewWarning(ch, label)) return;
-            if (draft && !confirm('替换当前未发送的草稿？')) return;
-            input.value = '@'+leader+' 【' + scope + ' · ' + label + '】' +
-                (run ? '【Python复现】请编程手使用已安装的外部工具 solver.py 执行本问（勿在项目里创建它），保留 src/'+ch+'_solve.py 与 src/'+ch+'_check.py，提交实际运行记录、CSV、复现清单。建模手独立核算，核对单位和极端情况。' : '') +
-                (ch === 'general' ? '' : '只处理本频道问题，产物前缀用 ' + ch + '_。') + task + " 最终汇总请以【阶段汇总】开头，列出证据相对路径及未验证项。";
-            input.dispatchEvent(new Event('input', {bubbles:true}));
-            input.focus();
-        };
+        btn.title = '查看本阶段要点与指令';
+        btn.onclick = () => openTaskCard(label, task);
         actions.append(btn);
     }
     function showMode() {

@@ -1,0 +1,280 @@
+/* ModelTeam Studio · shared UI layer
+ * One radius scale, one type scale, one control set for every workbench dialog.
+ * Loaded after style.css and before the per-dialog stylesheets.
+ */
+
+:root {
+    /* --- Unified shape scale --- */
+    --mt-radius-control: 8px;   /* buttons, inputs, selects, textareas, tabs */
+    --mt-radius-card: 12px;     /* cards, list rows, callouts */
+    --mt-radius-dialog: 16px;   /* every modal workbench */
+    --mt-radius-pill: 999px;    /* chips and badges */
+
+    /* --- Unified type scale (nothing below 12px) --- */
+    --mt-fs-caption: 12px;      /* badges, counters, keyboard hints */
+    --mt-fs-hint: 13px;         /* helper text under a field */
+    --mt-fs-body: 14px;         /* dialog body copy, inputs, tables */
+    --mt-fs-title: 16px;        /* section titles inside a dialog */
+    --mt-fs-dialog-title: 20px; /* dialog header title */
+
+    /* --- Unified control heights --- */
+    --mt-control-h: 36px;
+    --mt-control-h-sm: 32px;
+
+    /* --- Layer order for dialogs opened from one another --- */
+    --mt-z-dialog: 1000;
+    --mt-z-popover: 1100;
+}
+
+/* ---------- Every workbench dialog shares one shell ---------- */
+
+body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) {
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-dialog);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-muted);
+    font-family: var(--ui-font);
+    font-size: var(--mt-fs-body);
+}
+
+body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :is(button, select, input:not([type="checkbox"]):not([type="radio"]), textarea) {
+    border-radius: var(--mt-radius-control);
+    font-family: inherit;
+}
+
+body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :is(button, select, input:not([type="checkbox"]):not([type="radio"]), textarea):focus-visible,
+body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :is(button, summary, a):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* ---------- Shared helpers for new markup ---------- */
+
+.mt-hint {
+    display: block;
+    margin: 8px 0;
+    font-size: var(--mt-fs-hint);
+    line-height: 1.7;
+    color: var(--text-dim);
+}
+
+.mt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: var(--mt-radius-pill);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.mt-chip-ok      { color: var(--success); background: var(--success-soft); }
+.mt-chip-risk    { color: var(--danger);  background: var(--danger-soft); }
+.mt-chip-wait    { color: var(--warning); background: #fdf3e3; }
+.mt-chip-info    { color: var(--accent);  background: var(--accent-soft); }
+.mt-chip-idle    { color: var(--text-dim); background: var(--bg-subtle); }
+
+/* ---------- Settings bar: basic row + collapsed 高级设置 ---------- */
+
+#settings-bar .settings-advanced {
+    order: 10;
+    flex: 1 0 100%;
+    min-width: 0;
+    color: var(--text-dim);
+}
+
+#settings-bar .settings-advanced > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: max-content;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font-size: 13px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+#settings-bar .settings-advanced > summary::-webkit-details-marker { display: none; }
+
+#settings-bar .settings-advanced > summary::before {
+    content: "▸";
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
+#settings-bar .settings-advanced[open] > summary::before { content: "▾"; }
+
+#settings-bar .settings-advanced > summary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+#settings-bar .settings-advanced-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    padding: 12px 0 4px;
+}
+
+/* ---------- Task card (任务卡) opened from the 任务阶段 buttons ---------- */
+
+#mm-task-card {
+    margin: auto;
+    padding: 0;
+    width: min(540px, 92vw);
+    max-height: 88dvh;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-dialog);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 14px/1.65 var(--ui-font);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+}
+
+#mm-task-card::backdrop { background: var(--bg-overlay); }
+#mm-task-card[open] { display: flex; flex-direction: column; }
+
+#mm-task-card .tc-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 22px;
+    border-bottom: 1px solid var(--border);
+}
+
+#mm-task-card .tc-head strong {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+#mm-task-card .tc-head .mt-chip { margin-left: auto; }
+
+#mm-task-card .tc-body {
+    padding: 18px 22px 6px;
+    overflow: auto;
+}
+
+#mm-task-card .tc-lead {
+    margin: 0 0 12px;
+    color: var(--text-muted);
+}
+
+#mm-task-card ul.tc-points {
+    display: grid;
+    gap: 8px;
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+}
+
+#mm-task-card ul.tc-points li {
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+}
+
+#mm-task-card ul.tc-points b {
+    flex: none;
+    min-width: 4.5em;
+    font-weight: 500;
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
+#mm-task-card details.tc-full {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--text-dim);
+}
+
+#mm-task-card details.tc-full summary {
+    cursor: pointer;
+    color: var(--accent);
+    width: max-content;
+}
+
+#mm-task-card pre.tc-command {
+    margin: 8px 0 0;
+    padding: 12px 14px;
+    max-height: 30dvh;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg-subtle);
+    color: var(--text-muted);
+    font: 13px/1.7 Consolas, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#mm-task-card .tc-note {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--warning);
+}
+
+#mm-task-card .tc-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+}
+
+#mm-task-card .tc-foot button {
+    min-height: var(--mt-control-h);
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: inherit;
+    cursor: pointer;
+}
+
+#mm-task-card .tc-foot button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+#mm-task-card .tc-foot button.tc-primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--text-on-accent);
+    font-weight: 500;
+}
+
+#mm-task-card .tc-foot button.tc-primary:hover {
+    background: var(--user-color);
+    color: var(--text-on-accent);
+}
+
+#mm-task-card .tc-foot button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (max-width: 560px) {
+    #mm-task-card .tc-head, #mm-task-card .tc-body, #mm-task-card .tc-foot { padding-inline: 16px; }
+    #mm-task-card .tc-foot { flex-wrap: wrap; }
+    #mm-task-card .tc-foot button { flex: 1 1 auto; }
+}
