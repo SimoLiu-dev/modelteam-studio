@@ -73,6 +73,7 @@
     const get = id => find('#pg-'+id);
     const select = find('select');
     const workspace = window.codeWorkspace?.(box, select);
+    window.mtApplyEditorTheme = dark => { try { workspace?.setTheme?.(dark); } catch {} };
     box.append(box.querySelector('.mt-dialog-foot'));
     const grid = find('.pg-grid');
     const status = get('status');

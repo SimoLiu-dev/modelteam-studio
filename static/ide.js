@@ -511,5 +511,9 @@ window.codeWorkspace = function (box, question) {
     }
     $('code').onclick=()=>view(true);
     $('experiment').onclick=$('lab').onclick=()=>view(false);
-    return {open:transfer=>view(!transfer), switchQuestion:()=>{if(!root.hidden) openQuestion();}};
+    return {
+        open: transfer => view(!transfer),
+        switchQuestion: () => { if (!root.hidden) openQuestion(); },
+        setTheme: dark => { if (editor) editor.setTheme(dark ? 'ace/theme/tomorrow_night' : 'ace/theme/textmate'); }
+    };
 };
