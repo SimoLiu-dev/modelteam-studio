@@ -1,0 +1,279 @@
+(() => {
+    'use strict';
+    const add=(parent,tag,text='',cls='')=>{
+        const el=document.createElement(tag);
+        el.className=cls;
+        el.textContent=text;
+        parent.append(el);
+        return el;
+    };
+    function button(parent,title,click,cls=''){
+        const el=add(parent,'button',title,cls);
+        el.type='button';
+        el.onclick=click;
+        return el;
+    }
+    function input(parent,type,value){
+        const el=add(parent,'input');
+        el.type=type;
+        if(type==='checkbox') el.checked=value;
+        else el.value=value;
+        return el;
+    }
+    function check(parent,label,value){
+        const line=add(parent,'label','','race-check');
+        const el=input(line,'checkbox',value);
+        line.append(label);
+        return el;
+    }
+    const channelName=ch=>ch==='general'?'总控台':'第 '+ch.slice(1)+' 问';
+    const localDate=ms=>{
+        const date=new Date(ms);
+        return new Date(ms-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+    };
+    const modal=add(document.body,'dialog');
+    modal.id='race-room';
+    modal.setAttribute('aria-label','全流程竞赛模式');
+    const header=add(modal,'div','','race-head');
+    add(header,'strong','竞赛模式');
+    const refresh=button(header,'刷新',()=>load());
+    button(header,'返回驾驶舱',()=>modal.close());
+    const notice=add(modal,'div','','race-notice');
+    notice.setAttribute('role','status');
+    const content=add(modal,'div','','race-content');
+    const cockpit=document.getElementById('co-room');
+    const entry=button(cockpit.querySelector('header'),'竞赛模式',()=>window.openContest(),'race-entry');
+    document.getElementById('co-refresh').before(entry);
+    let current=null, pending=false, editing=false, offset=0;
+
+    function setup(data){
+        editing=true;
+        refresh.hidden=true;
+        content.replaceChildren();
+        const plan=data.plan;
+        const form=add(content,'form','','race-setup');
+        add(form,'h2',plan?'调整竞赛计划':'建立竞赛计划');
+        const fields=add(form,'div','','race-fields');
+        const name=input(add(fields,'label','比赛名称'),'text',plan?.name||'');
+        name.maxLength=80;
+        name.placeholder='例如　城市交通流量预测';
+        name.required=true;
+        name.name='title';
+        const end=input(add(fields,'label','截止时间 · 本地时间'),'datetime-local',
+            localDate(plan?plan.deadline*1000:Date.now()+72*3600000));
+        end.required=true;
+        end.name='deadline';
+        add(form,'h3','分题与依赖');
+        add(form,'p',data.started?'已有任务，题目依赖已固定。':'选择题目对应的频道。需要更多分题时，在聊天室新增 q4、q5 等频道。');
+        const rows=[];
+        const channels=Array.from(new Set([...data.channels,...(plan?.questions||[]).map(q=>q.channel)]));
+        for (const ch of channels){
+            const q=plan?.questions.find(item=>item.channel===ch);
+            const group=add(form,'fieldset');
+            group.disabled=data.started||false;
+            const row=add(group,'div','','race-question');
+            const chosen=check(row,channelName(ch),!plan||!!q);
+            chosen.name=ch;
+            const title=input(row,'text',q?.title||'');
+            title.placeholder='本问目标（选填）';
+            title.maxLength=300;
+            title.setAttribute('aria-label',channelName(ch)+'目标');
+            const plot=check(row,'需要绘图',q?.plot??true);
+            const deps=add(group,'div','','race-deps');
+            const options=[];
+            if(channels.length>1){
+                add(deps,'span','前置题目');
+                for (const other of channels.filter(x=>x!==ch)){
+                    options.push([other,check(deps,channelName(other),q?.depends.includes(other)||false)]);
+                }
+            }
+            rows.push({ch,chosen,title,plot,options});
+        }
+        function sync(){
+            const enabled=new Set(rows.filter(r=>r.chosen.checked).map(r=>r.ch));
+            for(const row of rows){
+                row.title.disabled=row.plot.disabled=!row.chosen.checked;
+                for(const [other,box] of row.options){
+                    box.disabled=!row.chosen.checked||!enabled.has(other);
+                    if(box.disabled) box.checked=false;
+                }
+            }
+        }
+        for(const row of rows) row.chosen.onchange=sync;
+        sync();
+        const python=check(form,data.can_code?'分题求解使用 Python 复现流程':'Python 复现需 Codex 或 Claude 担任编程手',data.can_code && (plan?.python??true));
+        python.disabled=!data.can_code;
+        const auto=check(form,'人工验收后，自动派发刚解锁的阶段',plan?.auto??false);
+        add(form,'p','独立分题可并行。各阶段分别使用驾驶舱的唤醒预算，截止后停止新派工。');
+        const tools=add(form,'div','','race-actions');
+        const save=add(tools,'button',plan?'保存设置':'创建计划','primary');
+        save.disabled=!channels.length;
+        if(plan) button(tools,'取消',()=>draw(data));
+        form.onsubmit=event=>{
+            event.preventDefault();
+            const questions=rows.filter(r=>r.chosen.checked).map(r=>({
+                channel:r.ch, title:r.title.value, plot:r.plot.checked,
+                depends:r.options.filter(([,el])=>el.checked).map(([other])=>other)
+            }));
+            load({action:'save',plan:{name:name.value,deadline:Math.floor(new Date(end.value).getTime()/1000),
+                python:python.checked,auto:auto.checked,questions}});
+        };
+    }
+
+    function tick(){
+        if (!modal.open || editing || !current?.plan) return;
+        const remaining=Math.ceil(current.plan.deadline-Date.now()/1000-offset);
+        const el=content.querySelector('.race-clock');
+        if(!el) return;
+        const seconds=Math.max(0,remaining);
+        el.textContent=remaining<=0?'已截止':[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+            .map(v=>String(v).padStart(2,'0')).join(':');
+        el.classList.toggle('urgent',remaining<3600);
+        if(remaining<=0) for (const b of content.querySelectorAll('[data-launch]')) b.disabled=true;
+    }
+    function showStage(parent,node){
+        const cell=add(parent,'div','','race-stage');
+        cell.dataset.key=node.key;
+        const risk=['待返工','需重做','需核查','文件变动','待处理','已终止'].includes(node.status);
+        const tone=risk?'danger':node.status==='已通过'?'passed':node.ready||node.status==='待复核'?'next':'';
+        add(cell,'strong',node.stage);
+        if(node.uid){
+            const view=button(cell,node.status,()=>{
+                if(['进行中','已暂停','待处理'].includes(node.status)){
+                    modal.close();
+                    document.getElementById('co-refresh').click();
+                    document.getElementById('co-tasks').scrollIntoView({block:'start'});
+                }else window.openModelBoard(node.channel,node.stage);
+            },'race-state '+tone);
+            view.title='查看'+channelName(node.channel)+'的'+node.stage;
+        }else if(!node.ready) add(cell,'span',node.status,'race-state');
+        if(node.ready){
+            const start=button(cell,node.uid?'重新执行':'开始',()=>{
+                if(confirm('启动'+channelName(node.channel)+'「'+node.stage+'」并按当前预算唤醒团队？'))
+                    load({action:'launch',key:node.key,uid:node.uid});
+            },'race-launch');
+            start.dataset.launch=node.key;
+        }
+        if(node.reason) cell.title=node.reason;
+    }
+
+    function draw(data){
+        if(!data.plan) return setup(data);
+        editing=false;
+        refresh.hidden=false;
+        notice.textContent='';
+        content.replaceChildren();
+        const {plan,nodes}=data;
+        const hero=add(content,'div','','race-hero');
+        const overview=add(hero,'div');
+        add(overview,'h2',plan.name);
+        add(overview,'p',data.status+'　·　'+(plan.auto?'验收后自动推进':'手动推进')+'　·　已唤醒 '+data.used+' 次');
+        const countdown=add(hero,'div');
+        add(countdown,'strong','','race-clock');
+        add(countdown,'p',localDate(plan.deadline*1000).replace('T',' ')+' 截止');
+        const progress=add(hero,'div','','race-progress');
+        const pct=Math.round(data.passed/nodes.length*100);
+        add(progress,'b','已验收 '+data.passed+' / '+nodes.length+' 个阶段');
+        add(progress,'b',pct+'%');
+        const meter=add(progress,'progress');
+        meter.max=nodes.length;
+        meter.value=data.passed;
+        meter.setAttribute('aria-label','全项目验收进度');
+        tick();
+        const tools=add(content,'div','','race-actions');
+        button(tools,'调整计划',()=>{
+            if(pending && !pending.poll) return;
+            if(pending) pending.controller.abort();
+            pending=false;
+            setup(data);
+        });
+        if(data.status!=='已完成'){
+            button(tools,plan.paused?'恢复推进':'暂停推进',()=>load({action:plan.paused?'resume':'pause'}));
+        }
+        button(tools,'导出进度',async()=>{
+            const report=await load(null,true);
+            if(!report?.plan) return;
+            if(report.plan.id!==plan.id){
+                notice.textContent='竞赛计划已切换，请确认后重新导出。';
+                return;
+            }
+            const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));
+            const link=document.createElement('a');
+            link.href=url;
+            link.download='竞赛进度.json';
+            link.click();
+            setTimeout(()=>URL.revokeObjectURL(url),1000);
+        });
+        button(tools,'退出竞赛',()=>{
+            if(confirm('退出将移除当前计划，保留任务和复核记录。确认退出？'))load({action:'close'});
+        },'race-exit');
+        const info=add(content,'p','','race-hint');
+        if(data.status==='已完成') info.textContent='全部阶段已通过人工验收，请核对交付清单。';
+        else if(plan.paused || data.status==='已截止') info.textContent='已停止派发新阶段，当前任务按原预算执行。';
+        else {
+            const ready=nodes.filter(n=>n.ready).map(n=>channelName(n.channel)+' · '+n.stage);
+            const review=nodes.filter(n=>n.status==='待复核').length;
+            info.textContent=(ready.length?'可启动　'+ready.join('、'):'')+
+                (review?'　待验收 '+review+' 项':'') || '在驾驶舱查看正在执行的任务。';
+        }
+        const missing=Array.from(new Set(nodes.map(node=>node.reason).filter(reason=>reason.startsWith('请恢复频道'))));
+        if(missing.length) info.textContent=missing.join('、');
+        const table=add(content,'div','','race-route');
+        function line(title,description,steps){
+            const row=add(table,'div','','race-line');
+            const label=add(row,'div','','race-label');
+            add(label,'b',title);
+            if(description) add(label,'p',description);
+            const flow=add(row,'div','','race-flow');
+            for(const node of steps) showStage(flow,node);
+        }
+        line('赛题分析','总控台',nodes.slice(0,1));
+        for(const q of plan.questions){
+            const steps=nodes.filter(n=>n.channel===q.channel);
+            const depends=q.depends.length?'前置　'+q.depends.map(channelName).join('、'):'可独立推进';
+            line(channelName(q.channel)+(q.title?'　'+q.title:''),depends,steps);
+        }
+        line('整篇论文与交付','所有分题复核通过后汇总',nodes.slice(-2));
+        const evidence=add(content,'details','','race-evidence');
+        add(evidence,'summary','已验收证据 · '+data.evidence.length+' 个文件');
+        for(const path of data.evidence) add(evidence,'div',path);
+    }
+
+    async function load(body,verify=false){
+        if(pending){
+            if(!pending.poll) return;
+            pending.controller.abort();
+        }
+        const request={controller:new AbortController(),poll:!body&&!verify};
+        pending=request;
+        const headers={'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'};
+        try{
+            const options=body?{method:'POST',body:JSON.stringify({...body,revision:current?.plan?.revision??null})}:{};
+            const response=await fetch('/api/contest'+(verify?'?verify=true':''),{
+                headers,cache:'no-store',signal:request.controller.signal,...options});
+            const data=await response.json();
+            if(request!==pending) return;
+            if(!response.ok) throw Error(data.detail||'操作失败');
+            current=data;
+            offset=data.now-Date.now()/1000;
+            notice.textContent='';
+            draw(data);
+            return data;
+        }catch(error){if(request===pending) notice.textContent=error.message;}
+        finally{if(request===pending) pending=false;}
+    }
+    window.openContest=()=>{
+        if(!cockpit.open) document.getElementById('co-open').click();
+        if(!modal.open) modal.showModal();
+        load();
+    };
+    modal.onclose=()=>document.getElementById('co-refresh').click();
+    document.getElementById('mm-board').addEventListener('close',()=>{
+        if(modal.open&&!editing) load();
+    });
+    setInterval(tick,1000);
+    setInterval(()=>{
+        if(modal.open && !editing && !document.hidden && !document.getElementById('mm-board').open &&
+            !pending && !modal.querySelector('.race-content button:focus,details[open]')) load();
+    },6000);
+})();

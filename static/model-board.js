@@ -116,6 +116,36 @@
         dialog.close();
         input.focus();
     }
+    async function handoff(row,revision) {
+        const usePython=panel.querySelector('.mm-mode input').checked;
+        const res=await fetch('/api/model-board/handoff',{
+            method:'POST',headers:{...headers,'Content-Type':'application/json'},
+            body:JSON.stringify({uid:row.uid,revision,python:usePython})
+        });
+        const data=await res.json();
+        if (!res.ok || !data.uid) throw Error(data.detail||'交接失败，请查看项目驾驶舱');
+        selected=data.uid;
+    }
+    function showDeliveries(row) {
+        const {deliveries=[], unplanned=[], manual_paths=[]}=row;
+        if (!deliveries.length && !unplanned.length && !manual_paths.length) return;
+        const box=create(detail,'div','','mb-delivery');
+        if (deliveries.length) create(box,'b','交付核验 · 回报时的 SHA-256');
+        for (const item of deliveries) {
+            const record=create(box,'details','');
+            const line=create(record,'summary',item.path+' · '+item.owner+' · ');
+            create(line,'span',item.status,item.status==='一致'?'ok':'risk');
+            create(record,'code',item.sha256 || '回报时未取得文件指纹');
+        }
+        if (deliveries.some(item=>item.status!=='一致')) create(box,'p','请恢复回报时的版本，或记录返工意见并重新派工。','risk');
+        if (manual_paths.length) create(box,'p','需人工核验并填写依据　'+manual_paths.join('、'));
+        if (unplanned.length) {
+            const other=create(box,'details','');
+            create(other,'summary','同期未声明的变动 · '+unplanned.length+' 个文件');
+            create(other,'p','包含其他频道或外部编辑器可能产生的变动。请核对来源。','mb-muted');
+            for (const path of unplanned) create(other,'div',path);
+        }
+    }
     function render() {
         dirty=false;
         nav.replaceChildren();
@@ -146,7 +176,19 @@
         create(detail,'h3',(names[row.channel]||row.channel)+' / '+row.stage+' · '+row.status);
         create(detail,'p','任务 #'+row.request+'　已发言：'+(row.responses.join('、')||'暂无')+
             (row.reviewed?'　复核于 '+row.reviewed:''),'mb-muted');
-        create(detail,'div',row.text||(row.managed?'请在项目驾驶舱查看任务进度和恢复操作。':'正在等候 '+(row.leader||window.modelTeam.leader)+' 的【阶段汇总】。如已中断，可生成续办草稿。'),'mb-report');
+        if (row.quality) {
+            const quality=create(detail,'details','','mb-quality');
+            create(quality,'summary','验收完整度　'+row.quality.score+' / 100');
+            for(const [label,ok] of Object.entries(row.quality.checks)){
+                create(quality,'p',(ok?'✓　':'○　')+label+'　'+(ok?'20':'0')+' 分');
+            }
+            for(const issue of row.quality.issues) {
+                if (!row.deliveries?.some(item=>issue.includes(item.path))) create(detail,'p',issue,'risk');
+            }
+        }
+        showDeliveries(row);
+        const report=create(detail,'div',row.text||(row.managed?'请在项目驾驶舱查看任务进度和恢复操作。':'正在等候 '+(row.leader||window.modelTeam.leader)+' 的【阶段汇总】。如已中断，可生成续办草稿。'),'mb-report');
+        window.typesetModelText(report);
         if (row.charts && !row.charts.length) create(detail,'p','暂无本轮图表，请等待编程手导出。','risk');
         for (const chart of row.charts || []) {
             const card=create(detail,'div','','mb-solver');
@@ -222,7 +264,21 @@
         }
         if (row.changed.length) create(detail,'p','与复核时不同或已缺失：'+row.changed.join('、'),'risk');
         const tools = create(detail,'div','','mb-tools');
-        if (row.status==='已通过') {
+        if (row.contest) {
+            button(tools,'竞赛进度',()=>{
+                if(dirty&&!confirm('复核意见尚未保存，仍要离开？')) return;
+                dialog.close();
+                window.openContest();
+            });
+            if (!row.summary) {
+                button(tools,'项目驾驶舱',()=>{
+                    dialog.close();
+                    document.getElementById('race-room')?.close();
+                    if (!document.getElementById('co-room').open) document.getElementById('co-open').click();
+                });
+                return;
+            }
+        } else if (row.status==='已通过') {
             if (row.stage!==stages.at(-1)) button(tools,'下一阶段草稿',()=>draft(row,'下一阶段'));
             if (row.channel!=='general') button(tools,'交接到总控台',()=>draft(row,'交接'));
         } else if (row.managed && !row.summary) {
@@ -231,6 +287,7 @@
         } else if (row.status==='进行中') button(tools,'续办草稿',()=>draft(row,'续办'));
         else if (row.status!=='待复核') button(tools,'返工草稿',()=>draft(row,'返工'));
         create(detail,'h4','绑定证据文件 · SHA-256');
+        const bound=new Set((row.deliveries||[]).filter(item=>item.status==='一致').map(item=>item.path));
         const list = create(detail,'div','','mb-files');
         if (!state.files.length) create(list,'span','暂无可选文件');
         for (const path of state.files) {
@@ -238,7 +295,11 @@
             const box=create(label,'input','');
             box.type='checkbox';
             box.value=path;
-            box.checked=Object.hasOwn(row.evidence,path) || !!row.solver?.files.includes(path);
+            box.checked=bound.has(path) || Object.hasOwn(row.evidence,path) || !!row.solver?.files.includes(path);
+            if (bound.has(path)) {
+                box.disabled=true;
+                label.title='通过验收时自动绑定回报文件';
+            }
             box.onchange=()=>dirty=true;
             label.append(path);
         }
@@ -247,22 +308,63 @@
         note.placeholder=row.plot_task && row.charts?.some(c=>c.audit==='wait') ?
             '有图表待人工核对，请填写来源、变换过程和核算依据。' : '填写选择依据、复算偏差或需要返工的具体问题';
         note.value=row.note; note.maxLength=800; note.oninput=()=>dirty=true;
+        const canHandoff=row.next_stage && row.summary && !row.quality.issues.length &&
+            !state.rows.some(other=>other.channel===row.channel && other.started_at>row.started_at);
+        if (row.contest) create(detail,'p',row.contest_auto?
+            '竞赛自动推进已开启，验收后将派发新解锁的阶段。':'请在竞赛进度中启动后续阶段。','mb-muted');
+        let auto;
+        if (canHandoff && row.status!=='已通过') {
+            const label=create(detail,'label','','mb-auto');
+            auto=create(label,'input','');
+            auto.type='checkbox';
+            label.append('通过后自动交给总控，启动「'+row.next_stage+'」');
+        }
         const decisions=create(detail,'div','','mb-tools');
+        if (canHandoff && row.status==='已通过') {
+            button(decisions,'交接并启动'+row.next_stage,async()=>{
+                if (loading) return;
+                if (dirty) {notice.textContent='请先保存修改后的复核意见。';return;}
+                if (!confirm('按当前预算启动「'+row.next_stage+'」并唤醒总控？')) return;
+                loading=true;
+                try {await handoff(row,row.revision);}
+                catch(err){notice.textContent=err.message;return;}
+                finally {loading=false;}
+                await refresh(true);
+            });
+        }
         const save=async decision=>{
             if (loading) return;
             const files=Array.from(list.querySelectorAll(':checked'),el=>el.value);
-            if (decision==='通过' && !confirm('确认已人工核验该阶段及所选文件？')) return;
+            const revision=row.revision;
+            const startNext=decision==='通过' && auto?.checked;
+            const question=row.contest_auto?'确认验收并派发新解锁的竞赛阶段？':startNext?'确认验收并按当前预算启动「'+row.next_stage+'」？':'确认已人工核验该阶段及所选文件？';
+            const repeat=row.contest && row.status==='已通过';
+            if (repeat && !confirm('更新这次验收会使依赖它的旧成果失效，相关阶段需要重新执行。继续？')) return;
+            if (!repeat && decision==='通过' && !confirm(question)) return;
+            let warning='';
             loading=true;
             try {
                 const res=await fetch('/api/model-board',{method:'POST',headers:{...headers,'Content-Type':'application/json'},
-                    body:JSON.stringify({uid:row.uid,summary:row.summary,revision:row.revision,decision,files,note:note.value})});
+                    body:JSON.stringify({uid:row.uid,summary:row.summary,revision,decision,files,note:note.value,versions:state.versions,contest_revision:row.contest_revision})});
                 if (!res.ok) throw Error((await res.json()).detail||'保存失败');
                 dirty=false;
+                if (row.contest) {
+                    const result=await res.json();
+                    const notices=[];
+                    if (result.started?.length) notices.push('已启动 '+result.started.join('、'));
+                    if (result.warnings?.length) notices.push(...result.warnings);
+                    warning=notices.join('。');
+                }
+                if (startNext) {
+                    try {await handoff(row,revision+1);}
+                    catch(err){warning='验收已保存。交接状态请核对驾驶舱。'+err.message;}
+                }
             } catch (err) {notice.textContent=err.message;return;}
             finally { loading=false; }
             await refresh(true);
+            if (warning) notice.textContent=warning;
         };
-        if (row.summary && (!row.comparison || row.comparison.ok) && (!row.solver || row.solver.ok) && (!row.charts || (row.charts.length && row.charts.every(c=>!c.changed.length && c.audit!=='risk')))) button(decisions,'确认通过',()=>save('通过'),'approve');
+        if (row.summary && !row.deliveries?.some(item=>item.status!=='一致') && (!row.comparison || row.comparison.ok) && (!row.solver || row.solver.ok) && (!row.charts || (row.charts.length && row.charts.every(c=>!c.changed.length && c.audit!=='risk')))) button(decisions,'确认通过',()=>save('通过'),'approve');
         button(decisions,'记录返工意见',()=>save('返工'));
     }
     async function refresh(show=false,verify=false) {
@@ -276,7 +378,7 @@
             badge();
             showRecovery();
             if (show) {
-                notice.textContent='每问每阶段只展示最新一轮。确认和返工仅保存到本机，草稿需手动发送。';
+                notice.textContent='每问每阶段显示最新一轮。请核对证据后再验收。';
                 render();
             }
         } catch {
@@ -286,6 +388,11 @@
     window.openModelBoard=(ch,stage)=>{
         selected=null;
         focus={ch,stage};
+        nav.replaceChildren();
+        detail.replaceChildren();
+        recovery.replaceChildren();
+        notice.textContent='正在读取最新复核记录…';
+        dirty=false;
         dialog.showModal();
         refresh(true);
     };

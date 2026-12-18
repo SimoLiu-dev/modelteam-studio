@@ -1161,6 +1161,16 @@ async def _page_events(websocket):
                 continue
             if not isinstance(event,dict):
                 continue
+            if event.get("type") in ("channel_rename", "channel_delete"):
+                board = getattr(app.state, "review_board", None)
+                race = getattr(board, "contest", None)
+                name = event.get("old_name" if event["type"] == "channel_rename" else "name")
+                if not isinstance(name, str):
+                    continue
+                if race and race.includes(name.strip().lower(), "建模"):
+                    await websocket.send_json(dict(type="cooperation_error",
+                        detail="该频道已纳入竞赛计划，请先调整分题或退出竞赛。"))
+                    continue
             if event.get("type")=="message":
                 if not isinstance(event.get("text",""),str) or not isinstance(event.get("channel","general"),str):
                     continue

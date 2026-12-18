@@ -8,12 +8,13 @@ import uuid
 
 from fastapi import HTTPException, Request
 
+import quality
 import room_io
 
 TERMINAL = {"已终止", "待复核"}
 MARK = re.compile(r"^【协作·([0-9a-f]{32})】")
 SUMMARY = "【阶段汇总】"
-DEFAULTS = {"turns": 12, "minutes": 60, "retries": 1}
+DEFAULTS = {"turns": 12, "minutes": 60, "retries": 1, "reworks": 0}
 
 
 def fresh():
@@ -37,13 +38,30 @@ def prompt(t, step):
                 " ".join("@"+n for n in peers) +
                 "。明确各自可写文件、接口和验收依据，编程手独占求解与绘图脚本。不能操作文件的席位只做论证。不要提前汇总。",
         "执行": "只执行分配给你的部分，核查后一次性报告结果、依据、实际产物或阻塞。仅提及 @"+leader+"。",
+        "返工": "仅修订复核指出的问题，保留其他人产物，报告修改前后差异、依据和遗留问题。",
         "交叉复核": "独立检查其他席位的回报，对照原题复算并寻找反例，逐项说明证据缺口。不得自行批准或修改文件。",
         "汇总": "派工席位已全部回报。对照原题与回报独立复核，说明推导、交付路径与未验证风险。"
                 "只发一次正式汇总，以【阶段汇总】开头，不再等待、不重复派工、不提及其他人。",
     }
+    rules["派工"] += (
+        "需要写文件时，每个文件另起一行声明【写入 @实际席位名】项目相对路径，"
+        "同一文件只分给一个席位，纯讨论省略。仅声明本轮必须交付的文件，相对路径不用反引号。"
+    )
+    if step.get("reason"):
+        rules[phase] += "上次未完成的原因：" + step["reason"]
+    if phase in ("交叉复核", "汇总") and t.get("reworks", 0) < t["limits"].get("reworks", 0):
+        targets = [n for n in peers if n != name and n != t["team"]["leader"]]
+        if targets:
+            rules[phase] += (
+                "例外：若有可修正的具体错误，只发送【返工】@席位名 空格后写问题、证据和验收条件，"
+                "本次省略阶段汇总标记。若要修改此前未声明的文件，必须另起一行写"
+                "【写入 @返工席位名】项目相对路径，每行一个文件。可选一人：" + "、".join(targets)
+            )
     # A peer receives the assignment, not other peers' concurrently arriving reports.
     context = []
-    events = t["events"][:2] if phase == "执行" else t["events"]
+    events = [m for m in t["events"] if not m["metadata"].get("conflict")]
+    if phase == "执行":
+        events = events[:2]
     for event in events:
         body = event["text"]
         context.append(event["sender"] + "：" + body)
@@ -56,7 +74,7 @@ def prompt(t, step):
 def initial_task(msg):
     plan = msg["metadata"]["plan"]
     team, limits = plan["team"], plan["limits"]
-    return dict(uid=msg["uid"], channel=msg["channel"], stage=plan["stage"],
+    return dict(uid=msg["uid"], source=plan.get("source"), channel=msg["channel"], stage=plan["stage"],
                 team=team, started=msg["timestamp"], state="运行中", phase="派工",
                 reason="", used=0, limits=limits, deadline=msg["timestamp"] + limits["minutes"] * 60,
                 steps=[new_step(team["leader"])], events=[msg])
@@ -74,7 +92,7 @@ class Engine:
         self.limits = dict(DEFAULTS)
         settings = self.folder/"limits.json"
         if settings.exists():
-            self.limits = room_io.read_snapshot(settings)
+            self.limits.update(room_io.read_snapshot(settings))
         for path in self.folder.glob("task-*.json"):
             task = room_io.read_snapshot(path)
             self.tasks[task["uid"]] = task
@@ -103,33 +121,56 @@ class Engine:
         self.tasks[t["uid"]] = t
 
     def configure(self, limits):
+        if isinstance(limits, dict) and "reworks" not in limits:
+            limits = dict(limits, reworks=0)
         if not isinstance(limits,dict) or set(limits)!=set(DEFAULTS):
             raise ValueError("请填写完整的预算")
-        for k,lo,hi in (("turns",3,60),("minutes",1,360),("retries",0,2)):
+        for k,lo,hi in (("turns",3,60),("minutes",1,360),("retries",0,2),("reworks",0,2)):
             if type(limits[k]) is not int or not lo <= limits[k] <= hi:
-                raise ValueError("唤醒次数 3–60，时长 1–360 分钟，自动重试 0–2 次")
+                raise ValueError("唤醒次数 3–60，时长 1–360 分钟，自动重试和返工各 0–2 次")
         with self.lock:
             room_io.atomic(self.folder/"limits.json",json.dumps(limits))
             self.limits = dict(limits)
 
-    def start(self, sender, text, channel, **kwargs):
+    def start(self, sender, text, channel, *, source=None, **kwargs):
         from model_board import START
         match = START.match(text[:160])
-        if not match or match[1].lower()!=self.team["leader"] or len(self.team["members"])<2:
+        if not match:
+            return None
+        if match[1].lower()!=self.team["leader"] or len(self.team["members"])<2:
+            with self.board.lock:
+                if self.board.contest and self.board.contest.includes(channel, match[2]):
+                    raise ValueError("请将竞赛阶段任务发给当前总控")
             return None
         scope = re.match(r"@\S+?\s*【\s*(q[1-9]\d{0,2}|第\s*([1-9]\d{0,2})\s*问|总控台|general)\s*·", text, re.I)
         if scope:
             target = "q" + scope[2] if scope[2] else scope[1].lower()
             if ("general" if target == "总控台" else target) != channel:
                 raise ValueError("任务标签和当前频道不一致，请切回对应频道再发送。")
-        with self.lock:
+        with self.board.lock, self.lock:
             if any(t["channel"]==channel and t["state"] not in TERMINAL for t in self.tasks.values()):
                 raise ValueError("本频道已有协作任务，请在项目驾驶舱继续或终止后再发送。")
+            race = self.board.contest
+            if race and race.plan and not (source or {}).get("contest"):
+                text, binding = race.bind(channel, match[2], text)
+                if binding:
+                    source = binding
+            if source:
+                protected = {name.casefold() for name in source["files"]}
+                for task in self.tasks.values():
+                    parent = task.get("source") or {}
+                    if parent.get("uid") == source["uid"] and parent["revision"] == source["revision"]:
+                        raise ValueError("这次复核已交接，请查看驾驶舱")
+                    conflicts = protected.intersection(task.get("owners", {}))
+                    if conflicts and task["state"] not in TERMINAL:
+                        raise ValueError("交接证据正在其他任务中写入：" + "、".join(sorted(conflicts)))
             uid = fresh()
-            plan = dict(team=self.team, limits=self.limits, stage=match[2])
+            plan = dict(team=self.team, limits=self.limits, stage=match[2], source=source)
             msg = self.board.store.add(sender, text, channel=channel, uid=uid,
                                        metadata={"cooperation": uid, "plan": plan}, **kwargs)
-            self._schedule(initial_task(msg))
+            task = initial_task(msg)
+            task["baseline"] = self.board.review_versions()
+            self._schedule(task)
             return uid
 
     def _schedule(self,t):
@@ -185,10 +226,23 @@ class Engine:
                 t["state"]="待处理"
                 self._save(t)
                 return None
+            problem = quality.changed_source(self.board, t.get("source"))
+            if problem:
+                s.update(status="失败", reason=problem)
+                t["state"] = "待处理"
+                self._save(t)
+                return None
+            message = prompt(t, s)
+            if t["phase"] in ("交叉复核", "汇总") and t.get("receipts"):
+                outputs = quality.inspect_outputs(self.board, t, self.board.files(), verify=True)
+                problems = quality.output_problems(outputs)
+                if problems:
+                    message += ("\n本机文件核验发现异常，优先处理以下问题，有返工预算时请指定原责任人修正，"
+                                "否则在结论中说明阻塞。\n" + "\n".join(problems))
             s.update(status="执行中",reason="")
             t["used"]+=1
             self._save(t)
-            return dict(prompt=prompt(t,s),team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
+            return dict(prompt=message,team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
                         phase=t["phase"],channel=t["channel"],
                         seconds=max(1,int(t["deadline"]-time.time())))
 
@@ -211,13 +265,38 @@ class Engine:
                        and any(s["agent"]==name and s["status"]=="执行中" for s in pending(t))
                        for t in self.tasks.values())
 
+    def _reserve(self, task, text, target):
+        occupied = {}
+        for other in self.tasks.values():
+            if other["state"] in TERMINAL:
+                continue
+            if other.get("source"):
+                for path in other["source"].get("files", []):
+                    occupied[path.casefold()] = other["channel"] + " / 上阶段只读证据"
+            for path, owner in other.get("owners", {}).items():
+                if other["uid"] == task["uid"] and owner == target:
+                    continue
+                occupied[path] = other["channel"] + " / " + owner
+        members = [target] if target else task["team"]["members"]
+        return quality.write_plan(text, members, occupied)
+
     def post(self,name,channel,key,text,**kwargs):
         text = text.strip()
         # Evidence takes the board lock. Never hold the engine lock while acquiring it.
         with self.lock:
             t,s = self._lookup(name,key)
-            final = s and s["status"]=="执行中" and t["channel"]==channel and t["phase"]=="汇总"
-        if final and text.removeprefix(SUMMARY).strip() not in ("","<<WAIT>>"):
+            if not s or s["status"] != "执行中" or channel != t["channel"]:
+                raise ValueError("任务或频道不匹配，已结束或回报已收到，请停止本次操作")
+            final = t["phase"] == "汇总"
+            if final:
+                text = text.removeprefix(SUMMARY).strip()
+            target = quality.rework_target(t, name, text)
+        receipts = {}
+        if t["phase"] in ("执行", "返工") or (final and not target and name == t["team"]["leader"]):
+            receipts = quality.capture_outputs(self.board, t, name)
+        if text.startswith("【返工】") and not target:
+            text = "【阻塞】返工未派发，请人工核查。" + text
+        if final and not target and text not in ("","<<WAIT>>"):
             from mcp_bridge import summary_text
             text = summary_text(self.board,channel,text)
         with self.lock:
@@ -230,32 +309,65 @@ class Engine:
                 raise ValueError("尚未进入汇总阶段，请按当前任务回复")
             if not text or text=="<<WAIT>>" or text.startswith(("【深审·","【论证·","【协作·")):
                 raise ValueError("请提交当前任务的有效正文")
+            meta = dict(cooperation=t["uid"], turn_id=key, phase=t["phase"])
+            if receipts:
+                meta["receipts"] = receipts
+            if target:
+                meta.update(phase="请求返工", target=target)
             if t["phase"]=="派工":
                 mentions = set(re.findall(r"@([a-zA-Z0-9_-]+)",text.lower()))
                 missing = set(t["team"]["members"])-{name}-mentions
                 if missing:
                     raise ValueError("派工请逐一提及 "+" ".join("@"+n for n in sorted(missing)))
-            if t["phase"]=="汇总":
+            if t["phase"] == "派工" or target:
+                try:
+                    meta["owners"] = self._reserve(t, text, target)
+                except ValueError as exc:
+                    meta["conflict"] = str(exc)
+            if t["phase"] == "汇总" and not target:
                 text = SUMMARY+text
             msg = self.board.store.add(name,text,channel=channel,
-                metadata={"cooperation":t["uid"],"turn_id":key,"phase":t["phase"]},**kwargs)
+                metadata=meta,**kwargs)
             self._accept(t,s,msg)
             return msg
 
     def _accept(self,t,s,msg,replay=False):
         t["events"].append(msg)
+        meta = msg["metadata"]
+        if meta.get("conflict"):
+            s.update(status="失败", reason=meta["conflict"])
+            t["state"] = "待处理"
+            self._save(t)
+            return
+        if meta.get("receipts"):
+            t.setdefault("receipts", {}).update(meta["receipts"])
         s.update(status="已回报",reason="")
         if pending(t):
             self._save(t)
             return
         team=t["team"]
         peers=[n for n in team["members"] if n!=team["leader"]]
-        if t["phase"]=="派工":
+        if meta.get("target"):
+            t.setdefault("owners", {}).update(meta.get("owners", {}))
+            t["reworks"] = t.get("reworks", 0) + 1
+            t["recheck"] = dict(phase=t["phase"], agent=msg["sender"])
+            t.update(phase="返工", steps=[new_step(meta["target"])])
+        elif t["phase"] == "返工":
+            review = t.pop("recheck")
+            t.update(phase=review["phase"], steps=[new_step(review["agent"])])
+        elif t["phase"]=="派工":
+            t["owners"] = meta.get("owners", {})
             t.update(phase="执行",steps=[new_step(n) for n in peers])
         elif t["phase"]=="执行" and len(peers)>1:
             reviewer=team["reviewer"] if team["reviewer"] in peers else peers[-1]
             t.update(phase="交叉复核",steps=[new_step(reviewer)])
         elif t["phase"]=="汇总":
+            if "baseline" in t:
+                for path in t.get("owners", {}):
+                    if self.board.trackable(path):
+                        t.setdefault("receipts", {}).setdefault(path, None)
+                after = self.board.review_versions()
+                t["unplanned"] = quality.unplanned_files(t.pop("baseline"), after, t.get("owners", {}))
             t.update(state="待复核",reason="")
             self._save(t)
             return
@@ -311,13 +423,16 @@ class Engine:
             if not targets or t["used"]>=t["limits"]["turns"]:
                 raise ValueError("没有可重派的席位或唤醒预算已耗尽")
             for s in targets:
-                s.update(key=fresh(),status="排队中",reason="")
+                s.update(key=fresh(),status="排队中")
             t["state"]="待处理" if any(s["status"]=="失败" for s in pending(t)) else "运行中"
             self._schedule(t)
 
     def archive(self):
         with self.lock:
-            return [(t["state"],list(t["events"])) for t in self.tasks.values()]
+            return {uid: dict(state=t["state"], events=list(t["events"]), team=t["team"],
+                              source=t.get("source"), owners=t.get("owners", {}),
+                              receipts=t.get("receipts", {}), unplanned=t.get("unplanned", []))
+                    for uid, t in self.tasks.items()}
 
     def view(self):
         with self.lock:
@@ -330,7 +445,10 @@ class Engine:
                            request=t["events"][0]["text"][:180],
                            steps=[{k:v for k,v in s.items() if k!="key"} for s in t["steps"]],
                            reports=[m["sender"] for m in t["events"] if m["metadata"].get("phase")=="执行"],
-                           blocked=[m["sender"] for m in t["events"][1:] if "【阻塞】" in m["text"][:50]],
+                           blocked=quality.blocked(t["events"]), owners=t.get("owners", {}),
+                           reworks=t.get("reworks", 0), source=t.get("source"),
+                           corrections=[m["text"][:400] for m in t["events"]
+                                        if m["metadata"].get("target") and not m["metadata"].get("conflict")],
                            summary=t["events"][-1]["text"][:3000] if t["state"]=="待复核" else "")
                 rows.append(row)
             return rows
@@ -358,11 +476,15 @@ def install(app,board):
     def dashboard():
         import mcp_bridge
         board_rows=board.view()["rows"]
-        reviews={r["uid"]:r["status"] for r in board_rows}
+        reviews = {r["uid"]:r for r in board_rows}
         tasks=engine.view()
         for row in tasks:
             if row["state"]=="待复核":
-                row["state"]=reviews.get(row["uid"],"已归档")
+                record = reviews.get(row["uid"], {})
+                row["state"] = record.get("status", "已归档")
+                row["quality"] = record.get("quality")
+                row["deliveries"] = record.get("deliveries", [])
+                row["unplanned"] = record.get("unplanned", [])
         return dict(tasks=tasks,limits=engine.limits,team=board.team,
                     seats={n:dict(online=mcp_bridge.is_online(n),busy=mcp_bridge.is_active(n))
                            for n in board.team["members"]},

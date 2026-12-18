@@ -49,6 +49,14 @@
         }};
     };
 
+    // Start from escaped plain text, including when a report contains HTML.
+    window.typesetModelText = element => {
+        const math = window.modelMath(element.textContent);
+        if (!math) return;
+        element.textContent = math.source;
+        element.innerHTML = math.restore(element.innerHTML);
+    };
+
     const stages = [
         ['审题', '请先读建模任务.md 和 inputs/。分解目标、已知数据、约束、单位和评分口径，列出缺失信息与每问交付清单。只审题，不假定缺失数据。'],
         ['建模', '请按题目和数据设计基线与候选模型，统一训练和验证划分，按相同指标小样本试算，输出对比表，列明假设、计算代价、精度、边界失效条件和选型理由。无数据时仅比较理论并注明未试算。形成题目分析报告与术语表，安排独立反例检查。'],

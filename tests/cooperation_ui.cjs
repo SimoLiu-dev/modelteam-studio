@@ -37,5 +37,20 @@ w.fetch=async(url,opts)=>{
     room.querySelector('[data-action="takeover"]').click();await tick();
     assert.equal(action.action,'takeover');
     assert.equal(action.agent,'codex-2');
+    Object.assign(task,{state:'待复核',summary:'复算通过',reworks:1,owners:{'src/solve.py':'codex-2'},
+        corrections:['【返工】@codex-2 改正分母'],quality:{score:60,checks:{'人工验收通过':false},issues:[]}});
+    d.getElementById('co-refresh').click();await tick();
+    assert.match(room.textContent,/60 \/ 100/);
+    assert.match(room.textContent,/改正分母/);
+    task.deliveries=[{path:'src/solve.py',owner:'codex-2',status:'一致'}];
+    task.unplanned=['other.md'];
+    d.getElementById('co-refresh').click();await tick();
+    assert.match(room.textContent,/交付核验 1 \/ 1/);
+    assert.match(room.textContent,/同期未声明变动 1 个文件/);
+    assert.match(room.textContent,/src\/solve.py/);
+    const form=room.querySelector('form');
+    form.elements.reworks.value='2';
+    form.requestSubmit();await tick();
+    assert.equal(action.limits.reworks,2);
     console.log('OK: dashboard rendering, untrusted text, revision-bound pause, summary takeover');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>w.close());

@@ -20,6 +20,8 @@
                 <form><label>最多唤醒次数<input name="turns" type="number" required min="3" max="60"></label>
                   <label>时限（分钟）<input name="minutes" type="number" required min="1" max="360"></label>
                   <label>每步自动重试<input name="retries" type="number" required min="0" max="2"></label>
+                  <label>每轮自动返工上限<input name="reworks" type="number" value="0" required min="0" max="2"></label>
+                  <p>填 0 关闭。返工和复查都计入唤醒次数。</p>
                   <button>保存设置</button></form>
               </details>
               <p>一次唤醒指一个席位领取一次任务。模型内部调用与计费以服务商为准。</p>
@@ -110,13 +112,41 @@
             const runs=active.includes(t);
             const time=runs&&t.state!=='已暂停'?' · 剩余 '+Math.max(0,Math.ceil((t.deadline-Date.now()/1000)/60))+' 分钟':'';
             add(title,'small','唤醒 '+t.used+' / '+t.limits.turns+time);
+            if (t.source?.contest) add(card,'small','竞赛任务 · '+t.source.node);
+            else if (t.source) add(card,'small','由'+t.source.stage+'交接 · 第 '+t.source.revision+' 次验收');
             add(card,'p',t.request,'co-request');
             const flow=add(card,'div','','co-flow');
-            for (const phase of ['派工','执行',...(t.crosscheck?['交叉复核']:[]),'汇总']){
+            for (const phase of ['派工','执行',...(t.reworks?['返工']:[]),...(t.crosscheck?['交叉复核']:[]),'汇总']){
                 add(flow,'span',phase,t.phase===phase?'live':'');
             }
+            if (t.quality) {
+                const result=add(card,'details','');
+                result.dataset.uid=t.uid+'-checks';
+                result.open=expanded.has(result.dataset.uid);
+                add(result,'summary','验收完整度　'+t.quality.score+' / 100');
+                for (const [label,passed] of Object.entries(t.quality.checks)) {
+                    add(result,'p',(passed?'✓　':'○　')+label);
+                }
+                for (const issue of t.quality.issues) add(card,'p',issue,'risk');
+            }
+            if (t.deliveries?.length || t.unplanned?.length) {
+                const links=add(card,'div','','co-row');
+                const verified=t.deliveries.filter(item=>item.status==='一致').length;
+                if (t.deliveries.length) add(links,'span','交付核验 '+verified+' / '+t.deliveries.length,
+                    verified===t.deliveries.length?'ok':'risk');
+                if (t.unplanned.length) add(links,'span','同期未声明变动 '+t.unplanned.length+' 个文件');
+                add(links,'button','核对文件','co-link').onclick=()=>review(t.channel,t.stage);
+            }
+            if (t.reworks || Object.keys(t.owners||{}).length) {
+                const log=add(card,'details','');
+                log.dataset.uid=t.uid+'-log';
+                log.open=expanded.has(log.dataset.uid);
+                add(log,'summary','写入分工与返工记录 · 已返工 '+t.reworks+' 次');
+                for (const [path,owner] of Object.entries(t.owners||{})) add(log,'p',owner+' · '+path);
+                for (const request of t.corrections||[]) add(log,'p',request);
+            }
             if (t.reports.length) add(card,'p','已回报　'+t.reports.join('、'));
-            if (t.blocked.length) add(card,'p','报告阻塞　'+t.blocked.join('、'),'risk');
+            if (t.blocked.length && !t.quality) add(card,'p','报告阻塞　'+t.blocked.join('、'),'risk');
             if (t.reason) add(card,'p',t.reason,'risk');
             if (waiting) add(card,'p','等待席位上线　'+offline(t).join('、')+'。请检查对应终端，时限仍在计时。','risk');
             const action=(parent,key,label,agent)=>{
@@ -162,7 +192,8 @@
                 detail.dataset.uid=t.uid;
                 detail.open=expanded.has(t.uid);
                 add(detail,'summary','查看汇总');
-                add(detail,'p',t.summary,'co-summary');
+                const report=add(detail,'p',t.summary,'co-summary');
+                window.typesetModelText?.(report);
                 if(data.stages.some(r=>r.uid===t.uid)){
                     add(card,'button','进度与复核','co-link').onclick=()=>review(t.channel,t.stage);
                 }

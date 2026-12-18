@@ -3,6 +3,7 @@ import hashlib
 import csv
 import math
 import json
+import quality
 import room_io
 import programmer
 import code_workspace
@@ -30,10 +31,19 @@ class Board:
         self.store = store
         self.team = team or team_roles.LEGACY
         self.engine = None
-        self.lock = threading.Lock()
+        self.contest = None
+        self.lock = threading.RLock()
         self.cache = {}
         self.plot_cache = {}
         self.row_counts = {}
+
+    @staticmethod
+    def trackable(key):
+        path = Path(key)
+        if path.name.startswith((".", "~")) or path.suffix.lower() not in EXT:
+            return False
+        return len(path.parts) == 1 or (len(path.parts) == 2 and (
+            path.parts[0] in FOLDERS or re.fullmatch(r"q[0-9]{1,3}", path.parts[0]) is not None))
 
     def files(self):
         paths = {}
@@ -62,14 +72,17 @@ class Board:
         self.cache[p] = (key, result)
         return result
 
-    def rounds(self):
+    def rounds(self, histories=None):
         messages = self.store.get_recent(2**31)
         if not self.engine:
             return self._parse(messages)
         # Keep independent rounds isolated from ordinary chat and reused channel IDs.
         rows = self._parse(m for m in messages if not (m.get("metadata") or {}).get("cooperation"))
-        for state, events in self.engine.archive():
-            for row in self._parse(events):
+        if histories is None:
+            histories = self.engine.archive()
+        for record in histories.values():
+            state = record["state"]
+            for row in self._parse(record["events"]):
                 row["managed"]=True
                 if state in ("已终止", "已暂停", "待处理"):
                     row["status"] = state
@@ -311,9 +324,23 @@ class Board:
     def saved(self):
         return json.loads(self.path.read_text("utf8")) if self.path.exists() else {}
 
+    def review_versions(self, selected=None):
+        # Cheap change tokens for the review dialog. Approval separately hashes the selected contents.
+        versions = {}
+        for key, path in self.files().items():
+            if selected is not None and key not in selected:
+                continue
+            try:
+                stat = path.stat()
+                versions[key] = f"{stat.st_ino}-{stat.st_size}-{stat.st_mtime_ns}-{stat.st_ctime_ns}"
+            except OSError:
+                continue
+        return versions
+
     def view(self, verify=False):
         with self.lock:
-            paths, saved, rows = self.files(), self.saved(), self.rounds()
+            histories = self.engine.archive() if self.engine else {}
+            paths, saved, rows = self.files(), self.saved(), self.rounds(histories)
             if verify:
                 self.cache.clear()
             for row in rows:
@@ -342,9 +369,48 @@ class Board:
                 invalid_run = any(not row[k]["ok"] for k in ("solver","comparison") if k in row)
                 if (row["changed"] or invalid_plot or invalid_run) and row["status"] == "已通过":
                     row["status"] = "文件变动"
+            for row in rows:
+                history = histories.get(row["uid"])
+                if not history:
+                    continue
+                problem = quality.changed_source(self, history["source"], cached=not verify)
+                if problem and row["status"] == "已通过":
+                    row["status"] = "文件变动"
+                row["deliveries"] = quality.inspect_outputs(self, history, paths, verify=verify)
+                row["unplanned"] = history["unplanned"]
+                row["manual_paths"] = [key for key in history["owners"] if not self.trackable(key)]
+                row["quality"] = quality.assessment(row, history, problem)
+                row["next_stage"] = quality.NEXT.get(row["stage"])
+                source = history["source"] or {}
+                if self.contest and self.contest.plan and source.get("contest") == self.contest.plan["id"]:
+                    row["contest"] = source["contest"]
+                    row["contest_revision"] = self.contest.plan["revision"]
+                    row["contest_auto"] = self.contest.plan["auto"] and not self.contest.plan["paused"] and time.time() < self.contest.plan["deadline"]
+                    row["upstream_issue"] = problem
+                    row["next_stage"] = None
             return {"rows": rows, "files": sorted(paths)}
 
-    def decide(self, uid, summary, revision, decision, note, files):
+    def handoff(self, uid, revision, use_python=True):
+        # Lock in the same order as view(). A concurrent request cannot slip in
+        # between checking the approved source and starting its successor.
+        if not self.engine or type(revision) is not int or type(use_python) is not bool:
+            raise ValueError("请核对交接配置")
+        with self.lock, self.engine.lock:
+            rows = self.view(verify=True)["rows"]
+            row = next((item for item in rows if item["uid"] == uid), None)
+            if (not row or not row.get("next_stage") or row["revision"] != revision
+                    or row["status"] != "已通过" or row["quality"]["issues"]):
+                raise ValueError("请核对上阶段的复核版本、阻塞和文件变动后再交接")
+            channel = row["channel"]
+            if any(item["channel"] == channel and item["started_at"] > row["started_at"]
+                   for item in rows):
+                raise ValueError("频道已进入新一轮，请检查最新进度")
+            request = self.engine.tasks[uid]["events"][0]["text"]
+            text = quality.handoff_text(row, self.team, use_python, request)
+            source = dict(uid=uid, revision=revision, stage=row["stage"], files=sorted(row["evidence"]))
+            return self.engine.start("user", text, channel, source=source)
+
+    def decide(self, uid, summary, revision, decision, note, files, versions=None, contest_revision=None):
         if decision not in ("通过","返工") or not isinstance(note,str) or len(note)>800:
             raise ValueError("请检查复核意见，最多 800 字。")
         if not isinstance(files,list) or any(not isinstance(k,str) for k in files):
@@ -355,9 +421,31 @@ class Board:
             row = next((r for r in rows if r["uid"] == uid), None)
             if not row or row["summary"] != summary or len(saved.get(uid,[])) != revision:
                 raise ValueError("该轮已更新，请刷新后再复核。")
+            if row.get("managed") and self.contest:
+                source = self.engine.tasks[uid].get("source") or {}
+                plan = self.contest.plan
+                expected = plan["revision"] if plan and source.get("contest") == plan["id"] else None
+                if expected != contest_revision:
+                    raise ValueError("竞赛设置已更新，请刷新后确认交接方式。")
             previous = saved.get(uid,[])
             bound = set(previous[-1]["evidence"]) if previous else set()
+            paths = self.files()
+            receipts = {}
             if decision == "通过":
+                if row.get("managed"):
+                    task = self.engine.tasks[uid]
+                    outputs = quality.inspect_outputs(self, task, paths, verify=True)
+                    issues = quality.output_problems(outputs)
+                    if issues:
+                        raise ValueError("请先核查交付文件：" + "、".join(issues))
+                    if not note.strip() and any(not self.trackable(key) for key in task.get("owners", {})):
+                        raise ValueError("有文件超出自动核验范围，请填写人工核验依据")
+                    receipts = {item["path"]: item["sha256"] for item in outputs}
+                    bound.update(receipts)
+                    files = sorted(set(files) | receipts.keys())
+                    problem = quality.changed_source(self, self.engine.tasks[uid].get("source"))
+                    if problem:
+                        raise ValueError(problem)
                 if any(f["channel"]==row["channel"] and f["time"]>=row.get("started_at",0)
                        for f in room_io.failures(self.path.parent)):
                     raise ValueError("本轮仍有未处理的失败记录，请先检查交付与接管状态。")
@@ -367,7 +455,6 @@ class Board:
                     raise ValueError("请勾选实际产物后再确认。")
             if not note.strip() and (decision == "返工" or (not files and "plot_time" not in row and "requested_at" not in row and "experiment_id" not in row)):
                 raise ValueError("请填写返工原因或无文件时的核验依据。")
-            paths = self.files()
             if "experiment_id" in row and decision=="通过":
                 comparison=self.experiment_info(row,paths,True)
                 if not comparison["ok"]:
@@ -399,17 +486,34 @@ class Board:
             if any(k not in paths for k in files):
                 raise ValueError("证据文件不存在或不在清单内。")
             evidence = {key:self.digest(paths[key], True) for key in files}
+            if any(evidence[key] != digest for key, digest in receipts.items()):
+                raise ValueError("验收时交付文件已变化，请重新核对。")
+            if decision == "通过" and versions is not None:
+                if not isinstance(versions, dict):
+                    raise ValueError("证据文件版本无效，请重新打开复核面板")
+                current = self.review_versions(set(files))
+                for key in files:
+                    if key not in current or current[key] != versions.get(key):
+                        raise ValueError("复核期间文件已变化，请刷新后重新核对：" + key)
             saved.setdefault(uid,[]).append(dict(time=time.strftime("%Y-%m-%d %H:%M:%S"),
                 summary=summary, decision=decision, note=note.strip(), evidence=evidence))
             room_io.atomic(self.path,json.dumps(saved,ensure_ascii=False,indent=2))
 
-            return {"ok":True}
+            result = {"ok": True}
+            if decision == "通过" and self.contest and self.contest.plan:
+                try:
+                    result.update(self.contest.after_review(uid))
+                except (ValueError, OSError) as exc:
+                    result["warnings"] = [str(exc)]
+            return result
 
 
 def install(app, project, data, store, team=None):
     board = Board(project, data, store,team)
     import cooperation
     cooperation.install(app, board)
+    import contest
+    contest.install(app, board)
     programmer.install(app, board)
     code_workspace.install(app, board)
     paper_workspace.install(app, board)
@@ -428,6 +532,7 @@ def install(app, project, data, store, team=None):
     @app.get("/api/model-board")
     def board_view(verify: bool = False):
         result = board.view(verify)
+        result["versions"] = board.review_versions()
         result["failures"] = room_io.failures(board.path.parent)
         result["leader"] = board.team["leader"]
         if team_roles.provider(result["leader"]) == "claude":
@@ -444,10 +549,17 @@ def install(app, project, data, store, team=None):
             raise HTTPException(409,"任务已变更，请刷新") from exc
         return {"ok":True}
 
+    @app.post("/api/model-board/handoff")
+    def handoff(body: dict):
+        try:
+            return {"uid": board.handoff(body.get("uid"), body.get("revision"), body.get("python", True))}
+        except (ValueError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.post("/api/model-board")
     def review(body: dict):
         try:
-            return board.decide(**{k:body[k] for k in ("uid","summary","revision","decision","note","files")})
+            return board.decide(contest_revision=body.get("contest_revision"), versions=body.get("versions"), **{k:body[k] for k in ("uid","summary","revision","decision","note","files")})
         except (KeyError, ValueError) as err:
             raise HTTPException(400, str(err)) from err
         except OSError as err:

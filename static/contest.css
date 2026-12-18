@@ -1,0 +1,70 @@
+#co-room .race-entry, #race-room button.primary {
+    background:var(--accent); border-color:var(--accent); color:white;
+}
+#race-room {
+    width:min(1100px,95vw); max-width:95vw; max-height:92dvh; margin:auto;
+    padding:0; border:1px solid var(--border); border-radius:18px;
+    background:var(--bg); color:var(--text); font:14px/1.55 var(--ui-font);
+}
+#race-room[open] {display:flex;flex-direction:column}
+#race-room::backdrop {background:var(--bg-overlay);backdrop-filter:blur(4px)}
+#race-room button, #race-room input:not([type=checkbox]) {
+    color:var(--text); background:var(--bg); font:inherit;
+    padding:7px 13px; border:1px solid var(--border-strong); border-radius:8px;
+}
+#race-room button {cursor:pointer;white-space:nowrap}
+#race-room button:hover {border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+#race-room button:disabled {opacity:.55;cursor:default}
+#race-room h2 {font-size:22px;line-height:1.35;overflow-wrap:anywhere;margin:0}
+#race-room h3 {margin:20px 0 6px;font-size:16px}
+#race-room p {color:var(--text-dim);margin:4px 0;font-size:13px}
+#race-room .race-head, #race-room .race-actions {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#race-room .race-head {padding:15px 26px;border-bottom:1px solid var(--border)}
+#race-room .race-head strong {font-size:17px;margin-right:auto}
+#race-room .race-notice:not(:empty) {color:var(--danger);padding:12px 24px;background:var(--danger-soft)}
+#race-room .race-content {padding:24px 30px;overflow:auto;overscroll-behavior:contain}
+#race-room .race-fields {display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:18px}
+#race-room .race-fields input {display:block;margin-top:6px;width:100%;box-sizing:border-box}
+#race-room .race-question {display:grid;grid-template-columns:105px 1fr 115px;gap:14px;align-items:center}
+#race-room .race-question input[type=text] {min-width:0}
+#race-room fieldset {min-width:0;padding:13px 16px;margin:12px 0;border:1px solid var(--border);border-radius:12px}
+#race-room .race-deps, #race-room .race-check {display:flex;align-items:center;gap:8px}
+#race-room .race-deps {flex-wrap:wrap;gap:14px;font-size:13px;color:var(--text-dim);margin-top:10px}
+#race-room .race-check {cursor:pointer}
+#race-room form>.race-check {margin-top:12px}
+#race-room input[type=checkbox] {width:16px;height:16px;accent-color:var(--accent)}
+#race-room .race-hero {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center}
+#race-room .race-clock {display:block;font-size:28px;font-variant-numeric:tabular-nums;letter-spacing:.04em;color:var(--accent);text-align:right}
+#race-room .urgent, #race-room .danger {color:var(--danger)}
+#race-room .race-progress {grid-column:1/-1;display:grid;grid-template-columns:1fr auto;gap:8px}
+#race-room progress {grid-column:1/-1;appearance:none;border:0;width:100%;height:7px;border-radius:6px;background:var(--bg-subtle)}
+#race-room progress::-webkit-progress-bar {background:var(--bg-subtle);border-radius:6px}
+#race-room progress::-webkit-progress-value {background:var(--accent);border-radius:6px}
+#race-room .race-actions {margin:18px 0;font-size:13px}
+#race-room .race-exit {margin-left:auto;color:var(--text-dim)}
+#race-room .race-hint {color:var(--accent);background:var(--accent-soft);border-radius:10px;padding:10px 14px}
+#race-room .race-route {margin:16px 0;border:1px solid var(--border);border-radius:14px;overflow:hidden}
+#race-room .race-line {display:grid;grid-template-columns:minmax(180px,28%) 1fr;align-items:stretch}
+#race-room .race-line+.race-line {border-top:1px solid var(--border)}
+#race-room .race-label {overflow-wrap:anywhere;background:var(--bg-subtle);padding:15px 18px}
+#race-room .race-flow {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;padding:12px;gap:10px}
+#race-room .race-stage {display:flex;flex-direction:column;align-items:center;gap:6px}
+#race-room .race-stage strong {font-weight:500}
+#race-room .race-state, #race-room .race-launch {font-size:13px;padding:3px 10px;border:1px solid transparent;border-radius:7px}
+#race-room .race-launch, #race-room .next {color:var(--accent);background:var(--accent-soft)}
+#race-room .passed {color:var(--success);background:var(--success-soft)}
+#race-room span.race-state {color:var(--text-dim)}
+#race-room .race-evidence {overflow-wrap:anywhere;color:var(--text-muted)}
+#race-room summary {color:var(--accent);cursor:pointer}
+@media(max-width:720px){
+    #race-room {width:100vw;max-width:100vw;max-height:100dvh;border-radius:0}
+    #race-room .race-head,#race-room .race-content {padding:14px}
+    #race-room .race-fields,#race-room .race-line,#race-room .race-hero {grid-template-columns:minmax(0,1fr);gap:6px}
+    #race-room .race-clock {text-align:left;font-size:22px}
+    #race-room .race-question {grid-template-columns:1fr 1fr;gap:10px}
+    #race-room .race-question input[type=text] {grid-column:1/-1;grid-row:2}
+    #race-room .race-flow {grid-template-columns:repeat(2,minmax(0,1fr));padding:9px}
+    #race-room .race-label {padding:10px}
+    #race-room .race-head button,#race-room .race-actions button,#co-room header button {padding:6px 8px;font-size:13px}
+    #co-room header {flex-wrap:wrap}
+}

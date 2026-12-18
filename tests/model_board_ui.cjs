@@ -10,9 +10,13 @@ w.activeChannel='q1';
 w.switchChannel = ch=> w.activeChannel=ch;
 w.confirm=()=>true;
 const row={uid:'first',stage:'建模',channel:'q1',status:'待复核',request:1,summary:'last',message:5,
-  text:'【阶段汇总】<img src=x> @codex-1',responses:['codex-1','codex-2'],evidence:{},changed:[],note:'',revision:0};
-let saved, failures=[];
+  text:'【阶段汇总】<img src=x> @codex-1 $x^2$',responses:['codex-1','codex-2'],evidence:{},changed:[],note:'',revision:0};
+let saved, handoff, failures=[];
 w.fetch=async (url,options)=>{
+  if(url==='/api/model-board/handoff'){
+    handoff=JSON.parse(options.body);
+    return {ok:true,json:async()=>({uid:'second'})};
+  }
   if(options.method==='POST'){
     saved=JSON.parse(options.body);
     row.status=saved.decision==='通过'?'已通过':'待返工';
@@ -21,7 +25,7 @@ w.fetch=async (url,options)=>{
   }
   return {ok:true,json:async()=>url.includes('inventory')?{inputs:1}:{rows:[row],failures,files:['results/q1.csv']}};
 };
-for(const file of ['model','model-board']) w.eval(fs.readFileSync('static/'+file+'.js','utf8'));
+for(const file of ['mathlib/katex.min','model','model-board']) w.eval(fs.readFileSync('static/'+file+'.js','utf8'));
 const click=label=>{
   const btn=[...d.querySelectorAll('#mm-board button')].find(b=>b.textContent===label);
   assert.ok(btn,label);
@@ -31,6 +35,7 @@ const click=label=>{
   await tick();
   d.querySelector('#mm-open').click();await tick();
   assert.equal(d.querySelector('.mb-report img'),null);
+  assert.ok(d.querySelector('.mb-report .katex'));
   d.querySelector('#mm-board textarea').value='与基线一致';
   d.querySelector('.mb-files input').checked=true;
   click('确认通过');await tick();
@@ -90,5 +95,31 @@ const click=label=>{
   assert.match(d.querySelector('#input').value,/^@claude .*接管未完成任务.*codex-2/);
   assert.ok(d.querySelector('#input').value.includes('【结果指纹·'+row.plot_hash+'】'));
   assert.equal(d.querySelector('#input').value.match(/@/g).length,1);
+  failures=[];
+  delete row.charts;
+  Object.assign(row,{managed:true,next_stage:'复核',status:'待复核',summary:'final',
+      quality:{score:60,checks:{'人工验收通过':false},issues:[]}});
+  d.querySelector('#mm-open').click();await tick();
+  assert.match(d.querySelector('.mb-quality').textContent,/60 \/ 100/);
+  const auto=d.querySelector('.mb-auto input');
+  assert.equal(auto.checked,false);
+  auto.click();
+  click('确认通过');await tick();
+  assert.equal(handoff.uid,row.uid);
+  assert.equal(handoff.revision,row.revision);
+  click('关闭');
+  row.deliveries=[{path:'results/q1.csv',owner:'codex-2',status:'一致',sha256:'a'.repeat(64)}];
+  row.unplanned=['<img src=x>'];
+  d.querySelector('#mm-open').click();await tick();
+  assert.match(d.querySelector('.mb-delivery').textContent,/codex-2 · 一致/);
+  assert.equal(d.querySelector('.mb-delivery img'),null);
+  assert.equal(d.querySelector('.mb-files input').disabled,true);
+  assert.equal(d.querySelector('.mb-files input').checked,true);
+  click('关闭');
+  row.deliveries[0].status='回报后变动';
+  row.quality.issues=['文件已改变'];
+  d.querySelector('#mm-open').click();await tick();
+  assert.equal(d.querySelector('#mm-board .approve'),null);
+  assert.equal(d.querySelector('.mb-auto input'),null);
   console.log('OK: feedback, bound files, handoff, escaped markup and mentions');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>dom.window.close());

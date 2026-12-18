@@ -76,3 +76,13 @@
     #co-room .co-row small {margin-left:0}
     #co-room .co-flow {gap:6px}
 }
+#mm-board .mb-quality {margin:10px 0;padding:9px 14px;background:var(--accent-soft);border-radius:8px}
+#mm-board .mb-quality summary {cursor:pointer;color:var(--accent);font-weight:600}
+#mm-board .mb-quality p {margin:6px 0}
+#mm-board .mb-auto {display:flex;align-items:center;gap:8px;margin:12px 0}
+#co-room article details {margin:8px 0}
+#co-room article details p {overflow-wrap:anywhere}
+#mm-board .mb-delivery {margin:12px 0;padding:10px 14px;border:1px solid var(--border);border-radius:10px;overflow-wrap:anywhere}
+#mm-board .mb-delivery details {margin:6px 0}
+#mm-board .mb-delivery summary {cursor:pointer}
+#mm-board .mb-delivery code {font-size:12px;color:var(--text-dim);user-select:all}

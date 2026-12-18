@@ -1136,7 +1136,6 @@ def main():
             if not diagnostics and code:
                 print("CLI failed, see modeling review panel",flush=True)
             if diagnostics:
-                import re
                 text = tail.decode("utf8", errors="replace")
                 text = text.replace(get_token(), "[token]")
                 lines = [s[:300] for s in text.splitlines() if re.search(
