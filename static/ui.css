@@ -778,3 +778,121 @@ body[data-model-room] #pg #pg-board { margin-left: 0; }
     #mm-task-card .tc-foot { flex-wrap: wrap; }
     #mm-task-card .tc-foot button { flex: 1 1 auto; }
 }
+
+/* ---------- P1-6 feedback and destructive actions ---------- */
+
+.mt-toast {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: var(--mt-z-popover);
+    max-width: min(420px, 90vw);
+    padding: 10px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--mt-fs-body);
+    line-height: 1.5;
+}
+
+.mt-toast[hidden] { display: none; }
+.mt-toast-ok { border-color: var(--success); }
+.mt-toast-error { border-color: var(--danger); }
+.mt-toast-info { border-color: var(--accent); }
+
+.mt-confirm {
+    width: min(440px, 92vw);
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-dialog);
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+}
+
+.mt-confirm::backdrop { background: var(--bg-overlay); }
+.mt-confirm > h2 { margin: 0; padding: 20px 20px 0; color: var(--text); font-size: var(--mt-fs-title); }
+.mt-confirm > p { margin: 0; padding: 8px 20px 18px; color: var(--text-muted); line-height: 1.7; }
+
+.mt-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.mt-confirm-actions button {
+    min-height: var(--mt-control-h);
+    padding: 0 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-body) var(--ui-font);
+    cursor: pointer;
+}
+
+.mt-confirm-actions button:hover { background: var(--bg-subtle); color: var(--text); }
+
+.mt-confirm-actions #mt-confirm-ok.mt-confirm-ok-danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--text-on-accent);
+    font-weight: 600;
+}
+
+.mt-confirm-actions #mt-confirm-ok.mt-confirm-ok-danger:hover { opacity: .92; }
+
+.mt-field-error {
+    margin: 6px 0 0;
+    color: var(--danger);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: normal;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) :is(input,textarea,select)[aria-invalid="true"] {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 1px var(--danger);
+}
+
+body[data-model-room] :is(.delete-btn,.ch-delete-btn,.delete-inline-btn,.session-tmpl-delete,.job-msg-del-btn) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: transparent;
+}
+
+body[data-model-room] :is(.delete-btn,.ch-delete-btn,.delete-inline-btn,.session-tmpl-delete,.job-msg-del-btn):hover:not(:disabled) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+body[data-model-room] #clear-chat-btn.ghost-btn:not(.confirming) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: transparent;
+}
+
+body[data-model-room] #clear-chat-btn.ghost-btn:not(.confirming):hover {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+body[data-model-room] #race-room .race-exit {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: transparent;
+}
+
+body[data-model-room] #race-room .race-exit:hover {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}

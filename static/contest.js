@@ -287,8 +287,8 @@
             link.click();
             setTimeout(()=>URL.revokeObjectURL(url),1000);
         });
-        button(tools,'退出竞赛',()=>{
-            if(confirm('退出将移除当前计划，保留任务和复核记录。确认退出？'))load({action:'close'});
+        button(tools,'退出竞赛',async()=>{
+            if(await window.mtConfirm('将移除当前竞赛计划，但保留任务和复核记录。此操作不可撤销。',{title:'退出竞赛',confirmLabel:'退出竞赛'}))load({action:'close'});
         },'race-exit');
         schedulePanel(data);
         const info=add(content,'p','','race-hint');

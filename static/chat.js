@@ -2082,7 +2082,7 @@ function _clearChatOutsideClick(e) {
     }
 }
 
-function clearChat() {
+function clearChatLegacy() {
     const btn = document.getElementById('clear-chat-btn');
     if (!btn) return;
 
@@ -2192,6 +2192,10 @@ function setupSettingsKeys() {
 // --- Toast notifications ---
 
 function showToast(message, type = 'info') {
+    if (window.mtToast) {
+        window.mtToast(message, type === 'success' ? 'ok' : type);
+        return;
+    }
     const toast = document.createElement('div');
     toast.className = `toast toast--${type}`;
     toast.textContent = message;
@@ -2212,7 +2216,7 @@ async function exportHistory() {
         });
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
-            showToast(err.error || 'Export failed', 'error');
+            showToast(err.error || '导出失败', 'error');
             return;
         }
         const blob = await resp.blob();
@@ -2226,9 +2230,9 @@ async function exportHistory() {
         URL.revokeObjectURL(a.href);
         const counts = [];
         // Parse counts from manifest if possible, or just show success
-        showToast('History exported', 'success');
+        showToast('对话记录已导出', 'success');
     } catch (e) {
-        showToast('Export failed: ' + e.message, 'error');
+        showToast('导出失败：' + e.message, 'error');
     }
 }
 
@@ -2238,7 +2242,7 @@ async function importHistory(input) {
     input.value = ''; // Reset so same file can be picked again
     const btn = document.getElementById('import-history-btn');
     const origText = btn.textContent;
-    btn.textContent = 'Importing...';
+    btn.textContent = '导入中…';
     btn.disabled = true;
     try {
         const formData = new FormData();
@@ -2250,7 +2254,7 @@ async function importHistory(input) {
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
-            showToast(data.error || 'Import failed', 'error');
+            showToast(data.error || '导入失败', 'error');
             return;
         }
         // Build result message
@@ -2261,14 +2265,14 @@ async function importHistory(input) {
         if (s.rules) parts.push(`${s.rules.created} rules`);
         if (s.summaries) parts.push(`${s.summaries.created + (s.summaries.updated || 0)} summaries`);
         const dupes = (s.messages?.duplicates || 0) + (s.jobs?.duplicates || 0) + (s.rules?.duplicates || 0);
-        let msg = 'Imported ' + parts.join(', ');
+        let msg = '已导入：' + parts.join(', ');
         if (dupes > 0) msg += ` (${dupes} duplicates skipped)`;
         if (data.warnings && data.warnings.length > 0) {
             msg += `. ${data.warnings.length} warning(s)`;
         }
         showToast(msg, 'success');
     } catch (e) {
-        showToast('Import failed: ' + e.message, 'error');
+        showToast('导入失败：' + e.message, 'error');
     } finally {
         btn.textContent = origText;
         btn.disabled = false;
@@ -4522,3 +4526,18 @@ function initHelpTour() {
 // --- Start ---
 
 document.addEventListener('DOMContentLoaded', function() { init(); initHelpTour(); });
+
+async function clearChat() {
+    const btn = document.getElementById('clear-chat-btn');
+    if (!btn) return;
+    const ok = await window.mtConfirm('将清空当前频道的对话记录，且无法恢复。', {
+        title: '清空对话',
+        confirmLabel: '清空对话'
+    });
+    if (!ok) return;
+    _clearClearChatConfirm();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'message', text: '/clear', sender: username, channel: activeChannel }));
+    }
+    document.getElementById('settings-bar').classList.add('hidden');
+}

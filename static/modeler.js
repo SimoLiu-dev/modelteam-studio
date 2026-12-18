@@ -281,8 +281,77 @@
         drawDebate();
         $('body').hidden=false;
         controls();
+        applyFieldErrors(issues);
     }
     const fields={assumptions:'假设与依据',reason:'选型依据',validation:'验证方法',equation:'数学定义',symbols:'符号表'};
+    const fieldLabels={'题面':'problem','目标':'goal','约束与边界':'constraints','交付要求':'output','假设与依据':'assumptions','选型依据':'reason','验证方法':'validation','数学定义':'equation','基线':'baseline','候选':'candidate','指标':'metric'};
+    const fieldErrorEls={};
+    function fieldErrorTarget(key){
+        return key==='symbols'?$('symbols'):key==='files'?$('files'):$(key);
+    }
+    function clearFieldError(key){
+        const err=fieldErrorEls[key];if(!err)return;
+        err.hidden=true;err.textContent='';
+        if(key==='symbols')$('symbols').querySelectorAll('input').forEach(el=>el.removeAttribute('aria-invalid'));
+        else if(key==='files')$('formula')?.removeAttribute('aria-invalid');
+        else fieldErrorTarget(key)?.removeAttribute('aria-invalid');
+    }
+    function clearAllFieldErrors(){
+        for(const key of Object.keys(fieldErrorEls))clearFieldError(key);
+    }
+    function setFieldError(key,message){
+        const target=fieldErrorTarget(key);if(!target)return false;
+        let err=fieldErrorEls[key];
+        if(!err){
+            err=document.createElement('p');
+            err.className='mt-field-error';
+            err.setAttribute('role','alert');
+            err.dataset.field=key;
+            fieldErrorEls[key]=err;
+            target.insertAdjacentElement('afterend',err);
+        }
+        err.textContent=message;err.hidden=false;
+        if(key==='symbols'){
+            for(const el of $('symbols').querySelectorAll('input'))if(!el.value.trim())el.setAttribute('aria-invalid','true');
+        }else if(key==='files')$('formula')?.setAttribute('aria-invalid','true');
+        else target.setAttribute('aria-invalid','true');
+        return true;
+    }
+    function clearFieldErrorFor(target){
+        if(!target)return;
+        if(target===$('formula')){clearFieldError('files');return;}
+        for(const key of Object.keys(fieldErrorEls)){
+            const field=fieldErrorTarget(key);if(!field)continue;
+            if(key==='symbols'){
+                if(field.contains(target)){
+                    if(!Array.from(field.querySelectorAll('input')).some(el=>!el.value.trim()))clearFieldError(key);
+                    return;
+                }
+            }else if(field.contains(target)||field===target){clearFieldError(key);return;}
+        }
+    }
+    function applyFieldErrors(issues){
+        clearAllFieldErrors();
+        const targets=[];
+        for(const text of issues){
+            let keys=[];
+            const todo=text.match(/^待填 · (.+)$/);
+            if(todo)keys=[fieldLabels[todo[1]]];
+            else if(text.includes('补齐符号')||text.includes('重复符号')||text.includes('公式或符号未能渲染'))keys=text.includes('公式或符号未能渲染')?['symbols','equation']:['symbols'];
+            else if(text.startsWith('选择输入文件')||text.startsWith('附件')||text.startsWith('数据表'))keys=['files'];
+            else if(text.includes('方案和指标标识'))keys=['baseline','candidate','metric'];
+            else if(text.includes('候选与基线不能同名'))keys=['candidate'];
+            for(const key of keys)if(key&&setFieldError(key,text)&&!targets.includes(key))targets.push(key);
+        }
+        if(!targets.length)return;
+        const first=targets[0];
+        const targetPage=['problem','files','goal','constraints','output'].includes(first)?0:1;
+        if(page!==targetPage)go(targetPage);
+        setTimeout(()=>{
+            const target=fieldErrorTarget(first);
+            if(target&&typeof target.scrollIntoView==='function')target.scrollIntoView({block:'center',behavior:'smooth'});
+        },60);
+    }
     const describe=v=>Array.isArray(v)?v.map(x=>[x.name,x.meaning,x.unit,x.kind].join(' · ')).join('\n'):v;
     function reviewLines(d){
         const lines=[];
@@ -611,6 +680,7 @@
     box.oncancel=e=>{if(!discard())e.preventDefault();};
     $('body').oninput=e=>{
         const t=e.target;
+        clearFieldErrorFor(t);
         if(t===$('note')||t===$('file'))return;
         if(t===$('family'))options();
         if(t===$('problem'))$('parts').replaceChildren();
