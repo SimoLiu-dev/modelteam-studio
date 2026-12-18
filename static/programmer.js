@@ -13,7 +13,7 @@
         '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">01　单方案求解</button><button id="pg-multi" aria-pressed="false">02　多方案对比</button></div>'+
         '<button id="pg-detach" hidden>解除建模关联</button>'+
         '<div id="pg-debate" hidden></div></div>'+
-        '<div class="pg-grid"><section><h3>01　任务配置</h3>'+
+        '<div class="pg-grid"><section><h3>01　任务配置　<button id="pg-kb">查算法资料</button></h3>'+
         '<label>模型、约束与验收标准<textarea id="pg-goal" maxlength="1600" rows="4" placeholder="例　按已确认模型计算各组预测值，留出最后 20% 样本验证，报告 MAE 和单位。"></textarea></label>'+
         '<div class="pg-pair"><label>随机种子<input type="number" id="pg-seed" min="0" max="4294967295" required placeholder="例 42"></label>'+
         '<label>每步超时（秒）<input type="number" id="pg-timeout" min="1" max="7200" required placeholder="例 300"></label></div>'+
@@ -478,6 +478,20 @@
     async function discard() {
         return !busy && (!dirty || await window.mtConfirm('放弃尚未保存的本问配置？'));
     }
+    get('kb').onclick=()=>{
+        if(busy || !state)return;
+        const goal=get('goal');
+        window.mtKnowledge({q:state.question,role:'pg',topic:goal.value,
+            label:ticket?'':'写入验收标准',insert(row,ref){
+                if(ticket)throw Error('已审查方案仅允许关联本问。');
+                if(goal.value.includes(ref))throw Error('该片段已写入任务。');
+                const value=[goal.value,ref].filter(Boolean).join('\n');
+                if(value.length>goal.maxLength)throw Error('任务空间不足，请精简或只关联本问。');
+                goal.value=value;
+                goal.dispatchEvent(new Event('input',{bubbles:true}));
+                goal.focus();
+            }});
+    };
     async function start(question,transfer) {
         const qs = questions();
         select.replaceChildren();

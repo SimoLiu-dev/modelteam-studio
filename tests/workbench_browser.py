@@ -344,6 +344,50 @@ def exercise(ws, url, out):
     click('#mt-confirm-ok')
     wait("document.querySelectorAll('.kb-doc').length===1")
     click('#kb-close')
+    click('#md-open')
+    wait("document.querySelector('#md-room').open && !document.querySelector('#md-close').disabled")
+    fill('#md-problem','如何确定指标权重 AHP')
+    click('#md-kb')
+    wait("!!document.querySelector('.kb-pin') && !document.querySelector('#kb-mode').disabled")
+    click('.kb-pin')
+    wait("document.querySelector('#kb-pins').textContent.includes('1') && !document.querySelector('#kb-mode').disabled")
+    wait("!document.querySelector('.mt-toast:not([hidden])')")
+    shot('linked','#kb')
+    click('.kb-use')
+    wait("!document.querySelector('#kb').open && document.querySelector('#md-reason').value.includes('文档#')")
+    click('#md-close')
+    click('#mt-confirm-ok')
+    wait("!document.querySelector('#md-room').open")
+    click('#pg-open')
+    wait("document.querySelector('#pg').open && !document.querySelector('#pg-exit').disabled")
+    click('#pg-kb')
+    wait("document.querySelector('#kb').open && !document.querySelector('#kb-mode').disabled")
+    if js("document.querySelector('#kb-pins').getAttribute('aria-pressed')!=='true'"):
+        click('#kb-pins')
+    wait("!!document.querySelector('.kb-use') && !document.querySelector('#kb-mode').disabled")
+    click('.kb-use')
+    wait("!document.querySelector('#kb').open && document.querySelector('#pg-goal').value.includes('文档#')")
+    click('#pg-exit')
+    click('#mt-confirm-ok')
+    wait("!document.querySelector('#pg').open")
+    click('#pw-open')
+    wait("!document.querySelector('.pw-body').inert")
+    click('#pw-nav [data-key=methods]')
+    fill('#pw-input','原文')
+    js("document.querySelector('#pw-input').setSelectionRange(1,1)")
+    js("document.querySelector('#pw-question').value='q1';document.querySelector('#pw-question').dispatchEvent(new Event('change'))")
+    click('#pw-kb')
+    wait("document.querySelector('#kb').open && !document.querySelector('#kb-mode').disabled")
+    if js("document.querySelector('#kb-pins').getAttribute('aria-pressed')!=='true'"):
+        click('#kb-pins')
+    wait("!!document.querySelector('.kb-use') && !document.querySelector('#kb-mode').disabled")
+    click('.kb-use')
+    wait("!document.querySelector('#kb').open && /^原\\[@kb\\d+p\\d+\\]文$/.test(document.querySelector('#pw-input').value)")
+    click('#pw-nav [data-key=references]')
+    assert js("document.querySelector('#pw-input').value.includes('待核对')")
+    click('#pw-close')
+    click('#mt-confirm-ok')
+    wait("!document.querySelector('#pw').open")
     # A failed write should leave the button usable and show a visible error.
     js("""window.realFetch=window.fetch;
           window.fetch=()=>new Promise(resolve=>{window.failFetch=()=>resolve(new Response('',{status:503}))});
@@ -355,7 +399,7 @@ def exercise(ws, url, out):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 41 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 42 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):

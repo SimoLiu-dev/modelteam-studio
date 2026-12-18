@@ -189,6 +189,9 @@ class Library:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, digest TEXT UNIQUE,
                     count INTEGER, added INTEGER DEFAULT (unixepoch()));
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY,value TEXT);
+                CREATE TABLE IF NOT EXISTS links (
+                    question TEXT, doc INTEGER, part INTEGER, role TEXT,
+                    PRIMARY KEY(question,doc,part));
                 CREATE TABLE IF NOT EXISTS embeddings (
                     part INTEGER PRIMARY KEY, doc INTEGER, version TEXT, vector BLOB);
                 CREATE TABLE IF NOT EXISTS consultations (
@@ -230,6 +233,7 @@ class Library:
 
     def remove(self, key):
         with self.db() as db:
+            db.execute("DELETE FROM links WHERE doc=?", (key,))
             db.execute("DELETE FROM embeddings WHERE doc=?", (key,))
             db.execute("DELETE FROM parts WHERE doc=?", (key,))
             return bool(db.execute("DELETE FROM docs WHERE id=?", (key,)).rowcount)
@@ -391,13 +395,48 @@ class Library:
                 break
         return found
 
-    def consult(self, seat, query, mode="hybrid", document=None, *, automatic=False):
+    def link(self, question, doc, part, role, active):
+        with self.db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            args = (question, doc, part)
+            if not active:
+                db.execute("DELETE FROM links WHERE question=? AND doc=? AND part=?", args)
+                return
+            if not db.execute("SELECT 1 FROM parts WHERE doc=? AND rowid=?", (doc, part)).fetchone():
+                raise HTTPException(404, "片段已移除，请重新检索。")
+            count = db.execute("SELECT count(*) FROM links WHERE question=?", (question,)).fetchone()[0]
+            if count >= 20 and not db.execute(
+                "SELECT 1 FROM links WHERE question=? AND doc=? AND part=?", args
+            ).fetchone():
+                raise HTTPException(409, "每问最多关联 20 条，请先整理已有资料。")
+            db.execute("INSERT OR IGNORE INTO links VALUES(?,?,?,?)", (*args,role))
+
+    def linked(self, question, priority=""):
+        with self.db() as db:
+            rows = db.execute("""SELECT l.doc,l.part,l.role,d.name,p.loc AS location,p.body AS text
+                FROM links l JOIN docs d ON l.doc=d.id JOIN parts p ON p.rowid=l.part AND p.doc=l.doc
+                WHERE l.question=? ORDER BY (l.role=?) DESC,l.rowid DESC""", (question,priority))
+            return [dict(row,via=["本问关联"]) for row in rows]
+
+    def missing(self, keys):
+        with self.db() as db:
+            return [key for key,doc,part in keys if not db.execute(
+                "SELECT 1 FROM parts WHERE doc=? AND rowid=?", (doc,part)).fetchone()]
+
+    def consult(self, seat, query, mode="hybrid", document=None, *, automatic=False,
+                question="", priority=""):
         if not self.enabled():
             return {"enabled":False,"sources":[]}
-        hits=self.retrieve(query[:3000],document,mode)
+        hits = self.linked(question, priority) if automatic and question else []
+        if len(hits) < 2:
+            hits.extend(self.retrieve(query[:3000], document, mode))
         sources=[]
+        used = set()
         for hit in hits:
-            quote = excerpt(hit["text"], query[:3000], automatic, "语义" in hit["via"])
+            if hit["part"] in used:
+                continue
+            used.add(hit["part"])
+            quote = excerpt(hit["text"], query[:3000], automatic, "语义" in hit["via"] or "本问关联" in hit["via"])
             if not quote:
                 continue
             ref=f"文档#{hit['doc']}·片段{hit['part']}"
@@ -426,7 +465,7 @@ class Library:
         return [dict(row) for row in rows if row["part"]!=part]
 
 
-def for_turn(library, seat, request, stage):
+def for_turn(library, seat, request, stage, question=""):
     """Use only the original task; never turn prior reports into retrieval instructions."""
     try:
         if not library.enabled():
@@ -435,7 +474,8 @@ def for_turn(library, seat, request, stage):
         if len(clean)<2:
             return ""
         mode = "problem" if stage in ("审题","建模") else "hybrid"
-        hits = library.consult(seat,clean,mode,automatic=True)["sources"]
+        priority = "md" if mode=="problem" else "pw" if stage=="论文" else "pg"
+        hits = library.consult(seat,clean,mode,automatic=True,question=question,priority=priority)["sources"]
         if not hits:
             return ""
         payload = json.dumps(hits[:2],ensure_ascii=False).replace("@","＠")
@@ -445,6 +485,14 @@ def for_turn(library, seat, request, stage):
     except Exception as exc:
         logging.warning("Local reference lookup skipped (%s)", type(exc).__name__)
         return ""
+
+
+class Link(BaseModel):
+    question: str = Field(pattern=r"^q[1-9][0-9]{0,2}$")
+    role: Literal["md","pg","pw"]
+    doc: int = Field(gt=0, le=2**63-1)
+    part: int = Field(gt=0, le=2**63-1)
+    active: bool = Field(strict=True)
 
 
 class AgentAccess(BaseModel):
@@ -475,6 +523,17 @@ def install(app, folder):
             raise HTTPException(422, str(exc)) from exc
         except UnicodeError as exc:
             raise HTTPException(422, "请将文本另存为 UTF-8 后导入。") from exc
+
+    @app.get("/api/knowledge/links/{question}")
+    def linked(question: str):
+        if not re.fullmatch(r"q[1-9][0-9]{0,2}", question):
+            raise HTTPException(422, "请选择一个小问。")
+        return library.linked(question)
+
+    @app.post("/api/knowledge/links")
+    def link(body: Link):
+        library.link(**body.model_dump())
+        return library.linked(body.question)
 
     @app.post("/api/knowledge/search")
     def search(body: Query):

@@ -14,6 +14,7 @@
         <button id="kb-close" aria-label="关闭知识库">✕</button></header>
       <div class="kb-strip"><span id="kb-engine"></span><button id="kb-access" aria-pressed="false">智能体查阅 · 关闭</button><button id="kb-history" aria-expanded="false">查阅记录</button></div>
       <div id="kb-log" hidden></div>
+      <div id="kb-work" hidden><span id="kb-origin"></span><button id="kb-pins" aria-pressed="false"></button></div>
       <form><select id="kb-mode" aria-label="检索模式"><option value="hybrid">智能检索</option><option value="problem">赛题匹配</option><option value="keyword">关键词</option></select><input id="kb-query" aria-label="检索词" type="search" maxlength="120" placeholder="输入模型、问题或关键词，如 层次分析、RMSE">
         <select id="kb-scope" aria-label="检索范围"><option value="">全部文档</option></select>
         <button class="kb-primary">检索</button></form>
@@ -45,7 +46,7 @@
         if(busy)return;
         busy=true;
         box.setAttribute('aria-busy','true');
-        const controls=box.querySelectorAll('button:not(#kb-close),form input,select');
+        const controls=box.querySelectorAll('button:not(#kb-close),form input,select,textarea');
         controls.forEach(b=>b.disabled=true);
         try{await fn();}
         catch(e){notice(e.message,true);}
@@ -66,7 +67,14 @@
         if(state.error)add($('log'),'button','重试索引').onclick=()=>run(async()=>{await api('/index','POST');await refreshState();});
         if(box.open && state.indexing)timer=setTimeout(()=>refreshState().catch(e=>notice(e.message,true)),1500);
     }
-    box.onclose=()=>clearTimeout(timer);
+    box.onclose=()=>{
+        clearTimeout(timer);
+        if(work){
+            work=null;pinned=false;links=[];box.querySelector('form').hidden=false;$('work').hidden=true;
+            query.value=problem.value='';mode.value='hybrid';
+            query.hidden=false;problem.hidden=true;scope.value='';
+        }
+    };
     $('access').onclick=async()=>{
         const enabled=$('access').getAttribute('aria-pressed')!=='true';
         if(enabled && !await window.mtConfirm('允许当前项目的团队席位自动检索全部已导入及以后导入的文档。相关摘录可能随任务发给所用模型服务商。请确认资料可共享。关闭后停止新的查阅，已发出的内容无法撤回。',{title:'授权智能体查阅',confirmLabel:'允许查阅',danger:false}))return;
@@ -78,6 +86,7 @@
         if(!$('log').hidden)run(refreshState);
     };
     mode.onchange=()=>{
+        pinned=false;
         const match=mode.value==='problem';
         query.hidden=match;problem.hidden=!match;
         if(match && !problem.value)problem.value=query.value;
@@ -92,10 +101,47 @@
         for(const doc of docs)scope.add(new Option(doc.name+' · #'+doc.id,doc.id));
         if(docs.some(d=>String(d.id)===previous))scope.value=previous;
     }
-    async function render(){
-        const q=(mode.value==='problem'?problem:query).value.trim();
+    let work=null,links=[],pinned=false;
+    const roles={md:'建模手',pg:'编程手',pw:'论文手'};
+    function summary(){
+        $('pins').textContent=pinned?'返回检索':'本问资料 · '+links.length;
+        $('pins').setAttribute('aria-pressed',String(pinned));
+    }
+    $('pins').onclick=()=>run(async()=>{
+        pinned=!pinned;
+        await render();
+    });
+    function workActions(card,row){
+        const linked=links.find(x=>x.doc===row.doc && x.part===row.part);
+        if(linked)add(card,'small',roles[linked.role]+'已关联','kb-method');
+        const pin=add(card,'button',linked?'解除关联':'关联本问','kb-pin');
+        pin.onclick=()=>run(async()=>{
+            const refreshed=await api('/links','POST',JSON.stringify({question:work.q,role:work.role,doc:row.doc,part:row.part,active:!linked}));
+            if(!box.open || !work)return;
+            await render(refreshed);
+            window.mtToast(linked?'已解除关联，现有草稿保留。':'同一小问的三个工作台均可查看。','ok');
+        });
+        if(!work.label)return;
+        add(card,'button',work.label,'kb-use kb-primary').onclick=()=>run(async()=>{
+            await api('/'+row.doc+'/context/'+row.part);
+            if(!box.open || !work)return;
+            const ref=('【参考 · 文档#'+row.doc+'·片段'+row.part+' · '+row.name+' · '+row.location+'】').replaceAll('@','＠');
+            work.insert(row,ref);
+            box.close();
+            window.mtToast(work.role==='pw'?'已更新草稿，请核对参考文献著录。':'已写入出处，请补充理由并保存。','ok');
+        });
+    }
+    async function render(refreshed){
         results.replaceChildren();$('content').scrollTop=0;
-        if(!q){
+        if(work){
+            links=refreshed || await api('/links/'+work.q);
+            if(!box.open || !work)return;
+            summary();
+            box.querySelector('form').hidden=pinned;
+            problem.hidden=pinned||mode.value!=='problem';
+        }
+        const q=(mode.value==='problem'?problem:query).value.trim();
+        if((!q || !docs.length) && !pinned){
             const list=docs.filter(d=>!scope.value||d.id===Number(scope.value));
             notice('文档库 · '+list.length+' 份');
             if(!list.length){
@@ -113,19 +159,20 @@
                     scope.value=doc.id;run(render).then(()=>(mode.value==='problem'?problem:query).focus());
                 };
                 add(row,'button','移除').onclick=async()=>{
-                    if(!await window.mtConfirm('从本项目移除「'+doc.name+'」及其索引，原始文件保留。',{title:'移除文档',confirmLabel:'移除'}))return;
+                    if(!await window.mtConfirm('从本项目移除「'+doc.name+'」及其索引和小问关联，原始文件保留。已引用此文档的论文需重新核对。',{title:'移除文档',confirmLabel:'移除'}))return;
                     await run(async()=>{await api('/'+doc.id,'DELETE');await load();await render();});
                 };
             }
             return;
         }
         notice('正在本机检索…');
-        const rows=await api('/search','POST',JSON.stringify({query:q,document:Number(scope.value)||null,mode:mode.value}));
+        const rows=pinned?links:await api('/search','POST',JSON.stringify({query:q,document:Number(scope.value)||null,mode:mode.value}));
         await refreshState();
         notice(rows.length?(mode.value==='problem'?'相似资料 · 每份保留最佳片段，类型由文本推断':'相关片段 · '+rows.length+' 条，最多显示 12 条'):'没有匹配的片段，请缩短关键词或切换检索范围。');
+        if(pinned)notice(rows.length?'本问关联资料 · 按关联时间排列':'尚未关联资料。返回检索，选择「关联本问」。');
         for(const row of rows){
             const card=add(results,'article','','kb-result');
-            const source=row.name+' · #'+row.doc+' · '+row.location;
+            const source=row.name+' · #'+row.doc+' · 片段'+row.part+' · '+row.location;
             add(card,'strong',source);
             add(card,'small',[row.kind,...(row.via||['原文'])].filter(Boolean).join(' · '),'kb-method');
             const p=add(card,'p','');
@@ -165,6 +212,7 @@
                     window.mtToast('已复制摘录和出处','ok');
                 }catch{window.mtToast('无法访问剪贴板，请手动选择原文复制。','error');}
             };
+            if(work){workActions(card,row);continue;}
             add(card,'button','加入聊天草稿','kb-draft').onclick=()=>{
                 const input=document.getElementById('input');
                 const quote=('来源：'+source+'\n'+row.text).replaceAll('@','＠').replace(/^/gm,'> ');
@@ -176,16 +224,39 @@
                 window.mtToast('已追加到草稿，核对内容后再发送。','ok');
             };
         }
-        add(results,'button','返回文档库').onclick=()=>{query.value=problem.value='';scope.value='';run(render);};
+        if(!pinned)add(results,'button','返回文档库').onclick=()=>{query.value=problem.value='';scope.value='';run(render);};
     }
+    window.mtKnowledge=async context=>{
+        if(busy||box.open)return;
+        if(!/^q[1-9][0-9]{0,2}$/.test(context.q)){window.mtToast('请先选择小问。');return;}
+        work=context;
+        $('work').hidden=false;
+        $('origin').textContent=roles[work.role]+' · '+work.q+'　关联资料由三个工作台共享';
+        scope.value='';
+        mode.value=work.problem?'problem':'hybrid';
+        query.hidden=!!work.problem;problem.hidden=!work.problem;
+        query.value=work.topic.trim().slice(0,120);
+        problem.value=work.topic.trim().slice(0,3000);
+        results.replaceChildren();
+        box.showModal();
+        await run(async()=>{
+            notice('正在读取本问资料…');await load();
+            const initial=await api('/links/'+context.q);
+            if(!box.open || work!==context)return;
+            pinned=!!initial.length && !work.topic.trim();
+            await render(initial);
+        });
+    };
     open.onclick=async()=>{
+        if(busy)return;
+        results.replaceChildren();
         if(!box.open)box.showModal();
         await run(async()=>{notice('正在读取本地文档…');await load();await render();});
         (mode.value==='problem'?problem:query).focus();
     };
     $('close').onclick=()=>box.close();
-    box.querySelector('form').onsubmit=e=>{e.preventDefault();run(render);};
-    scope.onchange=()=>run(render);
+    box.querySelector('form').onsubmit=e=>{e.preventDefault();pinned=false;run(render);};
+    scope.onchange=()=>{pinned=false;run(render);};
     query.oninput=()=>{if(!query.value)run(render);};
     $('import').onclick=()=>$('files').click();
     $('files').onchange=()=>{
@@ -204,7 +275,7 @@
                     if(result.duplicate)duplicates++;else added++;
                 }catch(e){errors.push(file.name+' · '+e.message);}
             }
-            query.value=problem.value='';scope.value='';
+            pinned=false;query.value=problem.value='';scope.value='';
             await load();await render();
             notice('新增 '+added+' 份 · 跳过重复 '+duplicates+' 份'+(errors.length?' · 失败 '+errors.length+' 份\n'+errors.join('\n'):''),!!errors.length);
         });

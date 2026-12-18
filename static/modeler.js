@@ -16,7 +16,7 @@
         '<div id="md-body" hidden>'+
         '<section><div><label>题面摘录<textarea id="md-problem" maxlength="24000" rows="5" placeholder="粘贴题目，每个小问另起一行，如“问题一”或“Q1”。"></textarea></label>'+
         '<div class="md-line"><button id="md-read">导入 TXT / MD</button><input id="md-file" type="file" accept=".txt,.md" hidden>'+
-        '<button id="md-analyze" class="md-accent">拆分题目并检查数据</button>'+
+        '<button id="md-kb">查相似赛题</button><button id="md-analyze" class="md-accent">拆分题目并检查数据</button>'+
         '<small>本地按题号和关键词提取，最多显示 30 问。原文不会自动发送。PDF、Word 请粘贴摘录或交由智能体审题。</small></div>'+
         '<div id="md-parts"></div><h3>本问输入</h3><div id="md-files"></div>'+
         '<label><input id="md-formula" type="checkbox"> 纯公式题，无外部输入</label></div>'+
@@ -31,7 +31,7 @@
         '<label>主指标<input id="md-metric" maxlength="20" placeholder="例 mae"></label><label>评价方向<select id="md-direction">'+
         '<option value="min">越小越好</option><option value="max">越大越好</option></select></label></div>'+
         '<small>标识用小写字母开头。留空候选时转为单方案求解。建议不代表已验证的优劣。</small>'+
-        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300" placeholder="例 趋势与季节项互补"></textarea></label>'+
+        '<button id="md-theory">查理论依据</button><label>选型依据<textarea id="md-reason" rows="3" maxlength="300" placeholder="例 趋势与季节项互补"></textarea></label>'+
         '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300" placeholder="例 固定 14 天滚动窗口"></textarea></label></div>'+
         '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="例 日需求近似周期稳定"></textarea></label>'+
         '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="例 y_t=y_{t-7}"></textarea></label>'+
@@ -711,6 +711,23 @@
         if(!list.length){status('请先加入 q1 至 q999 分题频道。');return;}
         if(await request('load'))go(initialPage);
     }
+    function lookup(problem){
+        if(busy || !state)return;
+        const q=$('question').value;
+        const topic=[$('goal').value,$('constraints').value,$('problem').value].join(' ').trim();
+        window.mtKnowledge({q,role:'md',problem,topic,label:'写入选型依据',insert(row,ref){
+            const target=$('reason');
+            if(target.value.includes(ref))throw Error('该片段已写入选型依据。');
+            const value=[target.value,ref].filter(Boolean).join('\n');
+            if(value.length>target.maxLength)throw Error('选型依据空间不足，请精简或只关联本问。');
+            target.value=value;
+            target.dispatchEvent(new Event('input',{bubbles:true}));
+            go(1);
+            target.focus();
+        }});
+    }
+    $('kb').onclick=()=>lookup(true);
+    $('theory').onclick=()=>lookup(false);
     open.onclick=()=>start();
     window.openModelDebate=q=>start(q,3);
     $('question').onchange=async ()=>{if(await discard())request('load');else $('question').value=state.question;};

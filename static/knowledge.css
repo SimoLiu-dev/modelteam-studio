@@ -62,3 +62,7 @@
 #kb .kb-method {display:inline-block;margin-left:10px;background:var(--bg-subtle);padding:2px 7px;border-radius:6px}
 #kb form {padding-top:12px;gap:8px}
 #kb form:has(#kb-query[hidden]) #kb-scope {flex:1;max-width:none;min-width:0}
+#kb-work {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 22px 0;padding:8px 12px;border-radius:8px;background:var(--bg-subtle);font-size:13px}
+#kb-work button {padding:4px 10px;flex:none}
+#kb-work + form[hidden] ~ #kb-status {padding-top:12px}
+#kb-work:not([hidden]) ~ #kb-content .kb-method {margin:4px 8px}

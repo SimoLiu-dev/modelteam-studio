@@ -34,7 +34,7 @@
             <label>AI 使用情况<select id="pw-ai"><option value="undecided">待确认</option><option value="yes">已使用</option><option value="no">未使用</option></select></label>
             <a target="_blank" rel="noreferrer" href="https://contest.comap.com/undergraduate/contests/mcm/flyer/MCM-ICM_Summary.docx">COMAP 官方摘要页模板 ↗</a>
           </div>
-          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问" placeholder="例 q1 q2"></label><button id="pw-refresh">更新证据</button>
+          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问" placeholder="例 q1 q2"></label><button id="pw-refresh">更新证据</button> <button id="pw-kb">查文献</button>
           <span class="mt-info-wrap"><button type="button" class="mt-info" aria-label="关于：证据插入与实验指标" aria-describedby="pw-evidence-tip" title="点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。">?</button><span class="mt-tip" id="pw-evidence-tip" hidden>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</span></span>
           <div id="pw-items"></div>
         </div>
@@ -182,6 +182,32 @@
         sync();
     }
     input.oninput=edit;
+    $('kb').onclick=()=>{
+        if(!data||busy)return;
+        const q=scope.value||data.questions[0];
+        if(scope.disabled || (!scope.value && data.questions.length>1)){
+            window.mtToast('请先更新证据，并在页首选定一个小问。');return;
+        }
+        const pos=input.selectionEnd;
+        const topic=input.value.slice(input.selectionStart,pos)||input.value.slice(Math.max(0,pos-100),pos)||data.draft.title;
+        const refs=field==='references';
+        window.mtKnowledge({q,role:'pw',topic,label:refs?'添加文献条目':['title','log','keywords'].includes(field)?'':'在光标后引用',
+            insert(row){
+                const key='kb'+row.doc+'p'+row.part;
+                const marker='[@'+key+']';
+                const old=data.draft.references;
+                const exists=old.split('\n').some(line=>line.split('|')[0].trim()===key);
+                const entry=key+' | 待核对 · '+row.name.replace(/[|\r\n]/g,' ')+' · '+row.location;
+                const next=exists?old:[old,entry].filter(Boolean).join('\n');
+                if(next.length>80000||(!refs && input.value.length+marker.length>80000))throw Error('章节已达长度限制。');
+                if(refs && exists)throw Error('此文献条目已存在。');
+                if(!refs && input.value.slice(0,pos).endsWith(marker))throw Error('光标前已有此引用。');
+                data.draft.references=next;
+                if(refs)input.value=next;
+                else input.setRangeText(marker,pos,pos,'end');
+                page(true);edit();input.focus();
+            }});
+    };
     $('qs').oninput=()=>{edit();$('items').replaceChildren();scope.disabled=true;validate();};
     for(const id of ['team','problem','ai']) $(id).oninput=()=>{edit();formatControls();validate();};
     $('format').onchange=async()=>{

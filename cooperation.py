@@ -473,7 +473,7 @@ def install(app,board):
                 library = getattr(board, "knowledge", None)
                 if library and inst["name"] in board.team["members"]:
                     import knowledge
-                    job["prompt"] += knowledge.for_turn(library,inst["name"],query,stage)
+                    job["prompt"] += knowledge.for_turn(library,inst["name"],query,stage,job["channel"])
             return job
         if body.get("action")=="fail" and isinstance(body.get("reason"),str):
             engine.fail(inst["name"],key,body["reason"],body.get("retryable") is True)

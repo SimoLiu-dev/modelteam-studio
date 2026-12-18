@@ -151,6 +151,37 @@ class KnowledgeTests(unittest.TestCase):
         self.assertEqual(self.lib.status()["ready"],len(corpus)-1)
         self.assertFalse(self.lib.retrieve("快递员怎样安排送货顺序最省油？",1))
 
+    def test_linked_evidence_through_workbenches(self):
+        import paper_workspace as paper
+        app=FastAPI()
+        knowledge.install(app,self.root)
+        with TestClient(app) as client:
+            url="/api/knowledge/links"
+            self.lib.ingest("论文.md","连续区间夹根".encode())
+            self.lib.ingest("算法.md","检查相切端点".encode())
+            link=dict(question="q1",doc=1,part=1,role="md",active=True)
+            self.assertEqual(client.post(url,json=dict(link,question="q0")).status_code,422)
+            self.assertEqual(client.post(url,json=dict(link,part=2)).status_code,404)
+            for _ in range(2):
+                self.assertEqual(len(client.post(url,json=link).json()),1)
+            self.assertEqual(client.get(url+"/q2").json(),[])
+            self.lib.link("q1",2,2,"pg",True)
+            self.assertEqual(client.get(url+"/q1").json()[0]["role"],"pg")
+            self.assertFalse(knowledge.for_turn(self.lib,"codex-1","计算交点","求解","q1"))
+            self.lib.enable(True)
+            for stage,first in [("建模",1),("求解",2)]:
+                text=knowledge.for_turn(self.lib,"codex-1","计算交点",stage,"q1")
+                self.assertLess(text.index(f"文档#{first}"),text.index(f"文档#{3-first}"))
+            client.post(url,json=dict(link,active=False))
+            self.assertEqual(len(self.lib.linked("q1")),1)
+            draft=dict(paper.EMPTY,methods="算法 [@kb2p2]",references="kb2p2 | 待核对 · 算法")
+            result=paper.compile_text(draft,{},library=self.lib)
+            self.assertEqual(result["text"]["methods"],"算法 [1]")
+            self.assertTrue(any("补全作者" in i for i in result["issues"]))
+            self.lib.remove(2)
+            self.assertFalse(self.lib.linked("q1"))
+            self.assertIn("已移除",paper.compile_text(draft,{},library=self.lib)["errors"][0])
+
     def test_http(self):
         app=FastAPI()
         knowledge.install(app,self.root)

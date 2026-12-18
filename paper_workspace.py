@@ -94,7 +94,7 @@ def collect(board, questions):
     return items, notes
 
 
-def compile_text(draft, items, profile=None):
+def compile_text(draft, items, profile=None, library=None):
     profile = profile or mcm.DEFAULT
     english = profile["style"] == "mcm"
     issues, errors, refs, cited, figures = [], [], {}, [], []
@@ -106,6 +106,17 @@ def compile_text(draft, items, profile=None):
             errors.append("参考文献格式错误或键重复 · "+line[:42])
         else:
             refs[key] = value
+
+    if library is not None:
+        sources = []
+        for key, value in refs.items():
+            match = re.fullmatch(r"kb([1-9][0-9]{0,17})p([1-9][0-9]{0,17})", key)
+            if match:
+                sources.append((key, *map(int, match.groups())))
+                if value.startswith("待核对"):
+                    issues.append("补全作者、题名与出版信息 · "+key)
+        for key in library.missing(sources) if sources else []:
+            errors.append("知识库原文已移除，请复核并更新文献键 · "+key)
 
     def resolve(match):
         token, key = match.groups()
@@ -302,7 +313,7 @@ def install(app, board):
                     room_io.atomic(path,json.dumps(dict(revision=rev,draft=draft,questions=qs,profile=profile),ensure_ascii=False))
                     return {"revision":rev}
                 items, notes = collect(board, list(dict.fromkeys(qs)))
-                result = compile_text(draft,items,profile)
+                result = compile_text(draft,items,profile,getattr(board,"knowledge",None))
                 if action == "word":
                     if result["errors"]:
                         raise ValueError(result["errors"][0])
