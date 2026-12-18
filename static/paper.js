@@ -8,10 +8,9 @@
     box.id='pw';
     box.setAttribute('aria-label','论文手工作台');
     box.innerHTML=`
-    <div class="pw-top"><b>论文手</b><span id="pw-state" role="status"></span>
-      <button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
-      <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button>
-      <button id="pw-close" aria-label="退出论文手">×</button></div>
+    <header class="mt-dialog-head pw-top"><div class="mt-dialog-head-left"><b>论文手</b></div>
+      <div class="mt-dialog-head-right"><span id="pw-state" class="mt-chip mt-chip-idle" role="status"></span>
+        <button id="pw-close" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>
     <div class="pw-body">
       <div class="pw-left"><strong>论文大纲</strong><div id="pw-count"></div><div id="pw-nav"></div></div>
       <div class="pw-center">
@@ -55,7 +54,11 @@
           </div>
         </div>
       </div>
-    </div>`;
+    </div>
+    <footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="pw-back">返回聊天室</button>
+      <button id="pw-next-workspace">打开建模手</button></div>
+      <div class="mt-dialog-foot-right"><button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
+      <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button></div></footer>`;
     document.body.append(box);
     const $=id=>document.getElementById('pw-'+id);
     const input=$('input');
@@ -204,6 +207,8 @@
         if(!dirty)request('load');
     };
     $('close').onclick=()=>box.close();
+    $('back').onclick=$('close').onclick;
+    $('next-workspace').onclick=()=>{box.close();document.getElementById('md-open')?.click();};
     $('save').onclick=()=>request('save');
     $('log').onclick=()=>{
         if(!input.value.trim()){status('请先填写使用记录');return;}

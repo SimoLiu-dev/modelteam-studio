@@ -7,11 +7,12 @@
     const box = document.createElement('dialog');
     box.id = 'pg';
     box.setAttribute('aria-labelledby','pg-title');
-    box.innerHTML = '<header><strong id="pg-title">编程手</strong><select aria-label="选择小问"></select>'+
-        '<button id="pg-board">进度与复核</button><button id="pg-exit">退出模式</button></header>'+
+    box.innerHTML = '<header class="mt-dialog-head"><div class="mt-dialog-head-left"><strong id="pg-title">编程手</strong><select aria-label="选择小问"></select></div>'+
+        '<div class="mt-dialog-head-right"><span id="pg-status" class="mt-chip mt-chip-idle" role="status"></span>'+
+        '<button id="pg-exit" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>'+
         '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">单方案求解</button><button id="pg-multi" aria-pressed="false">多方案对比</button></div>'+
         '<button id="pg-detach" hidden>解除建模关联</button>'+
-        '<p id="pg-status" role="status"></p><div id="pg-debate" hidden></div></div>'+
+        '<div id="pg-debate" hidden></div></div>'+
         '<div class="pg-grid"><section><h3>01　任务配置</h3>'+
         '<label>模型、约束与验收标准<textarea id="pg-goal" maxlength="1600" rows="4" placeholder="例　按已确认模型计算各组预测值，留出最后 20% 样本验证，报告 MAE 和单位。"></textarea></label>'+
         '<div class="pg-pair"><label>随机种子<input type="number" id="pg-seed" min="0" max="4294967295" required></label>'+
@@ -37,15 +38,18 @@
         '<div id="pg-regular"><h3>03　求解与独立复跑</h3><div id="pg-run"></div>'+
         '<h3>04　绘图数据核验</h3><div id="pg-figures"></div>'+
         '<small>仅核对已声明的键与数据列。图面、单位与变换口径请到「进度与复核」检查。</small></div></section></div>'+
-        '<footer><button id="pg-save">保存配置</button><button id="pg-check">重新预检</button>'+
+        '<footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="pg-board">进度与复核</button>'+
+        '<button id="pg-back">返回聊天室</button><button id="pg-next-workspace">打开论文手</button></div>'+
+        '<div class="mt-dialog-foot-right"><button id="pg-save">保存配置</button><button id="pg-check">重新预检</button>'+
         '<button data-task="对比实验" class="primary" hidden>生成对比草稿</button>'+
         '<button data-task="求解" class="primary">生成求解草稿</button><button data-task="绘图">绘图草稿</button>'+
-        '<button data-task="复核">复核草稿</button><small>确认发送后由当前总控分工。请勿填写密钥或敏感原文。</small></footer>';
+        '<button data-task="复核">复核草稿</button><small>确认发送后由当前总控分工。请勿填写密钥或敏感原文。</small></div></footer>';
     document.body.append(box);
     const find = selector => box.querySelector(selector);
     const get = id => find('#pg-'+id);
     const select = find('select');
     const workspace = window.codeWorkspace?.(box, select);
+    box.append(box.querySelector('.mt-dialog-foot'));
     const grid = find('.pg-grid');
     const status = get('status');
     const input = document.getElementById('input');
@@ -464,6 +468,8 @@
         renderRanking(state);
     });
     get('exit').onclick = () => { if (discard()) box.close(); };
+    get('back').onclick = get('exit').onclick;
+    get('next-workspace').onclick = () => { if (!discard()) return; box.close(); document.getElementById('pw-open')?.click(); };
     box.oncancel = e => { if (!discard()) e.preventDefault(); };
     get('board').onclick = () => {
         if (!discard()) return;

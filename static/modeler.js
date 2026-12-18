@@ -8,8 +8,9 @@
     box.id='md-room';
     box.setAttribute('aria-labelledby','md-title');
     box.innerHTML=
-        '<header><strong id="md-title">建模手</strong><select id="md-question" aria-label="小问"></select>'+
-        '<span id="md-version"></span><button id="md-close">返回聊天室</button></header>'+
+        '<header class="mt-dialog-head"><div class="mt-dialog-head-left"><strong id="md-title">建模手</strong><select id="md-question" aria-label="小问"></select></div>'+
+        '<div class="mt-dialog-head-right"><span id="md-version" class="mt-chip mt-chip-idle" role="status"></span>'+
+        '<button id="md-close" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>'+
         '<nav><button data-page="0">01　审题与数据</button><button data-page="1">02　选型与推导</button>'+
         '<button data-page="2">03　审查与交接</button><button data-page="3">04　多模型论证</button></nav>'+
         '<div id="md-body" hidden>'+
@@ -60,8 +61,10 @@
         '<button id="md-debate-stop" hidden>停止</button></div><div id="md-debate-plans"></div></div>'+
         '<aside><h3>编程实验</h3><div id="md-debate-run"></div><div class="md-line">'+
         '<button id="md-debate-verify" hidden>核验回执</button><button id="md-debate-retry" hidden>重派实验</button></div></aside></section></div>'+
-        '<footer><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
-        '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></footer>';
+        '<footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="md-back">返回聊天室</button>'+
+        '<button id="md-next-workspace">打开编程手</button></div>'+
+        '<div class="mt-dialog-foot-right"><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
+        '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></div></footer>';
     document.body.append(box);
     const $=key=>document.getElementById('md-'+key);
     const all=selector=>Array.from(box.querySelectorAll(selector));
@@ -578,6 +581,8 @@
     window.openModelDebate=q=>start(q,3);
     $('question').onchange=()=>{if(discard())request('load');else $('question').value=state.question;};
     $('close').onclick=()=>{if(discard())box.close();};
+    $('back').onclick=$('close').onclick;
+    $('next-workspace').onclick=()=>{if(!discard())return;box.close();document.getElementById('pg-open')?.click();};
     box.oncancel=e=>{if(!discard())e.preventDefault();};
     $('body').oninput=e=>{
         const t=e.target;
