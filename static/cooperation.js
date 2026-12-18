@@ -44,6 +44,18 @@
     const tone=status=>['已通过','已回报'].includes(status)?'ok':
         ['待处理','失败','待返工','文件变动','已暂停'].includes(status)?'risk':
         ['待复核','执行中','运行中','进行中'].includes(status)?'live':'';
+    const chipIcon={ok:'✓',risk:'!',wait:'◷',info:'●',idle:'○'};
+    const chipTone=(status,oldTone='')=>{
+        if(status==='待复核'||(status||'').startsWith('等待'))return 'wait';
+        if(['进行中','执行中','运行中','工作中'].includes(status))return 'info';
+        if(oldTone==='ok'||status==='已通过'||status==='已回报')return 'ok';
+        if(oldTone==='risk')return 'risk';
+        return 'idle';
+    };
+    const chip=(parent,status,oldTone='')=>{
+        const kind=chipTone(status,oldTone);
+        return add(parent,'span',chipIcon[kind]+' '+status,'mt-chip mt-chip-'+kind);
+    };
     const name=ch=>window.modelChannels?.[ch]||ch;
     function review(ch,stage){
         box.close();
@@ -65,7 +77,8 @@
                 const r=data.stages.find(x=>x.channel===ch&&x.stage===stage);
                 const cell=tr.insertCell();
                 if (!r) {cell.textContent='—';continue;}
-                const b=add(cell,'button',r.status,tone(r.status));
+                const kind=chipTone(r.status,tone(r.status));
+                const b=add(cell,'button',chipIcon[kind]+' '+r.status,'mt-chip mt-chip-'+kind);
                 b.title='查看'+name(ch)+'的'+stage+'记录';
                 b.onclick=()=>review(ch,stage);
             }
@@ -93,7 +106,7 @@
             const seat=add($('team'),'div','','co-seat');
             add(seat,'b',n);
             const status=seats[n];
-            add(seat,'span',!status?.online?'离线':status.busy?'工作中':'在线',status?.online?'ok':'');
+            chip(seat,!status?.online?'离线':status.busy?'工作中':'在线',status?.online?'ok':'');
             add(seat,'small',Object.keys(labels).filter(k=>team[k]===n).map(k=>labels[k]).join(' · ')||'协作者');
         }
         if (!$('budget').open) for(const [k,v] of Object.entries(data.limits))form.elements.namedItem(k).value=v;
@@ -108,7 +121,7 @@
             const title=add(card,'div','','co-row');
             add(title,'b',name(t.channel)+' · '+t.stage+' · 总控 '+t.leader);
             const waiting=t.state==='运行中'&&offline(t).length>0;
-            add(title,'span',waiting?'等待上线':t.state,waiting?'risk':tone(t.state));
+            chip(title,waiting?'等待上线':t.state,waiting?'risk':tone(t.state));
             const runs=active.includes(t);
             const time=runs&&t.state!=='已暂停'?' · 剩余 '+Math.max(0,Math.ceil((t.deadline-Date.now()/1000)/60))+' 分钟':'';
             add(title,'small','唤醒 '+t.used+' / '+t.limits.turns+time);
@@ -132,7 +145,7 @@
             if (t.deliveries?.length || t.unplanned?.length) {
                 const links=add(card,'div','','co-row');
                 const verified=t.deliveries.filter(item=>item.status==='一致').length;
-                if (t.deliveries.length) add(links,'span','交付核验 '+verified+' / '+t.deliveries.length,
+                if (t.deliveries.length) chip(links,'交付核验 '+verified+' / '+t.deliveries.length,
                     verified===t.deliveries.length?'ok':'risk');
                 if (t.unplanned.length) add(links,'span','同期未声明变动 '+t.unplanned.length+' 个文件');
                 add(links,'button','核对文件','co-link').onclick=()=>review(t.channel,t.stage);
@@ -164,7 +177,7 @@
                 for (const s of t.steps){
                     const line=add(card,'div','','co-row');
                     add(line,'span',s.agent);
-                    add(line,'span',s.status,tone(s.status));
+                    chip(line,s.status,tone(s.status));
                     if(s.reason) add(line,'span',s.reason,'risk');
                     if(s.retries) add(line,'small','自动重试 '+s.retries+' 次');
                     if(t.state!=='已暂停'&&s.status!=='已回报') action(line,'retry','重派',s.agent);

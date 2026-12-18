@@ -24,6 +24,8 @@
     /* --- Layer order for dialogs opened from one another --- */
     --mt-z-dialog: 1000;
     --mt-z-popover: 1100;
+
+    --mt-wait-soft: #fdf3e3;
 }
 
 /* ---------- Every workbench dialog shares one shell ---------- */
@@ -73,9 +75,48 @@ body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :
 
 .mt-chip-ok      { color: var(--success); background: var(--success-soft); }
 .mt-chip-risk    { color: var(--danger);  background: var(--danger-soft); }
-.mt-chip-wait    { color: var(--warning); background: #fdf3e3; }
+.mt-chip-wait    { color: var(--warning); background: var(--mt-wait-soft); }
 .mt-chip-info    { color: var(--accent);  background: var(--accent-soft); }
 .mt-chip-idle    { color: var(--text-dim); background: var(--bg-subtle); }
+
+/* Status chips inside the board, contest and dashboard panels. */
+
+#race-room .race-state.mt-chip {
+    height: auto;
+    min-height: 24px;
+    padding: 3px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--mt-radius-pill);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1.35;
+}
+#race-room .race-state.mt-chip-ok { color: var(--success); background: var(--success-soft); }
+#race-room .race-state.mt-chip-risk { color: var(--danger); background: var(--danger-soft); }
+#race-room .race-state.mt-chip-wait { color: var(--warning); background: var(--mt-wait-soft); }
+#race-room .race-state.mt-chip-info { color: var(--accent); background: var(--accent-soft); }
+#race-room .race-state.mt-chip-idle { color: var(--text-dim); background: var(--bg-subtle); }
+
+#co-room button.mt-chip {
+    height: auto;
+    padding: 2px 9px;
+    border: 1px solid transparent;
+    border-radius: var(--mt-radius-pill);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1.35;
+}
+#co-room button.mt-chip-ok { color: var(--success); background: var(--success-soft); }
+#co-room button.mt-chip-risk { color: var(--danger); background: var(--danger-soft); }
+#co-room button.mt-chip-wait { color: var(--warning); background: var(--mt-wait-soft); }
+#co-room button.mt-chip-info { color: var(--accent); background: var(--accent-soft); }
+#co-room button.mt-chip-idle { color: var(--text-dim); background: var(--bg-subtle); }
+
+#mm-task-card .tc-head .mt-chip::before {
+    content: "◎";
+    font-size: 11px;
+    line-height: 1;
+}
 
 /* ---------- Start page (建模项目欢迎页) ---------- */
 
@@ -384,6 +425,12 @@ body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip::before {
+    content: "●";
+    font-size: 8px;
+    line-height: 1;
 }
 
 body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip:empty {

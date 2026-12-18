@@ -57,6 +57,14 @@
         return btn;
     };
     const tone = s => s==='已通过' ? 'ok' : ['文件变动','待返工','待处理','已终止','已暂停'].includes(s) ? 'risk' : 'wait';
+    const chipIcon = {ok:'✓', risk:'!', wait:'◷', info:'●', idle:'○'};
+    const chipTone = s => s==='已通过' ? 'ok' :
+        ['文件变动','待返工','待处理','已终止','已暂停'].includes(s) ? 'risk' :
+        s==='进行中' ? 'info' : s==='未开始' ? 'idle' : 'wait';
+    const chip = (parent, status) => {
+        const kind = chipTone(status);
+        return create(parent, 'span', chipIcon[kind]+' '+status, 'mt-chip mt-chip-'+kind);
+    };
     function badge() {
         const count = state.rows.filter(r=>r.status!=='已通过' && r.status!=='进行中').length;
         open.textContent = '进度与复核' + (count ? ' · '+count : '')+(state.failures?.length?' · '+state.failures.length+' 项失败':'');
@@ -170,7 +178,7 @@
                     if (dirty && !confirm('切换会丢弃未保存的复核意见，继续？')) return;
                     selected=r.uid;render();
                 },r===row?'selected':'');
-                create(btn,'span',r.status,tone(r.status));
+                chip(btn,r.status);
             }
         }
         create(detail,'h3',(names[row.channel]||row.channel)+' / '+row.stage+' · '+row.status);
