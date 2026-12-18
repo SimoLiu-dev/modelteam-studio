@@ -896,3 +896,40 @@ body[data-model-room] #race-room .race-exit:hover {
     border-color: var(--danger);
     background: var(--danger-soft);
 }
+
+.mt-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 8px 0;
+    padding: 22px 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg-subtle);
+    color: var(--text-dim);
+    text-align: center;
+    cursor: default;
+    font-size: var(--mt-fs-hint);
+    line-height: 1.6;
+}
+
+.mt-empty p { margin: 0; }
+
+.mt-empty button {
+    min-height: var(--mt-control-h-sm);
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-hint) var(--ui-font);
+    cursor: pointer;
+}
+
+.mt-empty button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
