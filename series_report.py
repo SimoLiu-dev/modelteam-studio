@@ -121,4 +121,4 @@ def download(series, revision, draft):
                 return dict(questions=d["order"],draft=json.loads(z.read("paper/draft.json")))
         return Response(raw,media_type="application/zip")
     except (ValueError,OSError,KeyError) as exc:
-        raise HTTPException(409,"分题证据或总包变化，请重新核验。") from exc
+        raise HTTPException(409,"分题配置、交接、证据或总包变化，请重新核验。") from exc

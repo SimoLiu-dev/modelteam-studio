@@ -125,8 +125,29 @@ class SeriesTests(unittest.TestCase):
             self.assertEqual((self.project/link["source"]).read_bytes(),(self.project/link["input"]).read_bytes())
         self.assertEqual(self.client.get(url+"&draft=true").json()["questions"],["q1","q2"])
         self.assertFalse((self.root/"manuscript.json").exists())
+        config=self.root/"programmer-q1.json"
+        original=config.read_bytes()
+        config.write_text(json.dumps(dict(json.loads(original),revision=2)))
+        self.assertEqual(self.client.get(url).status_code,409)
+        self.assertEqual(self.client.get(url+"&draft=true").status_code,409)
+        config.write_bytes(original)
         (self.project/"results/q1_results.csv").write_text("modified")
         self.assertEqual(self.client.get(url).status_code,409)
+
+    def test_changed_upstream_blocks_resume(self):
+        self.action("start")
+        self.action("pause")
+        self.finish("q1",4)
+        path=self.root/"programmer-q1.json"
+        cfg=json.loads(path.read_bytes())
+        cfg["config"]["goal"]="修改后的验收要求"
+        cfg["revision"]+=1
+        path.write_text(json.dumps(cfg))
+        with self.assertLogs(level="ERROR"):
+            state=self.action("resume")
+        self.assertEqual(state["state"],"需处理")
+        self.assertIn("q1",state["reason"])
+        self.assertEqual(len(self.board.engine.tasks),1)
 
     def test_guards(self):
         self.plan["questions"][1]["depends"]=["q2"]

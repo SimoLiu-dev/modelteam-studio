@@ -100,6 +100,11 @@ class Series:
         info = room_io.read_snapshot(path)
         if info["state"]!="待人工验收":
             raise ValueError(q+" · "+info.get("reason","交付未完成"))
+        # File hashes alone cannot detect edited goals or a revoked model handoff.
+        try:
+            delivery.saved_configuration(self.board,q,self.data["configs"][q]["revision"])
+        except (ValueError,KeyError,OSError) as exc:
+            raise ValueError(q+" 配置或模型交接已变更，请检查后重新建立整题任务。") from exc
         report.result(self.board,task,True)
         return info
 

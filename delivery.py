@@ -14,7 +14,7 @@ Q = re.compile(r"q[1-9][0-9]{0,2}")
 HEADINGS = ("题名","摘要","关键词","分析","假设","符号","建模","检验","局限","结论")
 
 
-def configuration(board, q, revision, extra=()):
+def saved_configuration(board, q, revision):
     path = board.path.parent / f"programmer-{q}.json"
     if not path.is_file() or path.is_symlink():
         raise ValueError("请先保存单方案配置。")
@@ -27,6 +27,11 @@ def configuration(board, q, revision, extra=()):
     ticket = saved.get("model_ticket")
     if ticket and not modeler.matches(modeler.handoff(board,q,ticket,cfg),cfg):
         raise ValueError("模型已变更，请重新审查交接。")
+    return cfg
+
+
+def configuration(board, q, revision, extra=()):
+    cfg = saved_configuration(board,q,revision)
     if extra:
         cfg = programmer.validate(dict(cfg,inputs=list(dict.fromkeys([*cfg["inputs"],*extra])),formula=False))
     state = programmer.inspect_task(board,q,cfg)
