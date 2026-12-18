@@ -17,7 +17,7 @@ INCLUDE_FILES = [
     "code_workspace.py","modeler.py","deep_review.py","model_debate.py","启动建模手模式.bat",
     "bootstrap.py","一键安装.bat","启动聊天室.bat","启动编程手模式.bat","启动团队菜单.bat",
     "环境检测与修复.bat","创建桌面快捷方式.bat",
-    "app.py", "archive.py", "room_io.py", "cooperation.py", "quality.py", "contest.py", "model_board.py", "model_plot.py",
+    "app.py", "archive.py", "room_io.py", "cooperation.py", "quality.py", "contest.py","contest_schedule.py", "model_board.py", "model_plot.py",
     "team_menu.py", "team_roles.py", "start_pair.py", "deepseek_key.py", "model_room.py",
     "solver.py", "programmer.py", "solver-requirements.txt", "model_task.md","plot_example.py",
     "experiments.py", "experiment_plot.py", "repair.py", "demo_experiment.py", "starter.py", "study.py",

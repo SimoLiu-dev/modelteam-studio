@@ -63,6 +63,34 @@
             localDate(plan?plan.deadline*1000:Date.now()+72*3600000));
         end.required=true;
         end.name='deadline';
+        const budgets=add(form,'div','','race-fields race-budgets');
+        function reserve(label,key){
+            const field=input(add(budgets,'label',label),'number',plan?.[key]??1);
+            field.name=key;
+            field.required=true;
+            field.min=1;
+            field.max=10080;
+            field.oninput=()=>field.dataset.custom='1';
+            return field;
+        }
+        const paper=reserve('论文预留 · 分钟','paper_min');
+        const final=reserve('终检预留 · 分钟','final_min');
+        const preview=add(form,'p');
+        function targets(reset=false){
+            const deadline=new Date(end.value).getTime();
+            if(!Number.isFinite(deadline)) {preview.textContent='';return;}
+            const minutes=(deadline-Date.now())/60000;
+            if(reset && !plan){
+                if(!paper.dataset.custom) paper.value=Math.max(1,Math.min(480,Math.round(minutes*.15)));
+                if(!final.dataset.custom) final.value=Math.max(1,Math.min(120,Math.round(minutes*.05)));
+            }
+            const target=deadline-(Number(paper.value)+Number(final.value))*60000;
+            preview.textContent=target<=Date.now()?'预留时间已超过剩余时间，请核对计划。':
+                '建议在 '+localDate(target).replace('T',' ')+' 前完成所有分题复核。';
+        }
+        end.oninput=()=>targets(true);
+        budgets.oninput=()=>targets();
+        targets(true);
         add(form,'h3','分题与依赖');
         add(form,'p',data.started?'已有任务，题目依赖已固定。':'选择题目对应的频道。需要更多分题时，在聊天室新增 q4、q5 等频道。');
         const rows=[];
@@ -70,7 +98,6 @@
         for (const ch of channels){
             const q=plan?.questions.find(item=>item.channel===ch);
             const group=add(form,'fieldset');
-            group.disabled=data.started||false;
             const row=add(group,'div','','race-question');
             const chosen=check(row,channelName(ch),!plan||!!q);
             chosen.name=ch;
@@ -79,6 +106,13 @@
             title.maxLength=300;
             title.setAttribute('aria-label',channelName(ch)+'目标');
             const plot=check(row,'需要绘图',q?.plot??true);
+            const difficulty=add(row,'select');
+            difficulty.setAttribute('aria-label',channelName(ch)+'难度');
+            for(const [index,label] of ['较易','常规','较难'].entries()){
+                add(difficulty,'option',label).value=index+1;
+            }
+            difficulty.value=plan?.difficulty[ch]??2;
+            chosen.disabled=!!data.started;
             const deps=add(group,'div','','race-deps');
             const options=[];
             if(channels.length>1){
@@ -87,15 +121,17 @@
                     options.push([other,check(deps,channelName(other),q?.depends.includes(other)||false)]);
                 }
             }
-            rows.push({ch,chosen,title,plot,options});
+            rows.push({ch,chosen,title,plot,difficulty,options});
         }
         function sync(){
             const enabled=new Set(rows.filter(r=>r.chosen.checked).map(r=>r.ch));
             for(const row of rows){
-                row.title.disabled=row.plot.disabled=!row.chosen.checked;
+                row.difficulty.disabled=!row.chosen.checked;
+                row.title.disabled=row.plot.disabled=!!data.started||!row.chosen.checked;
                 for(const [other,box] of row.options){
-                    box.disabled=!row.chosen.checked||!enabled.has(other);
-                    if(box.disabled) box.checked=false;
+                    const excluded=!row.chosen.checked||!enabled.has(other);
+                    box.disabled=!!data.started||excluded;
+                    if(excluded) box.checked=false;
                 }
             }
         }
@@ -116,6 +152,8 @@
                 depends:r.options.filter(([,el])=>el.checked).map(([other])=>other)
             }));
             load({action:'save',plan:{name:name.value,deadline:Math.floor(new Date(end.value).getTime()/1000),
+                paper_min:Number(paper.value),final_min:Number(final.value),
+                difficulty:Object.fromEntries(rows.filter(r=>r.chosen.checked).map(r=>[r.ch,Number(r.difficulty.value)])),
                 python:python.checked,auto:auto.checked,questions}});
         };
     }
@@ -155,6 +193,48 @@
             start.dataset.launch=node.key;
         }
         if(node.reason) cell.title=node.reason;
+    }
+
+    const when=seconds=>localDate(seconds*1000).slice(5).replace('T',' ');
+    function duration(minutes){
+        const h=Math.floor(minutes/60),m=minutes%60;
+        return (h?h+' 小时':'')+(m?' '+m+' 分':'');
+    }
+    function schedulePanel(data){
+        const {schedule:s,nodes,plan}=data;
+        if(!s || !s.serial_min) return;
+        const panel=add(content,'div','','race-schedule');
+        const row=add(panel,'div','','race-projection');
+        add(row,'strong','赛程'+s.risk,s.risk==='正常'?'':'urgent');
+        add(row,'span','并行约 '+duration(s.parallel_min));
+        if(s.serial_min!==s.parallel_min) add(row,'span','串行约 '+duration(s.serial_min));
+        add(row,'span',s.samples?'按最近 '+s.samples+' 个阶段校准':'按初始耗时估算','race-basis');
+        const dates=add(panel,'div','','race-projection');
+        for(const [stage,label,at,budget] of [['论文','论文',s.paper_at,plan.paper_min],['交付检查','终检',s.final_at,plan.final_min]]){
+            const item=nodes.find(n=>n.stage===stage);
+            const done=item.status==='已通过';
+            const started=['进行中','待处理','已暂停','待复核'].includes(item.status);
+            const late=!started && !done && at<data.now;
+            add(dates,'span',label+(done?'已验收':started?'已启动':'计划 '+when(at)+' 开始')+
+                (done?'':' · 预留 '+duration(budget)),late?'urgent':'');
+        }
+        const first=nodes.find(n=>n.key===s.priority[0]);
+        if(first){
+            const action=first.ready?'优先启动':first.status==='待复核'?'优先验收':first.status==='进行中'?'重点跟踪':'优先处理';
+            const limit=s.stages[first.key].latest_start;
+            const timing=first.ready?(limit<data.now?'，已过建议启动时间':'，建议 '+when(limit)+' 前开始'):'';
+            add(panel,'p',action+'　'+channelName(first.channel)+' · '+first.stage+timing,'race-focus');
+        }
+        const details=add(panel,'details');
+        add(details,'summary','查看关键路径与估算依据');
+        const chain=[...new Set(s.path.map(key=>channelName(key.split('/')[0])))];
+        if(chain.length) add(details,'p','影响论文开工的最长路径　'+chain.join(' → '));
+        add(details,'p','按难度和本场实际耗时估算，耗时系数 '+s.pace.toFixed(2)+'。各分题阶段含 5 分钟人工验收。论文和终检使用预留值，排队、暂停与返工可能延长用时。');
+        for(const key of s.priority){
+            const item=s.stages[key];
+            const [ch,stage]=key.split('/');
+            add(details,'p',channelName(ch)+' · '+stage+'　预计还需 '+duration(item.minutes));
+        }
     }
 
     function draw(data){
@@ -207,11 +287,13 @@
         button(tools,'退出竞赛',()=>{
             if(confirm('退出将移除当前计划，保留任务和复核记录。确认退出？'))load({action:'close'});
         },'race-exit');
+        schedulePanel(data);
         const info=add(content,'p','','race-hint');
         if(data.status==='已完成') info.textContent='全部阶段已通过人工验收，请核对交付清单。';
         else if(plan.paused || data.status==='已截止') info.textContent='已停止派发新阶段，当前任务按原预算执行。';
         else {
-            const ready=nodes.filter(n=>n.ready).map(n=>channelName(n.channel)+' · '+n.stage);
+            const ready=nodes.filter(n=>n.ready).sort((a,b)=>data.schedule.priority.indexOf(a.key)-data.schedule.priority.indexOf(b.key))
+                .map(n=>channelName(n.channel)+' · '+n.stage);
             const review=nodes.filter(n=>n.status==='待复核').length;
             info.textContent=(ready.length?'可启动　'+ready.join('、'):'')+
                 (review?'　待验收 '+review+' 项':'') || '在驾驶舱查看正在执行的任务。';
@@ -231,7 +313,8 @@
         for(const q of plan.questions){
             const steps=nodes.filter(n=>n.channel===q.channel);
             const depends=q.depends.length?'前置　'+q.depends.map(channelName).join('、'):'可独立推进';
-            line(channelName(q.channel)+(q.title?'　'+q.title:''),depends,steps);
+            const difficulty=['','较易','常规','较难'][plan.difficulty[q.channel]];
+            line(channelName(q.channel)+(q.title?'　'+q.title:''),difficulty+' · '+depends,steps);
         }
         line('整篇论文与交付','所有分题复核通过后汇总',nodes.slice(-2));
         const evidence=add(content,'details','','race-evidence');

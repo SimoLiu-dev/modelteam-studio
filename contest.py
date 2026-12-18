@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 
+import contest_schedule
 import quality
 import room_io
 import team_roles
@@ -66,7 +67,8 @@ def validate(data, channels):
     if any(not selected.issuperset(item["depends"]) for item in clean):
         raise ValueError("前置题目必须包含在计划内")
     graph(clean)
-    return dict(name=name.strip(), deadline=deadline, questions=clean, auto=data["auto"], python=data["python"])
+    return dict(name=name.strip(), deadline=deadline, questions=clean, auto=data["auto"],
+                python=data["python"], **contest_schedule.settings(data, clean, time.time()))
 
 
 class Contest:
@@ -76,6 +78,8 @@ class Contest:
         self.channels = channels
         self.path = board.path.parent/"contest.json"
         self.plan = room_io.read_snapshot(self.path) if self.path.exists() else None
+        if self.plan:
+            self.plan.update(contest_schedule.settings(self.plan, self.plan["questions"], self.path.stat().st_mtime))
 
     def _check(self, revision):
         current = self.plan["revision"] if self.plan else None
@@ -180,6 +184,7 @@ class Contest:
                 status = "已暂停"
             tasks = [t for t in self.engine.tasks.values() if (t.get("source") or {}).get("contest")==self.plan["id"]]
             result.update(nodes=list(nodes.values()), passed=passed, status=status,
+                          schedule=contest_schedule.forecast(self.plan, nodes, self.engine.tasks, result["now"]),
                           started=bool(tasks), used=sum(t["used"] for t in tasks),
                           evidence=sorted({path for key,row in rows.items()
                                            if nodes[key]["status"]=="已通过" for path in row["evidence"]}))
@@ -210,6 +215,7 @@ class Contest:
         source = dict(contest=self.plan["id"], node=key, parents=parents, files=sorted(files),
                       stage="竞赛计划", revision=1, uid=f"{self.plan['id']}:{key}:{expected}")
         ch, stage = item["channel"], item["stage"]
+        source["difficulty"] = self.plan["difficulty"].get(ch, 2)
         questions = [q["channel"]+" "+q["title"] for q in self.plan["questions"]
                      if ch in ("general",q["channel"])]
         python = stage == "求解" and self.plan["python"]
@@ -278,7 +284,9 @@ class Contest:
         started, warnings = [], []
         with self.engine.lock:
             nodes, _ = self._nodes(self.board.view()["rows"])
-            for item in nodes.values():
+            schedule = contest_schedule.forecast(self.plan, nodes, self.engine.tasks, time.time())
+            for key in schedule["priority"]:
+                item = nodes[key]
                 if source["node"] not in item["requires"] or item["uid"] or not item["ready"]:
                     continue
                 try:

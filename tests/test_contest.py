@@ -74,6 +74,8 @@ class ContestTests(unittest.TestCase):
         self.assertEqual(self.race.view()["passed"],9)
         self.assertEqual(self.race.view()["status"],"已完成")
         report = self.race.view(verify=True)
+        self.assertEqual(report["schedule"]["risk"], "已完成")
+        self.assertEqual(report["schedule"]["priority"], [])
         self.assertEqual(len(report["records"]), 9)
         self.assertEqual(len(report["records"]["q1/求解"]["evidence"]["q1.csv"]), 64)
         self.board.store.clear(channel="general")
@@ -202,3 +204,70 @@ mp.publish(fig,'result_q1_flow',claim='Demand increases',note='Hourly forecast',
         self.assertEqual(self.race.view(verify=True)["passed"],7)
         (self.project/"figures/result_q1_flow.csv").write_text("modified",encoding="utf8")
         self.assertEqual(self.race.view(verify=True)["passed"],3)
+
+    def test_schedule_priority_and_live_tuning(self):
+        self.create({"q1":[], "q2":[]}, auto=True)
+        self.race.configure(dict(self.race.plan, difficulty={"q1":1,"q2":3},
+                                 paper_min=15, final_min=8), self.race.plan["revision"])
+        uid=self.launch("general/审题")
+        result=self.finish(uid)
+        self.assertEqual(result["started"], ["q2/建模", "q1/建模"])
+        first=self.race.view()["schedule"]
+        self.assertEqual(first["paper_at"], self.race.plan["deadline"]-23*60)
+        self.assertEqual(first["final_at"], self.race.plan["deadline"]-8*60)
+        self.assertEqual(first["risk"], "紧急")
+        self.assertEqual(first["priority"][0], "q2/建模")
+        self.race.configure(dict(self.race.plan,difficulty={"q1":3,"q2":1}),self.race.plan["revision"])
+        self.reload()
+        self.assertEqual(self.race.view()["schedule"]["priority"][0], "q1/建模")
+        self.assertEqual(len(self.engine.tasks),3)
+
+    def test_schedule_chain_and_sampling(self):
+        self.create({"q1":[], "q2":[], "q3":["q2"]})
+        uid=self.launch("general/审题")
+        self.finish(uid)
+        initial=self.race.view()["schedule"]
+        self.assertEqual(initial["priority"][0],"q2/建模")
+        self.assertEqual(initial["path"], ["q2/建模","q2/求解","q2/复核","q3/建模","q3/求解","q3/复核"])
+        self.assertLess(initial["parallel_min"],initial["serial_min"])
+        self.engine.tasks[uid]["started"]-=3600
+        adjusted=self.race.view()["schedule"]
+        self.assertGreater(adjusted["parallel_min"],initial["parallel_min"])
+        self.assertGreater(adjusted["pace"],initial["pace"])
+        self.race.update("pause",self.race.plan["revision"])
+        self.assertEqual(self.race.view()["schedule"]["priority"],[])
+
+    def test_schedule_legacy_and_validation(self):
+        self.create()
+        for key in ("paper_min","final_min","difficulty"):
+            self.race.plan.pop(key,None)
+        self.race._save(self.race.plan)
+        self.reload()
+        self.assertGreater(self.race.plan["paper_min"],0)
+        for changes in (dict(difficulty={"q1":True}),dict(difficulty={"q3":2}),
+                        dict(difficulty={"q2":4}),dict(final_min=-1),dict(paper_min=0.5)):
+            with self.assertRaises(ValueError):
+                self.race.configure(dict(self.race.plan, **changes),self.race.plan["revision"])
+
+    def test_tight_deadline_prioritizes_review_and_respects_cutoff(self):
+        self.create({"q1":[], "q2":[]})
+        now=int(time.time())
+        self.race.configure(dict(self.race.plan,deadline=now+24*3600,
+                                 difficulty={"q1":1,"q2":3}),self.race.plan["revision"])
+        self.finish(self.launch("general/审题"))
+        uid=self.launch("q1/建模")
+        for text in ("@codex-2 复算","已复算","已通过独立复算"):
+            step=self.engine.tasks[uid]["steps"][0]
+            self.engine.claim(step["agent"],step["key"])
+            self.engine.post(step["agent"],"q1",step["key"],text)
+        before=self.race.view()["schedule"]
+        self.assertEqual(before["risk"],"正常")
+        self.assertEqual(before["priority"][0],"q2/建模")
+        with patch("contest.time.time",return_value=now+24*3600-60*before["parallel_min"]):
+            tight=self.race.view()["schedule"]
+            self.assertEqual(tight["risk"],"偏紧")
+            self.assertEqual(tight["priority"][0],"q1/建模")
+        with patch("contest.time.time",return_value=now+24*3600):
+            closed=self.race.view()["schedule"]
+            self.assertEqual(closed["risk"],"已截止")
+            self.assertFalse(closed["priority"])
