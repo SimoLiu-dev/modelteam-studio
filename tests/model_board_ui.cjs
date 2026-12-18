@@ -8,7 +8,7 @@ w.HTMLDialogElement.prototype.showModal=function(){ this.open=true; };
 w.HTMLDialogElement.prototype.close=function(){ this.open=false; };
 w.activeChannel='q1';
 w.switchChannel = ch=> w.activeChannel=ch;
-w.confirm=()=>true;
+w.mtConfirm=async()=>true;
 const row={uid:'first',stage:'建模',channel:'q1',status:'待复核',request:1,summary:'last',message:5,
   text:'【阶段汇总】<img src=x> @codex-1 $x^2$',responses:['codex-1','codex-2'],evidence:{},changed:[],note:'',revision:0};
 let saved, handoff, failures=[];
@@ -41,14 +41,14 @@ const click=label=>{
   click('确认通过');await tick();
   assert.deepEqual(saved.files,['results/q1.csv']);
   assert.equal(saved.note,'与基线一致');
-  click('交接到总控台');
+  click('交接到总控台');await tick();
   assert.equal(w.activeChannel,'general');
   assert.equal(d.querySelector('#input').value.match(/@/g).length,1);
   assert.match(d.querySelector('#input').value,/与基线一致/);
   d.querySelector('#mm-open').click();await tick();
   d.querySelector('#mm-board textarea').value='请核验误差';
   click('记录返工意见');await tick();
-  click('返工草稿');
+  click('返工草稿');await tick();
   assert.equal(w.activeChannel,'q1');
   assert.match(d.querySelector('#input').value,/请核验误差/);
   row.stage='求解';
@@ -62,7 +62,7 @@ const click=label=>{
   row.task_id='abcdef0123456789abcd';
   row.run_args="q1 --seed 17 --timeout 60 --input 'inputs/x.csv'";
   d.querySelector('#mm-open').click();await tick();
-  click('返工草稿');
+  click('返工草稿');await tick();
   assert.match(d.querySelector('#input').value,/^@claude 【q1 · 求解】【Python复现】【编程手·abcdef0123456789abcd】/);
   assert.ok(d.querySelector('#input').value.includes('【运行参数】'+row.run_args+'\n'));
   delete row.task_id;delete row.run_args;
@@ -91,7 +91,7 @@ const click=label=>{
   row.status='进行中';row.summary='';row.text='';
   failures=[{id:'x',agent:'codex-2',channel:'q1',reason:'超时',time:42}];
   d.querySelector('#mm-open').click();await tick();
-  click('队长接管草稿');
+  click('队长接管草稿');await tick();
   assert.match(d.querySelector('#input').value,/^@claude .*接管未完成任务.*codex-2/);
   assert.ok(d.querySelector('#input').value.includes('【结果指纹·'+row.plot_hash+'】'));
   assert.equal(d.querySelector('#input').value.match(/@/g).length,1);

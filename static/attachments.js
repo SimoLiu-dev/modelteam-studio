@@ -64,7 +64,7 @@ async function downloadAttachment(event, link) {
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
-        alert(error.message);
+        window.mtToast(error.message, 'error');
     }
 }
 

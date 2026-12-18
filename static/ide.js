@@ -169,8 +169,8 @@ window.codeWorkspace = function (box, question) {
         tabs.set(key,t);
         session.on('change',()=>{t.version++;status();});
         button.onclick=()=>activate(t);
-        close.onclick=()=>{
-            if (t.saving || (dirty(t) && !confirm('放弃 '+name+' 未保存的更改？'))) return;
+        close.onclick=async ()=>{
+            if (t.saving || (dirty(t) && !await window.mtConfirm('放弃 '+name+' 未保存的更改？'))) return;
             tabs.delete(key);
             tab.remove();
             if (t===current) {
@@ -239,7 +239,7 @@ window.codeWorkspace = function (box, question) {
     $('refresh').onclick=()=>refresh();
     $('reload').onclick=async()=>{
         const t=current;
-        if(!t || t.saving || (dirty(t) && !confirm('重新载入会丢弃 '+t.name+' 未保存的更改，是否继续？'))) return;
+        if(!t || t.saving || (dirty(t) && !await window.mtConfirm('重新载入会丢弃 '+t.name+' 未保存的更改，是否继续？'))) return;
         const version=t.version, revision=t.revision;
         try {
             const data=await api('files',{action:'read',path:t.name});
@@ -511,5 +511,9 @@ window.codeWorkspace = function (box, question) {
     }
     $('code').onclick=()=>view(true);
     $('experiment').onclick=$('lab').onclick=()=>view(false);
-    return {open:transfer=>view(!transfer), switchQuestion:()=>{if(!root.hidden) openQuestion();}};
+    return {
+        open: transfer => view(!transfer),
+        switchQuestion: () => { if (!root.hidden) openQuestion(); },
+        setTheme: dark => { if (editor) editor.setTheme(dark ? 'ace/theme/tomorrow_night' : 'ace/theme/textmate'); }
+    };
 };

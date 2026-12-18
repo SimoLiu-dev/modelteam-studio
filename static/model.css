@@ -13,7 +13,7 @@ body[data-model-room] .channel-add {opacity:1}
 #model-panel strong {font-size:12px;color:var(--text-dim);font-weight:500;padding:0 12px 8px;letter-spacing:.08em}
 #model-panel button,#model-panel summary {
     display:flex;align-items:center;gap:12px;color:var(--text-muted);font:inherit;cursor:pointer;
-    background:transparent;border:1px solid transparent;border-radius:9px;padding:9px 12px;text-align:left;
+    background:transparent;border:1px solid transparent;border-radius:var(--mt-radius-control);padding:9px 12px;text-align:left;
 }
 #model-panel>button {font-weight:500;color:var(--text)}
 #model-panel>button::before,#model-panel summary::before,#md-title::before {
@@ -35,6 +35,13 @@ body[data-model-room] .channel-add {opacity:1}
 #model-panel button[data-progress]:not([data-progress=""])::after {content:"";width:7px;height:7px;margin-left:auto;border-radius:50%;background:var(--warning)}
 #model-panel button[data-progress="ok"]::after {background:var(--success)}
 #model-panel button[data-progress="risk"]::after {background:var(--danger)}
+#model-panel .mm-steps {position:relative;display:flex;flex-direction:column;gap:4px}
+#model-panel .mm-steps::before {content:"";position:absolute;left:21px;top:14px;bottom:14px;width:1px;background:var(--border-strong);pointer-events:none}
+#model-panel .mm-steps button {position:relative;z-index:1}
+#model-panel .mm-steps button::before {background:var(--bg-subtle);-webkit-mask:none;mask:none}
+#model-panel .mm-steps button:hover::before {background:var(--accent-soft)}
+#model-panel .mm-steps button[aria-current="step"] {color:var(--accent);background:var(--accent-soft);font-weight:600}
+#model-panel .mm-steps button[data-stage-state="done"]::before {content:"✓";color:var(--success);font-weight:600}
 @media(min-width:961px){
     body[data-model-room] #app {
         display:grid;grid-template-columns:clamp(206px,16vw,254px) minmax(0,1fr);
@@ -53,6 +60,9 @@ body[data-model-room] .channel-add {opacity:1}
 @media(max-width:960px){
     #model-panel {padding:6px 10px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;flex:none;background:var(--bg);border:0;border-bottom:1px solid var(--border)}
     #model-panel .mm-actions {grid-column:1/-1;flex-direction:row;margin:0;padding:0;border:0;overflow:auto;scrollbar-width:thin}
+    #model-panel .mm-steps {flex-direction:row;flex:1;overflow:auto;scrollbar-width:thin}
+    #model-panel .mm-steps::before {display:none}
+    #model-panel .mm-steps button {flex:1;white-space:nowrap}
     #model-panel strong,#model-panel .mm-actions button::before {display:none}
     #model-panel button {font-size:13px;gap:6px;padding:6px;justify-content:center;background:var(--bg-subtle)}
     #model-panel .mm-actions button {flex:1;white-space:nowrap;background:transparent;padding:4px 7px}
@@ -68,21 +78,13 @@ body[data-model-room] .channel-add {opacity:1}
     #model-panel button {font-size:12px;padding-inline:2px}
 }
 
-.mm-welcome {display:none;text-align:center;min-height:100%;align-items:center;justify-content:center;flex-direction:column;padding:16px 10px 6vh}
+.mm-welcome {display:none;min-height:100%;align-items:center;justify-content:center;flex-direction:column;padding:12px 12px 3vh}
 #loading-indicator.hidden ~ #messages:empty + .mm-welcome {display:flex}
-.mm-welcome svg {width:min(420px,90%);max-height:19dvh}
-.mm-welcome h2 {font-size:clamp(22px,2vw,29px);font-weight:600;letter-spacing:.03em}
-.mm-welcome p {font-size:14px;line-height:1.8;color:var(--text-dim);margin:12px 0 24px}
-.mm-welcome button {font:500 14px var(--ui-font);border-radius:9px;cursor:pointer;padding:10px 17px;border:1px solid var(--border-strong);color:var(--text-muted);background:var(--bg);box-shadow:var(--shadow-sm)}
-.mm-welcome button:first-child {background:var(--accent);color:white;border-color:var(--accent);margin-right:10px}
-.mm-welcome button:hover {border-color:var(--accent);box-shadow:var(--shadow-md)}
 @media(max-width:560px),(max-height:620px){
     .mm-welcome {padding-block:6px}
-    .mm-welcome p {font-size:13px;margin:8px 0 16px}
-    .mm-welcome button {padding:8px 12px;font-size:13px}
 }
 
-#mm-board { margin:auto; width:min(1040px,94vw); padding:0; border:1px solid var(--border-strong); border-radius:15px; background:var(--bg-header); color:var(--text-muted); font:14px/1.6 var(--ui-font); }
+#mm-board { margin:auto; width:min(1200px,94vw); padding:0; border:1px solid var(--border-strong); border-radius:var(--mt-radius-dialog); background:var(--bg-header); color:var(--text-muted); font:14px/1.6 var(--ui-font); }
 #mm-board::backdrop { background:var(--bg-overlay); }
 #mm-board .mb-head,#mm-board .mb-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 #mm-board .mb-head { background:var(--bg-msg-hover); padding:14px 18px; }
@@ -95,7 +97,7 @@ body[data-model-room] .channel-add {opacity:1}
 #mm-board .risk { color:var(--danger); }
 #mm-board .wait,#mb-notice { color:var(--warning); }
 #mb-notice { padding:0 18px; margin:9px 0; font-size:13px; }
-#mm-board .mb-muted { font-size:12px; color:var(--text-dim); margin:6px 0; }
+#mm-board .mb-muted { font-size:13px; color:var(--text-dim); margin:6px 0; }
 #mm-board button { border:1px solid var(--border-strong); background:var(--bg-subtle); cursor:pointer; border-radius:7px; padding:6px 10px; color:inherit; font:inherit; font-size:13px; }
 #mm-board nav button { display:flex; justify-content:space-between; width:100%; margin-bottom:4px; }
 #mm-board button:is(.selected,.approve,:hover) { border-color:var(--accent); background:var(--accent-soft); }
@@ -109,3 +111,7 @@ body[data-model-room] .channel-add {opacity:1}
 
 #mm-board .mb-solver { padding:12px; margin:12px 0; background:var(--bg-subtle); border:1px solid var(--border); border-radius:8px; }
 #mm-board .mb-solver code { display:block; font-size:12px; overflow-wrap:anywhere; user-select:all; background:var(--bg); padding:7px; margin-top:7px; }
+
+/* 默认收起上游高级面板（任务看板 / 协作规则 / 置顶消息 / 结构化会话），在「设置 → 高级功能」里可显示。 */
+body[data-model-room]:not(.show-advanced) :is(#jobs-toggle,#rules-toggle,#pins-toggle,#session-launch-btn) {display:none}
+body[data-model-room]:not(.show-advanced) :is(#jobs-panel,#rules-panel,#pins-panel,#session-bar,#channel-sidebar) {display:none}

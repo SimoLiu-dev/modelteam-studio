@@ -27,7 +27,7 @@
             if(stage && item.agent!=='claude') button(line,'队长接管草稿',()=>draft(stage,'接管',item));
             for(const [action,label] of [['retry','重新唤醒'],['discard','已接管，移除记录']]) {
                 button(line,label,async()=>{
-                    if(loading || !confirm(action==='retry'?'将按频道最新上下文重新唤醒，可能重复工作并产生费用。已检查现有交付？':'确认移除这条失败记录？')) return;
+                    if(loading || !await window.mtConfirm(action==='retry'?'将按频道最新上下文重新唤醒，可能重复工作并产生费用。已检查现有交付？':'确认移除这条失败记录？')) return;
                     try {
                         const res=await fetch('/api/model-recovery',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id:item.id,action})});
                         if(!res.ok) throw Error();
@@ -57,6 +57,14 @@
         return btn;
     };
     const tone = s => s==='已通过' ? 'ok' : ['文件变动','待返工','待处理','已终止','已暂停'].includes(s) ? 'risk' : 'wait';
+    const chipIcon = {ok:'✓', risk:'!', wait:'◷', info:'●', idle:'○'};
+    const chipTone = s => s==='已通过' ? 'ok' :
+        ['文件变动','待返工','待处理','已终止','已暂停'].includes(s) ? 'risk' :
+        s==='进行中' ? 'info' : s==='未开始' ? 'idle' : 'wait';
+    const chip = (parent, status) => {
+        const kind = chipTone(status);
+        return create(parent, 'span', chipIcon[kind]+' '+status, 'mt-chip mt-chip-'+kind);
+    };
     function badge() {
         const count = state.rows.filter(r=>r.status!=='已通过' && r.status!=='进行中').length;
         open.textContent = '进度与复核' + (count ? ' · '+count : '')+(state.failures?.length?' · '+state.failures.length+' 项失败':'');
@@ -66,17 +74,17 @@
             btn.title = (row ? row.status+' · ' : '') + '填入任务草稿';
         });
     }
-    window.modelReviewWarning = (ch, stage) => {
+    window.modelReviewWarning = async (ch, stage) => {
         const rows = state.rows.filter(r=>r.channel===ch);
-        if (rows.some(r=>r.status==='进行中')) return confirm('本频道还有任务未收到阶段汇总。继续填入新草稿？');
+        if (rows.some(r=>r.status==='进行中')) return await window.mtConfirm('本频道还有任务未收到阶段汇总。继续填入新草稿？');
         const invalid = rows.filter(r=>r.status!=='已通过' && navStages.indexOf(r.stage)<navStages.indexOf(stage));
-        if (invalid.length) return confirm(invalid.map(r=>r.stage+'：'+r.status).join('\n')+'\n建议先检查上游结果。仍要填入草稿？');
+        if (invalid.length) return await window.mtConfirm(invalid.map(r=>r.stage+'：'+r.status).join('\n')+'\n建议先检查上游结果。仍要填入草稿？');
         return true;
     };
-    function draft(row, mode, failure) {
-        if (dirty && !confirm('复核意见尚未保存，仍要离开？')) return;
+    async function draft(row, mode, failure) {
+        if (dirty && !await window.mtConfirm('复核意见尚未保存，仍要离开？')) return;
         const ch = mode==='交接' ? 'general' : row.channel;
-        if (input.value.trim() && !confirm('替换当前未发送的草稿？')) return;
+        if (input.value.trim() && !await window.mtConfirm('替换当前未发送的草稿？')) return;
         if (window.activeChannel!==ch) window.switchChannel(ch);
         if (window.activeChannel!==ch) {
             notice.textContent='频道不存在，请刷新。';
@@ -166,14 +174,15 @@
             for (const stage of navStages) {
                 const r=state.rows.find(x=>x.channel===ch && x.stage===stage);
                 if (!r) continue;
-                const btn=button(nav,r.stage,()=>{
-                    if (dirty && !confirm('切换会丢弃未保存的复核意见，继续？')) return;
+                const btn=button(nav,r.stage,async ()=>{
+                    if (dirty && !await window.mtConfirm('切换会丢弃未保存的复核意见，继续？')) return;
                     selected=r.uid;render();
                 },r===row?'selected':'');
-                create(btn,'span',r.status,tone(r.status));
+                chip(btn,r.status);
             }
         }
-        create(detail,'h3',(names[row.channel]||row.channel)+' / '+row.stage+' · '+row.status);
+        const heading=create(detail,'h3',(names[row.channel]||row.channel)+' / '+row.stage+' ');
+        chip(heading,row.status);
         create(detail,'p','任务 #'+row.request+'　已发言：'+(row.responses.join('、')||'暂无')+
             (row.reviewed?'　复核于 '+row.reviewed:''),'mb-muted');
         if (row.quality) {
@@ -265,8 +274,8 @@
         if (row.changed.length) create(detail,'p','与复核时不同或已缺失：'+row.changed.join('、'),'risk');
         const tools = create(detail,'div','','mb-tools');
         if (row.contest) {
-            button(tools,'竞赛进度',()=>{
-                if(dirty&&!confirm('复核意见尚未保存，仍要离开？')) return;
+            button(tools,'竞赛进度',async ()=>{
+                if(dirty&&!await window.mtConfirm('复核意见尚未保存，仍要离开？')) return;
                 dialog.close();
                 window.openContest();
             });
@@ -324,7 +333,7 @@
             button(decisions,'交接并启动'+row.next_stage,async()=>{
                 if (loading) return;
                 if (dirty) {notice.textContent='请先保存修改后的复核意见。';return;}
-                if (!confirm('按当前预算启动「'+row.next_stage+'」并唤醒总控？')) return;
+                if (!await window.mtConfirm('按当前预算启动「'+row.next_stage+'」并唤醒总控？')) return;
                 loading=true;
                 try {await handoff(row,row.revision);}
                 catch(err){notice.textContent=err.message;return;}
@@ -339,8 +348,8 @@
             const startNext=decision==='通过' && auto?.checked;
             const question=row.contest_auto?'确认验收并派发新解锁的竞赛阶段？':startNext?'确认验收并按当前预算启动「'+row.next_stage+'」？':'确认已人工核验该阶段及所选文件？';
             const repeat=row.contest && row.status==='已通过';
-            if (repeat && !confirm('更新这次验收会使依赖它的旧成果失效，相关阶段需要重新执行。继续？')) return;
-            if (!repeat && decision==='通过' && !confirm(question)) return;
+            if (repeat && !await window.mtConfirm('更新这次验收会使依赖它的旧成果失效，相关阶段需要重新执行。继续？')) return;
+            if (!repeat && decision==='通过' && !await window.mtConfirm(question)) return;
             let warning='';
             loading=true;
             try {
@@ -397,11 +406,11 @@
         refresh(true);
     };
     open.onclick=()=>window.openModelBoard(window.activeChannel,null);
-    dialog.querySelector('#mb-refresh').onclick=()=>{
-        if (!dirty || confirm('刷新会丢弃未保存的修改，继续？')) refresh(true,true);
+    dialog.querySelector('#mb-refresh').onclick=async ()=>{
+        if (!dirty || await window.mtConfirm('刷新会丢弃未保存的修改，继续？')) refresh(true,true);
     };
-    dialog.querySelector('#mb-close').onclick=()=>{if(!dirty||confirm('放弃未保存的复核意见？')) dialog.close();};
-    dialog.oncancel=e=>{if(dirty&&!confirm('放弃未保存的复核意见？'))e.preventDefault();};
+    dialog.querySelector('#mb-close').onclick=async ()=>{if(!dirty||await window.mtConfirm('放弃未保存的复核意见？')) dialog.close();};
+    dialog.oncancel=e=>{e.preventDefault();dialog.querySelector('#mb-close').click();};
     dialog.querySelector('#mb-export').onclick=()=>{
         const a=document.createElement('a');
         const url=URL.createObjectURL(new Blob([JSON.stringify({exported:new Date().toISOString(),rows:state.rows},null,2)],{type:'application/json'}));

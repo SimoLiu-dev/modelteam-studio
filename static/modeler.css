@@ -12,7 +12,7 @@
 #md-room header strong {font-size:20px;letter-spacing:.02em;margin-right:12px;display:flex;align-items:center;gap:10px}
 #md-room strong {color:var(--text)}
 #md-room header button {margin-left:auto}
-#md-room #md-version {color:var(--text-dim);margin-left:5px}
+#md-room #md-version {margin-left:5px}
 #md-room #md-status {flex:1;min-width:125px;overflow-wrap:anywhere;color:var(--warning)}
 #md-room :is(#md-status,#md-version,small) {font-size:13px}
 #md-room small {display:block;line-height:1.7;margin:8px 0;color:var(--text-dim)}
@@ -85,7 +85,6 @@
 #md-room footer {border-top:1px solid var(--border)}
 @media(max-width:800px){
     #md-room {width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border:none;border-radius:0;font-size:14px}
-    #md-room #md-version {display:none}
     #md-room header strong {font-size:16px;margin-right:0}
     #md-room header :is(button,select) {padding:6px 8px;font-size:13px}
     #md-room nav {display:grid;grid-template-columns:1fr 1fr;padding:0;gap:0}

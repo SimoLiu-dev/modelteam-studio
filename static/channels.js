@@ -64,14 +64,16 @@ function renderChannelTabs() {
 
             const editBtn = document.createElement('button');
             editBtn.className = 'ch-edit-btn';
-            editBtn.title = 'Rename';
+            editBtn.title = '重命名';
+            editBtn.setAttribute('aria-label', '重命名频道');
             editBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M11.5 2.5l2 2L5 13H3v-2L11.5 2.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
             editBtn.onclick = (e) => { e.stopPropagation(); showChannelRenameDialog(name); };
             actions.appendChild(editBtn);
 
             const delBtn = document.createElement('button');
             delBtn.className = 'ch-delete-btn';
-            delBtn.title = 'Delete';
+            delBtn.title = '删除';
+            delBtn.setAttribute('aria-label', '删除频道');
             delBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4v8.5h6V4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
             delBtn.onclick = (e) => { e.stopPropagation(); deleteChannel(name); };
             actions.appendChild(delBtn);
@@ -138,15 +140,18 @@ function renderChannelSidebar() {
             actions.className = 'channel-sidebar-row-actions';
 
             const editBtn = document.createElement('button');
-            editBtn.title = 'Rename';
+            editBtn.title = '重命名';
+            editBtn.setAttribute('aria-label', '重命名频道');
             editBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M11.5 2.5l2 2L5 13H3v-2L11.5 2.5z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>';
             editBtn.onclick = (e) => { e.stopPropagation(); _showSidebarRenameDialog(name); };
             actions.appendChild(editBtn);
 
             const delBtn = document.createElement('button');
-            delBtn.title = 'Delete';
+            delBtn.className = 'ch-delete-btn';
+            delBtn.title = '删除';
+            delBtn.setAttribute('aria-label', '删除频道');
             delBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4v8.5h6V4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-            delBtn.onclick = (e) => { e.stopPropagation(); _sidebarConfirmDelete(name, row, label); };
+            delBtn.onclick = (e) => { e.stopPropagation(); deleteChannel(name); };
             actions.appendChild(delBtn);
 
             row.appendChild(actions);
@@ -190,12 +195,12 @@ function _showSidebarRenameDialog(oldName) {
     const confirm = document.createElement('button');
     confirm.className = 'confirm-btn';
     confirm.innerHTML = '&#10003;';
-    confirm.title = 'Rename';
+    confirm.title = '重命名';
     confirm.onclick = () => {
         const newName = input.value.trim().toLowerCase();
         if (!newName || !/^[a-z0-9][a-z0-9\-]{0,19}$/.test(newName)) return;
         if (newName !== oldName) {
-            window.ws.send(JSON.stringify({ type: 'channel_rename', old_name: oldName, new_name: newName }));
+            if (!window.mtSend({type:'channel_rename',old_name:oldName,new_name:newName})) return input.focus();
             if (window.activeChannel === oldName) {
                 window._setActiveChannel(newName);
                 localStorage.setItem('agentchattr-channel', newName);
@@ -209,7 +214,7 @@ function _showSidebarRenameDialog(oldName) {
     const cancel = document.createElement('button');
     cancel.className = 'cancel-btn';
     cancel.innerHTML = '&#10005;';
-    cancel.title = 'Cancel';
+    cancel.title = '取消';
     cancel.onclick = cleanup;
     wrapper.appendChild(cancel);
 
@@ -229,58 +234,6 @@ function _showSidebarRenameDialog(oldName) {
     }
     input.select();
 }
-
-function _sidebarConfirmDelete(name, row, label) {
-    if (name === 'general' || row.classList.contains('confirm-delete')) return;
-    const actions = row.querySelector('.channel-sidebar-row-actions');
-    const originalText = label.textContent;
-    const originalOnclick = row.onclick;
-
-    row.classList.add('confirm-delete');
-    label.textContent = `delete #${name}?`;
-    if (actions) actions.style.display = 'none';
-
-    const confirmBar = document.createElement('span');
-    confirmBar.className = 'channel-sidebar-row-actions';
-    confirmBar.style.display = 'flex';
-
-    const tickBtn = document.createElement('button');
-    tickBtn.title = 'Confirm delete';
-    tickBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-    const crossBtn = document.createElement('button');
-    crossBtn.title = 'Cancel';
-    crossBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-
-    confirmBar.appendChild(tickBtn);
-    confirmBar.appendChild(crossBtn);
-    row.appendChild(confirmBar);
-
-    const revert = () => {
-        row.classList.remove('confirm-delete');
-        label.textContent = originalText;
-        if (actions) actions.style.display = '';
-        confirmBar.remove();
-        row.onclick = originalOnclick;
-        document.removeEventListener('click', outsideClick);
-    };
-
-    tickBtn.onclick = (e) => {
-        e.stopPropagation();
-        revert();
-        window.ws.send(JSON.stringify({ type: 'channel_delete', name }));
-        if (window.activeChannel === name) switchChannel('general');
-    };
-    crossBtn.onclick = (e) => { e.stopPropagation(); revert(); };
-    row.onclick = (e) => { e.stopPropagation(); };
-
-    const outsideClick = (e) => { if (!row.contains(e.target)) revert(); };
-    setTimeout(() => document.addEventListener('click', outsideClick), 0);
-}
-
-// ---------------------------------------------------------------------------
-// Switch / filter
-// ---------------------------------------------------------------------------
 
 function switchChannel(name) {
     if (name === window.activeChannel) return;
@@ -352,7 +305,7 @@ function showChannelCreateDialog() {
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 20;
-    input.placeholder = 'channel-name';
+    input.placeholder = '新频道名';
     wrapper.appendChild(input);
 
     const cleanup = () => { wrapper.remove(); if (addBtn) addBtn.style.display = ''; };
@@ -360,14 +313,14 @@ function showChannelCreateDialog() {
     const confirm = document.createElement('button');
     confirm.className = 'confirm-btn';
     confirm.innerHTML = '&#10003;';
-    confirm.title = 'Create';
+    confirm.title = '创建';
     confirm.onclick = () => { _submitInlineCreate(input, wrapper); if (addBtn) addBtn.style.display = ''; };
     wrapper.appendChild(confirm);
 
     const cancel = document.createElement('button');
     cancel.className = 'cancel-btn';
     cancel.innerHTML = '&#10005;';
-    cancel.title = 'Cancel';
+    cancel.title = '取消';
     cancel.onclick = cleanup;
     wrapper.appendChild(cancel);
 
@@ -387,8 +340,8 @@ function _submitInlineCreate(input, wrapper) {
     const name = input.value.trim().toLowerCase();
     if (!name || !/^[a-z0-9][a-z0-9\-]{0,19}$/.test(name)) return;
     if (window.channelList.includes(name)) { input.focus(); return; }
+    if (!window.mtSend({type:'channel_create',name})) return input.focus();
     window._setPendingChannelSwitch(name);
-    window.ws.send(JSON.stringify({ type: 'channel_create', name }));
     wrapper.remove();
 }
 
@@ -425,12 +378,12 @@ function showChannelRenameDialog(oldName) {
     const confirm = document.createElement('button');
     confirm.className = 'confirm-btn';
     confirm.innerHTML = '&#10003;';
-    confirm.title = 'Rename';
+    confirm.title = '重命名';
     confirm.onclick = () => {
         const newName = input.value.trim().toLowerCase();
         if (!newName || !/^[a-z0-9][a-z0-9\-]{0,19}$/.test(newName)) return;
         if (newName !== oldName) {
-            window.ws.send(JSON.stringify({ type: 'channel_rename', old_name: oldName, new_name: newName }));
+            if (!window.mtSend({type:'channel_rename',old_name:oldName,new_name:newName})) return input.focus();
             if (window.activeChannel === oldName) {
                 window._setActiveChannel(newName);
                 localStorage.setItem('agentchattr-channel', newName);
@@ -444,7 +397,7 @@ function showChannelRenameDialog(oldName) {
     const cancel = document.createElement('button');
     cancel.className = 'cancel-btn';
     cancel.innerHTML = '&#10005;';
-    cancel.title = 'Cancel';
+    cancel.title = '取消';
     cancel.onclick = cleanup;
     wrapper.appendChild(cancel);
 
@@ -470,70 +423,12 @@ function showChannelRenameDialog(oldName) {
 // Delete
 // ---------------------------------------------------------------------------
 
-function deleteChannel(name) {
-    if (name === 'general') return;
-    const tab = document.querySelector(`.channel-tab[data-channel="${name}"]`);
-    if (!tab || tab.classList.contains('confirm-delete')) return;
-
-    const label = tab.querySelector('.channel-tab-label');
-    const actions = tab.querySelector('.channel-tab-actions');
-    const originalText = label.textContent;
-    const originalOnclick = tab.onclick;
-
-    tab.classList.add('confirm-delete');
-    tab.classList.remove('editing');
-    label.textContent = `delete #${name}?`;
-    if (actions) actions.style.display = 'none';
-
-    const confirmBar = document.createElement('span');
-    confirmBar.className = 'channel-delete-confirm';
-
-    const tickBtn = document.createElement('button');
-    tickBtn.className = 'ch-confirm-yes';
-    tickBtn.title = 'Confirm delete';
-    tickBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-
-    const crossBtn = document.createElement('button');
-    crossBtn.className = 'ch-confirm-no';
-    crossBtn.title = 'Cancel';
-    crossBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
-
-    confirmBar.appendChild(tickBtn);
-    confirmBar.appendChild(crossBtn);
-    tab.appendChild(confirmBar);
-
-    const revert = () => {
-        tab.classList.remove('confirm-delete');
-        label.textContent = originalText;
-        if (actions) actions.style.display = '';
-        confirmBar.remove();
-        tab.onclick = originalOnclick;
-        document.removeEventListener('click', outsideClick);
-    };
-
-    tickBtn.onclick = (e) => {
-        e.stopPropagation();
-        revert();
-        window.ws.send(JSON.stringify({ type: 'channel_delete', name }));
-        if (window.activeChannel === name) switchChannel('general');
-    };
-
-    crossBtn.onclick = (e) => {
-        e.stopPropagation();
-        revert();
-    };
-
-    tab.onclick = (e) => { e.stopPropagation(); };
-
-    const outsideClick = (e) => {
-        if (!tab.contains(e.target)) revert();
-    };
-    setTimeout(() => document.addEventListener('click', outsideClick), 0);
+async function deleteChannel(name) {
+    if (name==='general' || !window.channelList.includes(name)) return;
+    if (!await window.mtConfirm('频道「'+name+'」的聊天记录将一并删除，无法恢复。',
+        {title:'删除频道',confirmLabel:'删除'})) return;
+    if (window.channelList.includes(name)) window.mtSend({type:'channel_delete', name});
 }
-
-// ---------------------------------------------------------------------------
-// Sidebar mode toggle + resize grip
-// ---------------------------------------------------------------------------
 
 const SIDEBAR_MODE_KEY = 'agentchattr-channel-sidebar-mode';
 const SIDEBAR_WIDTH_KEY = 'agentchattr-channel-sidebar-w';
@@ -577,12 +472,12 @@ function _updateSupportLabel() {
     if (!label) return;
     const inSidebar = document.body.classList.contains('channels-in-sidebar');
     if (!inSidebar) {
-        label.textContent = ' Support development';
+        label.textContent = ' 支持开发';
         return;
     }
     const panel = document.getElementById('channel-sidebar');
     const w = panel ? panel.offsetWidth : 200;
-    label.textContent = w < 200 ? ' Support' : ' Support development';
+    label.textContent = w < 200 ? ' 支持' : ' 支持开发';
 }
 
 function setupChannelSidebarGrip() {

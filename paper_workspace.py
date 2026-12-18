@@ -307,7 +307,8 @@ def install(app, board):
                     if result["errors"]:
                         raise ValueError(result["errors"][0])
                     return Response(word(board,result,items,profile,draft["log"]),media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                sections = [(key,ENGLISH[key],tip) for key,_,tip in SECTIONS] if profile["style"] == "mcm" else SECTIONS
+                # 大纲始终用中文标题，英文标题作为副标签随数据返回（Word 导出仍按 ENGLISH 输出）。
+                sections = [(key, zh, tip, ENGLISH[key]) for key, zh, tip in SECTIONS]
                 return dict(revision=rev,draft=draft,questions=qs,sections=sections,profile=profile,
                             items=items,notes=notes,compiled=result)
             except (OSError,ValueError,KeyError,TypeError) as exc:

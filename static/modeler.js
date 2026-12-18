@@ -2,38 +2,39 @@
     'use strict';
     const open=document.createElement('button');
     open.id='md-open';
-    open.textContent='建模手辅助';
+    open.textContent='建模手';
     document.getElementById('pg-open').before(open);
     const box=document.createElement('dialog');
     box.id='md-room';
     box.setAttribute('aria-labelledby','md-title');
     box.innerHTML=
-        '<header><strong id="md-title">建模手辅助</strong><select id="md-question" aria-label="小问"></select>'+
-        '<span id="md-version"></span><button id="md-close">返回聊天室</button></header>'+
+        '<header class="mt-dialog-head"><div class="mt-dialog-head-left"><strong id="md-title">建模手</strong><select id="md-question" aria-label="小问"></select></div>'+
+        '<div class="mt-dialog-head-right"><span id="md-version" class="mt-chip mt-chip-idle" role="status"></span>'+
+        '<button id="md-close" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>'+
         '<nav><button data-page="0">01　审题与数据</button><button data-page="1">02　选型与推导</button>'+
         '<button data-page="2">03　审查与交接</button><button data-page="3">04　多模型论证</button></nav>'+
         '<div id="md-body" hidden>'+
-        '<section><div><label>题面摘录<textarea id="md-problem" maxlength="24000" rows="7" placeholder="粘贴题目，按行标出问题一、问题二或 Q1、Q2。"></textarea></label>'+
+        '<section><div><label>题面摘录<textarea id="md-problem" maxlength="24000" rows="5" placeholder="粘贴题目，每个小问另起一行，如“问题一”或“Q1”。"></textarea></label>'+
         '<div class="md-line"><button id="md-read">导入 TXT / MD</button><input id="md-file" type="file" accept=".txt,.md" hidden>'+
-        '<button id="md-analyze" class="md-accent">拆分题目并检查数据</button></div>'+
-        '<small>本地按题号和关键词提取，最多显示 30 问。原文不会自动发送。PDF、Word 请粘贴摘录或交由智能体审题。</small>'+
+        '<button id="md-analyze" class="md-accent">拆分题目并检查数据</button>'+
+        '<small>本地按题号和关键词提取，最多显示 30 问。原文不会自动发送。PDF、Word 请粘贴摘录或交由智能体审题。</small></div>'+
         '<div id="md-parts"></div><h3>本问输入</h3><div id="md-files"></div>'+
         '<label><input id="md-formula" type="checkbox"> 纯公式题，无外部输入</label></div>'+
-        '<aside><h3>任务定义</h3><label>本问目标<textarea id="md-goal" rows="3" maxlength="400" placeholder="要估计、预测或决定什么？"></textarea></label>'+
-        '<label>约束与边界<textarea id="md-constraints" rows="3" maxlength="400" placeholder="变量取值范围、预算、时间边界"></textarea></label>'+
+        '<aside><h3>任务定义</h3><label>本问目标<textarea id="md-goal" rows="2" maxlength="400" placeholder="要估计、预测或决定什么？"></textarea></label>'+
+        '<label>约束与边界<textarea id="md-constraints" rows="2" maxlength="400" placeholder="变量取值范围、预算、时间边界"></textarea></label>'+
         '<label>交付要求<textarea id="md-output" rows="2" maxlength="200" placeholder="结论类型、表格或图形"></textarea></label>'+
-        '<h3>输入抽查</h3><div id="md-data"></div></aside></section>'+
+        '<div id="md-sample" hidden><h3>输入抽查</h3><div id="md-data"></div></div></aside></section>'+
         '<section hidden><div><h3>候选方案</h3><div id="md-rec"></div>'+
         '<label>问题类型<select id="md-family"></select></label><div id="md-options"></div>'+
-        '<div class="md-pair"><label>基线标识<input id="md-baseline" maxlength="20"></label>'+
-        '<label>候选标识 · 可留空<input id="md-candidate" maxlength="20"></label>'+
-        '<label>主指标<input id="md-metric" maxlength="20"></label><label>评价方向<select id="md-direction">'+
+        '<div class="md-pair"><label>基线标识<input id="md-baseline" maxlength="20" placeholder="例 last"></label>'+
+        '<label>候选标识 · 可留空<input id="md-candidate" maxlength="20" placeholder="例 trend"></label>'+
+        '<label>主指标<input id="md-metric" maxlength="20" placeholder="例 mae"></label><label>评价方向<select id="md-direction">'+
         '<option value="min">越小越好</option><option value="max">越大越好</option></select></label></div>'+
         '<small>标识用小写字母开头。留空候选时转为单方案求解。建议不代表已验证的优劣。</small>'+
-        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300"></textarea></label>'+
-        '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300"></textarea></label></div>'+
-        '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="写明假设、依据与反例"></textarea></label>'+
-        '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="直接写公式，无需美元符号"></textarea></label>'+
+        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300" placeholder="例 趋势与季节项互补"></textarea></label>'+
+        '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300" placeholder="例 固定 14 天滚动窗口"></textarea></label></div>'+
+        '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="例 日需求近似周期稳定"></textarea></label>'+
+        '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="例 y_t=y_{t-7}"></textarea></label>'+
         '<div id="md-preview"></div><div class="md-line"><button id="md-copy">复制 LaTeX</button><button id="md-add">＋ 添加符号</button></div>'+
         '<h3>符号表</h3><div id="md-symbols"></div><small>每问最多 40 项。无量纲填 1。渲染仅检查语法，量纲和推导需另行核对。</small></aside></section>'+
         '<section hidden><div><h3>深度审查</h3>'+
@@ -55,14 +56,40 @@
         '<section hidden id="md-debate"><div><h3>独立提案与交叉评分</h3>'+
         '<div id="md-debate-status" aria-live="polite"></div><div class="md-pair">'+
         '<label>入选候选数<select id="md-top"><option value="1">前 1 案</option><option value="2">前 2 案</option></select></label>'+
-        '<label>每方案重复轮数<input id="md-repeats" type="number" min="2" max="10" step="1" value="3" required></label></div>'+
+        '<label>每方案重复轮数<input id="md-repeats" type="number" min="2" max="10" step="1" value="3" placeholder="例 3" required></label></div>'+
         '<div class="md-line"><button id="md-debate-start" class="md-accent">启动论证与实验</button>'+
         '<button id="md-debate-stop" hidden>停止</button></div><div id="md-debate-plans"></div></div>'+
         '<aside><h3>编程实验</h3><div id="md-debate-run"></div><div class="md-line">'+
         '<button id="md-debate-verify" hidden>核验回执</button><button id="md-debate-retry" hidden>重派实验</button></div></aside></section></div>'+
-        '<footer><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
-        '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></footer>';
+        '<footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="md-back">返回聊天室</button>'+
+        '<button id="md-next-workspace">打开编程手</button></div>'+
+        '<div class="mt-dialog-foot-right"><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
+        '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></div></footer>';
     document.body.append(box);
+    function iconifyHints(root) {
+        let index = 0;
+        for (const small of Array.from(root.querySelectorAll('small'))) {
+            const text = small.textContent.trim();
+            if (!text) continue;
+            const wrap = document.createElement('span');
+            wrap.className = 'mt-info-wrap';
+            const info = document.createElement('button');
+            info.type = 'button';
+            info.className = 'mt-info';
+            info.textContent = '?';
+            info.title = text;
+            info.setAttribute('aria-label', '关于：' + text.split(/[，。；\n]/)[0].slice(0, 24));
+            const tip = document.createElement('span');
+            tip.className = 'mt-tip';
+            tip.id = 'mt-tip-md-' + (++index);
+            tip.hidden = true;
+            tip.textContent = text;
+            info.setAttribute('aria-describedby', tip.id);
+            wrap.append(info, tip);
+            small.replaceWith(wrap);
+        }
+    }
+    iconifyHints(box);
     const $=key=>document.getElementById('md-'+key);
     const all=selector=>Array.from(box.querySelectorAll(selector));
     const qs=()=> (window.channelList||[]).filter(q=>/^q[1-9]\d{0,2}$/.test(q));
@@ -70,8 +97,11 @@
                  'baseline','candidate','metric','family','direction'];
     const keys=['name','meaning','unit','kind'];
     const pages=all('section');
-    const status=msg=>{$('status').textContent=msg;};
-    let state,busy=false,dirty=false,page=0,valid=true;
+    const status=(msg,tone)=>{
+        $('status').textContent=msg;
+        if(tone) window.mtStatus($('version'),tone);
+    };
+    let state,busy=false,dirty=false,page=0,valid=true,failed=false;
     function add(parent,tag,text,cls='') {
         const node=document.createElement(tag);
         node.className=cls;
@@ -86,6 +116,8 @@
         c.symbols=all('.md-symbol').map(row=>Object.fromEntries(keys.map(k=>[k,row.querySelector('[data-key='+k+']').value])));
         return c;
     }
+    // Missing draft content is expected during setup. Keep data and syntax failures visible.
+    const draftGap=issue=>issue.startsWith('待填 · ') || issue.startsWith('选择输入文件') || issue.startsWith('请补齐符号');
     function controls(){
         box.setAttribute('aria-busy',String(busy));
         $('body').inert=busy;
@@ -93,7 +125,16 @@
         $('close').disabled=busy;
         for(const b of all('nav button,footer button')) b.disabled=busy||!state;
         const locked=dirty||!state?.revision||state?.stale;
+        const c=state?.config, issues=state?.issues||[];
+        const defined=c && !dirty && !state.stale && ['goal','constraints','output'].every(k=>c[k]?.trim())
+            && !issues.some(msg=>/选择输入|附件|数据表/.test(msg));
+        const complete=[defined,defined&&valid&&!issues.length,!locked&&state?.approved,
+            !locked && state?.debate?.phase==='已验证'];
+        all('nav button').forEach((b,j)=>window.mtStep(b,j===page,complete[j]));
         const d=state?.deep,waiting=Object.keys(d?.pending||{}),paused=!!d?.paused,running=paused||waiting.length>0;
+        window.mtStatus($('version'),busy?'info':failed||!valid||state?.stale?'risk':dirty||paused?'wait':
+            running?'info':state?.approved?'ok':issues.some(issue=>!draftGap(issue))?'risk':state?.revision?'wait':'idle');
+        if(state && !dirty) $('version').title+=' · 数据指纹 '+state.fingerprint.slice(0,8);
         const offline=Object.values(state?.seats||{}).some(s=>!s.online);
         const passed=!d||(d.phase==='通过'&&d.rounds.at(-1).fingerprint===state.fingerprint);
         const adopt=d?.phase==='通过'&&!passed&&!d.adopted&&Object.keys(d.changes).length;
@@ -146,11 +187,12 @@
         const row=add($('symbols'),'div','','md-symbol');
         keys.forEach((key,i)=>{
             const label=['LaTeX 符号','含义','单位','类别'][i];
+            const example=['如 y_t','如 第 t 天需求','件 / 元 / 1'][i];
             const node=add(row,i===3?'select':'input','');
             node.dataset.key=key;
             node.setAttribute('aria-label',label);
             if(i===3) for(const opt of ['观测量','决策变量','参数','派生量','索引']) add(node,'option',opt);
-            else {node.placeholder=label;node.maxLength=100;}
+            else {node.placeholder=example||label;node.maxLength=100;}
             node.value=r[key];
         });
         const remove=add(row,'button','×');
@@ -160,7 +202,9 @@
     }
     function changed(){
         dirty=true;
-        preview();controls();
+        preview();
+        if(fieldErrorEls.symbols && !fieldErrorEls.symbols.hidden || all('.md-symbol input').some(el=>el.value.trim()))validateSymbols();
+        controls();
         $('review').textContent='方案修改后需保存并重新审查';
         $('issues').textContent='待重新检查';
         $('version').textContent='未保存';
@@ -174,13 +218,13 @@
         add(area,'strong',o.first+' → '+o.second);
         add(area,'p',o.why);
         add(area,'small',o.caution);
-        add(area,'button','填入当前类型的建议').onclick=()=>{
-            if(($('baseline').value||$('metric').value||$('candidate').value)&&!confirm('替换方案标识、指标和方向？'))return;
+        add(area,'button','填入当前类型的建议').onclick=async ()=>{
+            if(($('baseline').value||$('metric').value||$('candidate').value)&&!await window.mtConfirm('替换方案标识、指标和方向？'))return;
             for(const key of ['baseline','candidate','metric','direction']) $(key).value=o[key];
             changed();
         };
     }
-    function show(s){
+    function show(s,focusErrors){
         state=s;
         const c=s.config;
         $('family').replaceChildren();
@@ -196,7 +240,7 @@
             cb.type='checkbox';cb.value=path;cb.checked=c.inputs.includes(path);
             l.append(' '+path.slice(7)+(s.candidates.includes(path)?'':' · 缺失'));
         }
-        if(!$('files').childElementCount)add($('files'),'small','请把附件放到项目 inputs/ 第一层，再点检查。');
+        if(!$('files').childElementCount)add($('files'),'small','将数据放入 inputs/ 后点「拆分题目并检查数据」。');
         $('parts').replaceChildren();
         for(const p of s.questions){
             const block=add($('parts'),'div','','md-card');
@@ -209,17 +253,18 @@
             const other=p.number && dest!==s.question && qs().includes(dest);
             add(block,'button',other?'转到 '+dest+' 并填入':'填入 '+s.question).onclick=async()=>{
                 if(other){
-                    if($('note').value.trim()&&!confirm('离开本问将放弃未记录的审查意见，继续？'))return;
-                    if(dirty&&(!confirm('先保存本问，再切换到 '+dest+'？')||!await request('save')))return;
+                    if($('note').value.trim()&&!await window.mtConfirm('离开本问将放弃未记录的审查意见，继续？'))return;
+                    if(dirty&&(!await window.mtConfirm('先保存本问，再切换到 '+dest+'？')||!await request('save')))return;
                     $('question').value=dest;
                     if(!await request('load'))return;
                 }
-                if(['goal','constraints','output'].some(k=>$(k).value)&&!confirm('替换本问目标、约束和交付要求？'))return;
+                if(['goal','constraints','output'].some(k=>$(k).value)&&!await window.mtConfirm('替换本问目标、约束和交付要求？'))return;
                 if(other&&!$('problem').value)$('problem').value=c.problem;
                 for(const k of ['goal','constraints','output'])$(k).value=p[k];
                 changed();request('analyze');
             };
         }
+        $('sample').hidden=!Object.keys(s.notes).length;
         $('data').replaceChildren();
         for(const [path,note] of Object.entries(s.notes)){
             add($('data'),'strong',path.slice(7));
@@ -237,15 +282,17 @@
         area.replaceChildren();
         add(area,'strong','建议 · '+rec.options[rec.family].label);
         add(area,'p',s.focus?'根据本问目标与表头推断 · '+s.focus.slice(0,84):'请先确定本问目标。');
-        for(const hint of rec.hints)add(area,'small',hint,'md-warning');
+        for(const hint of rec.hints)add(area,'small',hint);
         add(area,'button','切换到建议类型').onclick=()=>{
             $('family').value=rec.family;options();changed();
         };
         options();preview();
-        $('version').textContent='版本 '+s.revision+' · '+s.fingerprint.slice(0,8)+(dirty?' · 未保存':'');
+        $('version').textContent=dirty?'未保存':s.revision?'版本 '+s.revision:'新建方案';
         $('issues').replaceChildren();
         const issues=s.issues.concat(valid?[]:['公式或符号未能渲染']);
-        for(const issue of issues)add($('issues'),'p',issue,'md-warning');
+        const missing=issues.filter(issue=>issue.startsWith('待填 · ')).map(issue=>issue.slice('待填 · '.length));
+        if(missing.length)add($('issues'),'p','待补充　'+missing.join('、'));
+        for(const issue of issues)if(!issue.startsWith('待填 · '))add($('issues'),'p',issue,draftGap(issue)?'':'md-warning');
         if(!issues.length)add($('issues'),'p','字段检查通过，尚需核实模型与数据。');
         $('review').textContent=s.stale?'配置或输入与保存版本不一致，请保存后重审。':
             s.review?'人工审查 · '+s.review.decision+' · '+s.review.note:'待人工审查';
@@ -253,8 +300,94 @@
         drawDebate();
         $('body').hidden=false;
         controls();
+        const visible=focusErrors?issues:issues.filter(issue=>!draftGap(issue));
+        applyFieldErrors(visible,focusErrors || (visible.length>0 && dirty));
     }
     const fields={assumptions:'假设与依据',reason:'选型依据',validation:'验证方法',equation:'数学定义',symbols:'符号表'};
+    const fieldLabels={'题面':'problem','目标':'goal','约束与边界':'constraints','交付要求':'output','假设与依据':'assumptions','选型依据':'reason','验证方法':'validation','数学定义':'equation','基线':'baseline','候选':'candidate','指标':'metric'};
+    const fieldErrorEls={};
+    function fieldErrorTarget(key){
+        return key==='symbols'?$('symbols'):key==='files'?$('files'):$(key);
+    }
+    function clearFieldError(key){
+        const err=fieldErrorEls[key];if(!err)return;
+        err.hidden=true;err.textContent='';
+        if(key==='symbols')$('symbols').querySelectorAll('input').forEach(el=>{
+            el.removeAttribute('aria-invalid');el.removeAttribute('aria-errormessage');
+        });
+        else if(key==='files')$('formula')?.removeAttribute('aria-invalid');
+        else fieldErrorTarget(key)?.removeAttribute('aria-invalid');
+    }
+    function clearAllFieldErrors(){
+        for(const key of Object.keys(fieldErrorEls))clearFieldError(key);
+    }
+    function setFieldError(key,message){
+        const target=fieldErrorTarget(key);if(!target)return false;
+        let err=fieldErrorEls[key];
+        if(!err){
+            err=document.createElement('p');
+            err.className='mt-field-error';
+            err.setAttribute('role','alert');
+            err.dataset.field=key;
+            fieldErrorEls[key]=err;
+            target.insertAdjacentElement('afterend',err);
+        }
+        err.id='md-error-'+key;
+        const messages=new Set((err.textContent||'').split('；').filter(Boolean));
+        messages.add(message);
+        err.textContent=[...messages].join('；');err.hidden=false;
+        if(key==='symbols'){
+            const names=all('#md-symbols [data-key=name]').map(el=>el.value.replace(/\s+/g,''));
+            for(const el of all('#md-symbols input')){
+                const name=el.value.replace(/\s+/g,'');
+                if(!name || (el.dataset.key==='name' && names.indexOf(name)!==names.lastIndexOf(name))){
+                    el.setAttribute('aria-invalid','true');
+                    el.setAttribute('aria-errormessage',err.id);
+                }
+            }
+        }else if(key==='files')$('formula')?.setAttribute('aria-invalid','true');
+        else target.setAttribute('aria-invalid','true');
+        return true;
+    }
+    function validateSymbols(){
+        const list=all('#md-symbols input');
+        const names=all('#md-symbols [data-key=name]').map(el=>el.value.replace(/\s+/g,''));
+        clearFieldError('symbols');
+        if(!names.length||list.some(el=>!el.value.trim()))setFieldError('symbols','请补齐符号、含义和单位，无量纲填 1');
+        if(names.some((name,i)=>name && names.indexOf(name)!==i))setFieldError('symbols','存在重复符号');
+        if(!valid)setFieldError('symbols','公式或符号未能渲染');
+    }
+    function clearFieldErrorFor(target){
+        if(!target)return;
+        if(target===$('formula')){clearFieldError('files');return;}
+        for(const key of Object.keys(fieldErrorEls)){
+            const field=fieldErrorTarget(key);if(!field)continue;
+            if(key==='symbols')continue;
+            if(field.contains(target)||field===target){clearFieldError(key);return;}
+        }
+    }
+    function applyFieldErrors(issues,focusErrors){
+        clearAllFieldErrors();
+        const targets=[];
+        for(const text of issues){
+            let keys=[];
+            const todo=text.match(/^待填 · (.+)$/);
+            if(todo)keys=[fieldLabels[todo[1]]];
+            else if(text.includes('补齐符号')||text.includes('重复符号')||text.includes('公式或符号未能渲染'))keys=text.includes('公式或符号未能渲染')?['symbols','equation']:['symbols'];
+            else if(text.startsWith('选择输入文件')||text.startsWith('附件')||text.startsWith('数据表'))keys=['files'];
+            else if(text.includes('方案和指标标识'))keys=['baseline','candidate','metric'];
+            else if(text.includes('候选与基线不能同名'))keys=['candidate'];
+            for(const key of keys)if(key&&setFieldError(key,text)&&!targets.includes(key))targets.push(key);
+        }
+        if(!targets.length||!focusErrors)return;
+        const first=targets[0];
+        const targetPage=['problem','files','goal','constraints','output'].includes(first)?0:1;
+        if(page!==targetPage)go(targetPage);
+        setTimeout(()=>{
+            const target=fieldErrorTarget(first);
+            if(target&&typeof target.scrollIntoView==='function')target.scrollIntoView({block:'center',behavior:'smooth'});
+        },60);
+    }
     const describe=v=>Array.isArray(v)?v.map(x=>[x.name,x.meaning,x.unit,x.kind].join(' · ')).join('\n'):v;
     function reviewLines(d){
         const lines=[];
@@ -355,8 +488,8 @@
                 const retry=add(cell,'button','重派');
                 retry.dataset.retry=name;
                 retry.setAttribute('aria-label','只重派给 '+name);
-                retry.onclick=()=>{
-                    if(confirm('只重派给 '+name+'，保留其他席位进度。该席位的旧回执将失效，已发出的请求可能仍会计费。继续？'))request('deep_retry',name);
+                retry.onclick=async ()=>{
+                    if(await window.mtConfirm('只重派给 '+name+'，保留其他席位进度。该席位的旧回执将失效，已发出的请求可能仍会计费。继续？'))request('deep_retry',name);
                 };
             }
         }
@@ -403,7 +536,8 @@
             add(progress,'p',window.modelTeam.members.length<2
                 ?'交叉论证至少需要两个席位，可由同一个模型启动。'
                 :'每个席位独立提案并评价其他方案。入选方案与基线使用同一指标做配对实验。');
-            for(const issue of state.debate_issues||[])add(progress,'small',issue,'md-warning');
+            if(!state.revision)add(progress,'small','先填写并保存本问，即可查看论证条件。');
+            else for(const issue of state.debate_issues||[])add(progress,'small',issue,'md-warning');
             add(run,'p',window.modelTeam.programmer.startsWith('deepseek')
                 ?'完成评分后生成独立目录和本地实验命令。'
                 :'完成评分后由 '+window.modelTeam.programmer+' 在独立目录执行。');
@@ -418,7 +552,7 @@
             if(['独立提案','交叉评估'].includes(d.phase)){
                 const retry=add(line,'button','重派');
                 retry.dataset.debateSeat=name;
-                retry.onclick=()=>{if(confirm('重派给 '+name+' 会发起新的模型请求。继续？'))request('debate_retry',name);};
+                retry.onclick=async ()=>{if(await window.mtConfirm('重派给 '+name+' 会发起新的模型请求。继续？'))request('debate_retry',name);};
             }
         }
         for(const [name,error] of Object.entries(d.errors))add(progress,'small',name+' · '+error,'md-warning');
@@ -512,7 +646,6 @@
     function go(i){
         page=i;
         pages.forEach((p,j)=>p.hidden=i!==j);
-        all('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
         $('body').scrollTop=0;
         if(i===2&&state){
             $('summary').replaceChildren();
@@ -539,9 +672,9 @@
         }
         if(action==='review') Object.assign(body,{decision,note:$('note').value,fingerprint:state.fingerprint});
         if(action==='analyze'||action==='save')body.config=read();
-        if(action==='save'&&state.deep&&(dirty||state.stale)&&!confirm('方案或输入变化会终止当前深审并清除本问审查记录，继续保存？'))return false;
-        if(action==='save'&&state.debate&&(dirty||state.stale)&&!confirm('保存新版本会解除本问与旧论证的关联。继续保存？'))return false;
-        busy=true;controls();status('正在核对本问…');
+        if(action==='save'&&state.deep&&(dirty||state.stale)&&!await window.mtConfirm('方案或输入变化会终止当前深审并清除本问审查记录，继续保存？'))return false;
+        if(action==='save'&&state.debate&&(dirty||state.stale)&&!await window.mtConfirm('保存新版本会解除本问与旧论证的关联。继续保存？'))return false;
+        busy=true;failed=false;controls();status('正在核对本问…');
         try{
             const res=await fetch('/api/modeler/'+q,{method:'POST',cache:'no-store',headers:{
                 'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -549,7 +682,7 @@
             if(!res.ok||data.question!==q)throw Error(data.detail||'分题不一致');
             if(action!=='analyze')dirty=false;
             if(action==='load'||action==='review'||action==='deep_adopt'||action==='deep_start')$('note').value='';
-            show(data);
+            show(data,action==='save');
             if(action==='load')go(0);
             else if(page===2)go(2);
             if(action.startsWith('deep_')){
@@ -557,13 +690,17 @@
                 return true;
             }
             if(action.startsWith('debate_')){status('多模型论证 · '+data.debate.phase);return true;}
+            if(action==='load' && !data.revision && data.issues.every(draftGap)){
+                status('粘贴题面或导入文件即可开始');
+                return true;
+            }
             status((action==='save'?'已保存':action==='review'?'已记录审查':dirty?'分析完成 · 尚未保存':'已加载')+
                 ' · '+(data.approved?'可交接':data.issues.length+' 个待补项'));
             return true;
-        }catch(e){status(e.message);if(state)$('question').value=state.question;return false;}
+        }catch(e){failed=true;status(e.message);if(state)$('question').value=state.question;return false;}
         finally{busy=false;controls();}
     }
-    const discard=()=>!busy&&(!(dirty||$('note').value.trim())||confirm('放弃本问未保存的修改或审查意见？'));
+    const discard=async()=>!busy&&(!(dirty||$('note').value.trim())||await window.mtConfirm('放弃本问未保存的修改或审查意见？'));
     async function start(question, initialPage=0){
         const list=qs();
         state=null;dirty=false;$('body').hidden=true;
@@ -576,17 +713,23 @@
     }
     open.onclick=()=>start();
     window.openModelDebate=q=>start(q,3);
-    $('question').onchange=()=>{if(discard())request('load');else $('question').value=state.question;};
-    $('close').onclick=()=>{if(discard())box.close();};
-    box.oncancel=e=>{if(!discard())e.preventDefault();};
+    $('question').onchange=async ()=>{if(await discard())request('load');else $('question').value=state.question;};
+    $('close').onclick=async ()=>{if(await discard())box.close();};
+    $('back').onclick=$('close').onclick;
+    $('next-workspace').onclick=async ()=>{if(!await discard())return;box.close();document.getElementById('pg-open')?.click();};
+    box.oncancel=e=>{e.preventDefault();$('close').click();};
     $('body').oninput=e=>{
         const t=e.target;
+        clearFieldErrorFor(t);
         if(t===$('note')||t===$('file'))return;
         if(t===$('family'))options();
         if(t===$('problem'))$('parts').replaceChildren();
         if(t===$('formula')&&t.checked)all('#md-files input').forEach(i=>i.checked=false);
         if($('files').contains(t))$('formula').checked=false;
-        if(t===$('formula')||$('files').contains(t))$('data').textContent='重新检查后显示抽样结果。';
+        if(t===$('formula')||$('files').contains(t)){
+            $('sample').hidden=!$('files').querySelector('input:checked');
+            $('data').textContent='重新检查后显示抽样结果。';
+        }
         changed();
     };
     $('read').onclick=()=>$('file').click();
@@ -594,7 +737,7 @@
         const f=$('file').files[0];if(!f)return;
         $('file').value='';
         if(f.size>128000||!/\.(txt|md)$/i.test(f.name)){status('请选择 UTF-8 TXT 或 MD 小文件。');return;}
-        if($('problem').value&&!confirm('替换现有题面摘录？'))return;
+        if($('problem').value&&!await window.mtConfirm('替换现有题面摘录？'))return;
         busy=true;controls();
         try {
             const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
@@ -613,33 +756,33 @@
     };
     $('analyze').onclick=()=>request('analyze');
     $('save').onclick=()=>request('save');
-    $('debate-start').onclick=()=>{
-        if(confirm('各席位会收到本问任务定义和抽样统计，并进行交叉评分。具备运行工具的编程手会在独立目录执行实验。确认材料已脱敏并启动？'))request('debate_start');
+    $('debate-start').onclick=async ()=>{
+        if(await window.mtConfirm('各席位会收到本问任务定义和抽样统计，并进行交叉评分。具备运行工具的编程手会在独立目录执行实验。确认材料已脱敏并启动？'))request('debate_start');
     };
-    $('debate-stop').onclick=()=>{
-        if(confirm('停止后续派工并忽略迟到回执。正在执行的任务可能继续。确认停止？'))request('debate_stop');
+    $('debate-stop').onclick=async ()=>{
+        if(await window.mtConfirm('停止后续派工并忽略迟到回执。正在执行的任务可能继续。确认停止？'))request('debate_stop');
     };
-    $('debate-retry').onclick=()=>{
-        if(confirm('为实验创建新目录。已开始的旧任务可能继续。是否继续？'))request('debate_retry');
+    $('debate-retry').onclick=async ()=>{
+        if(await window.mtConfirm('为实验创建新目录。已开始的旧任务可能继续。是否继续？'))request('debate_retry');
     };
     $('debate-verify').onclick=()=>request('debate_verify');
-    $('begin').onclick=()=>{
-        if(confirm('将向所配置的模型服务发送任务定义、选型、公式、符号、匿名抽样计数及必要审查意见。不会自动附带完整题面或原始文件。回复会写入本问频道。会消耗模型额度并替换旧审查记录，确认已脱敏并启动？'))request('deep_start');
+    $('begin').onclick=async ()=>{
+        if(await window.mtConfirm('将向所配置的模型服务发送任务定义、选型、公式、符号、匿名抽样计数及必要审查意见。不会自动附带完整题面或原始文件。回复会写入本问频道。会消耗模型额度并替换旧审查记录，确认已脱敏并启动？'))request('deep_start');
     };
-    $('retry').onclick=()=>{
-        if(confirm('仅重新派发本轮待回复任务，旧回执失效。仍在运行的请求可能额外计费，继续？'))request('deep_retry');
+    $('retry').onclick=async ()=>{
+        if(await window.mtConfirm('仅重新派发本轮待回复任务，旧回执失效。仍在运行的请求可能额外计费，继续？'))request('deep_retry');
     };
-    $('pause').onclick=()=>{
-        if(confirm('保留已收意见和修订稿，忽略暂停前未完成的回执。已发出的请求可能仍会计费，确认暂停？'))request('deep_pause');
+    $('pause').onclick=async ()=>{
+        if(await window.mtConfirm('保留已收意见和修订稿，忽略暂停前未完成的回执。已发出的请求可能仍会计费，确认暂停？'))request('deep_pause');
     };
-    $('resume').onclick=()=>{
-        if(confirm('按保存的进度重新派发未完成任务，会消耗模型额度。继续深审？'))request('deep_resume');
+    $('resume').onclick=async ()=>{
+        if(await window.mtConfirm('按保存的进度重新派发未完成任务，会消耗模型额度。继续深审？'))request('deep_resume');
     };
-    $('stop').onclick=()=>{
-        if(confirm('停止后续派发并忽略晚到的回执。已发出的请求可能仍会完成。本版需重新审查，继续？'))request('deep_stop');
+    $('stop').onclick=async ()=>{
+        if(await window.mtConfirm('停止后续派发并忽略晚到的回执。已发出的请求可能仍会完成。本版需重新审查，继续？'))request('deep_stop');
     };
-    $('adopt').onclick=()=>{
-        if(confirm('用通过深审的修订稿更新本问并清空人工意见？请在采纳后复核公式与修改项。'))request('deep_adopt');
+    $('adopt').onclick=async ()=>{
+        if(await window.mtConfirm('用通过深审的修订稿更新本问并清空人工意见？请在采纳后复核公式与修改项。'))request('deep_adopt');
     };
     async function navigate(i){
         if(i>0&&dirty&&!await request('analyze'))return;
@@ -649,7 +792,7 @@
     $('next').onclick=()=>navigate(page+1);
     for(const b of all('[data-decision]'))b.onclick=()=>request('review',b.dataset.decision);
     $('transfer').onclick=async()=>{
-        if(!discard())return;
+        if(!await discard())return;
         busy=true;controls();
         try{
             if(await window.prefillProgrammer(state.question,state.fingerprint))box.close();
@@ -660,9 +803,9 @@
     $('draft').onclick=async()=>{
         const q=state.question,stage=['审题','建模','复核'][page],input=document.getElementById('input');
         if(!qs().includes(q))return;
-        if(dirty&&(!confirm('先保存本问，再生成聊天草稿？')||!await request('save')))return;
-        if(!discard())return;
-        if(input.value.trim()&&!confirm('替换现有聊天草稿？'))return;
+        if(dirty&&(!await window.mtConfirm('先保存本问，再生成聊天草稿？')||!await request('save')))return;
+        if(!await discard())return;
+        if(input.value.trim()&&!await window.mtConfirm('替换现有聊天草稿？'))return;
         const text=summary().map(([k,v])=>k+' · '+v).join('\n').replaceAll('@','＠');
         const prompt=['阅读题面和附件，逐问核对目标、约束、缺失信息和交付物。','请建模手推导并比较基线与候选，注明依据、单位、参数来源和失效条件。未试算不得给出精度。','请非原作者独立审查公式、反例、量纲、数据泄漏及可实现性。列出证据和返工项，勿执行求解。'][page];
         if(window.activeChannel!==q)window.switchChannel(q);

@@ -174,14 +174,14 @@ def prepare(project, state=STATE):
                 out.write(src.read_bytes())
     data.mkdir(parents=True, exist_ok=True)
     settings = data / "settings.json"
-    default = {"title":"数学建模","subtitle":project.name[:36],
+    default = {"title":"ModelTeam Studio","subtitle":project.name[:36],
                "channels":["general","q1","q2","q3"],"max_agent_hops":12}
     if not settings.exists():
         room_io.atomic(settings,json.dumps(default))
     elif not settings.is_symlink():
         try:
             previous=settings.read_text("utf8")
-            if json.loads(previous)==dict(default,max_agent_hops=4):
+            if json.loads(previous) in (dict(default,max_agent_hops=4), dict(default,title="数学建模",max_agent_hops=4)):
                 room_io.atomic(data/"settings.before-12.json",previous)
                 room_io.atomic(settings,json.dumps(default))
         except ValueError:

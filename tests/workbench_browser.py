@@ -1,0 +1,341 @@
+"""Exercise live workbenches in a fresh local room without connecting an agent.
+
+Run from the repository root with .venv/Scripts/python.exe tests/workbench_browser.py OUT.
+Set CHROME_PATH to override the Chrome/Chromium executable.
+"""
+import base64
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from contextlib import ExitStack
+from websockets.sync.client import connect
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import model_room
+import team_roles
+
+
+def wait_for(read):
+    for _ in range(100):
+        try:
+            value = read()
+            if value:
+                return value
+        except (OSError, IndexError):
+            pass
+        time.sleep(.1)
+    raise TimeoutError(str(read))
+
+
+def stop(process):
+    process.terminate()
+    process.wait(timeout=12)
+
+
+def exercise(ws, url, out):
+    errors = []
+    failures = []
+
+    def c(method, **params):
+        ws.send(json.dumps(dict(id=1, method=method, params=params)))
+        while True:
+            reply = json.loads(ws.recv(timeout=12))
+            if reply.get("id") == 1:
+                return reply["result"]
+            if reply.get("method") == "Runtime.exceptionThrown":
+                errors.append(str(reply["params"]["exceptionDetails"])[:400])
+
+    def js(expression):
+        data = c("Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True)
+        assert "exceptionDetails" not in data, str(data)[:400]
+        return data["result"].get("value")
+
+    def click(selector):
+        js(f"document.querySelector({json.dumps(selector)}).click()")
+
+    def wait(expr):
+        try:
+            wait_for(lambda: js(expr))
+        except TimeoutError as e:
+            raise AssertionError((expr, errors)) from e
+
+    def fill(selector, value):
+        js("""(() => {
+            const field=document.querySelector(%s);
+            field.value=%s;
+            field.dispatchEvent(new Event('input',{bubbles:true}));
+        })()""" % (json.dumps(selector), json.dumps(value)))
+
+    def press(key, code, number, modifiers=0):
+        for kind in ('keyDown', 'keyUp'):
+            c('Input.dispatchKeyEvent', type=kind, key=key, code=code,
+              windowsVirtualKeyCode=number, modifiers=modifiers)
+
+    def shot(name, selector):
+        time.sleep(.33)
+        metrics = js("""(() => {
+            const root=document.querySelector(%s), b=root.getBoundingClientRect();
+            const inside=b.width>0 && b.left>=-2 && b.top>=-2 && b.right<=innerWidth+2 && b.bottom<=innerHeight+2;
+            const overflow=[root,...root.querySelectorAll('header,footer,.race-content,.pw-body,.pg-grid,.co-body,.mb-body,#md-body')]
+                .filter(el=>el.offsetWidth && el.scrollWidth>el.clientWidth+3)
+                .map(el=>[el.id||el.className||el.tagName,el.scrollWidth-el.clientWidth]);
+            const heading=document.querySelector('.mm-start h2').getBoundingClientRect();
+            const timeline=document.querySelector('#timeline').getBoundingClientRect();
+            const visible=heading.height>0 && heading.top>=timeline.top-1 && heading.bottom<=timeline.bottom+1;
+            // A stale id selector can silently override the tone even with the right class.
+            const chip=root.querySelector('header .mt-chip');
+            if(chip && chip.textContent) {
+                const probe=document.createElement('span');
+                probe.className=chip.className;
+                document.body.append(probe);
+                if(!chip.offsetWidth || getComputedStyle(chip).color!==getComputedStyle(probe).color)
+                    overflow.push(['incorrect status style',chip.id,chip.className]);
+                probe.remove();
+            }
+            return {inside,overflow,visible};
+        })()""" % json.dumps(selector))
+        target = out / f"{width}-{theme}-{name}.png"
+        target.write_bytes(base64.b64decode(c("Page.captureScreenshot", format="png")["data"]))
+        if not metrics["inside"] or metrics["overflow"] or (name == "start" and not metrics["visible"]):
+            failures.append((target.name, metrics))
+
+    c("Runtime.enable")
+    c("Page.navigate", url=url)
+    wait("!!document.querySelector('.mt-onboarding-tip [data-skip]')")
+    click(".mt-onboarding-tip [data-skip]")
+    assert js("localStorage.getItem('mt-onboarded')==='1'")
+    press('k', 'KeyK', 75, modifiers=2)
+    wait("!!document.querySelector('#mt-palette[open]')")
+    js("document.getElementById('mt-palette').close()")
+    js("document.getElementById('setting-zoom').value='125';document.getElementById('setting-zoom').dispatchEvent(new Event('change'))")
+    assert js("document.documentElement.dataset.zoom==='125'")
+    for width, height in ((1024,768),(768,1024)):
+        c("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+        for theme in ("light","dark"):
+            assert js(f"window.mtSetTheme('{theme}')") == theme
+            shot("start", "#timeline")
+            for name, button, box in (("model","#md-open","#md-room"), ("program","#pg-open","#pg"),
+                                      ("paper","#pw-open","#pw"), ("board","#mm-open","#mm-board"),
+                                      ("dashboard","#co-open","#co-room")):
+                click(button)
+                wait(f"document.querySelector('{box}').open")
+                if name == "program":
+                    wait("!document.querySelector('#pg-exit').disabled")
+                    click("#ide-code")
+                    assert js("!document.querySelector('#pg footer').offsetHeight")
+                    shot("code", box)
+                    click("#ide-experiment")
+                if name in ("model", "program"):
+                    wait(f"!!document.querySelector('{box} header .mt-chip-idle:not(:empty)')")
+                    assert js(f"!document.querySelector('{box} [aria-invalid=true]')")
+                shot(name, box)
+                if name == "paper":
+                    wait("!document.querySelector('.pw-body').inert")
+                    click('#pw-focus')
+                    wait("document.querySelector('#pw').classList.contains('pw-focus')")
+                    assert js("!document.querySelector('.pw-left').offsetWidth && !document.querySelector('.pw-right').offsetWidth")
+                    shot("focus",box)
+                    press('Escape','Escape',27)
+                    assert js("document.querySelector('#pw').open && !document.querySelector('#pw').classList.contains('pw-focus')")
+                if name == "dashboard":
+                    wait("!!document.querySelector('#co-next button')")
+                    assert js("document.querySelector('#co-total').textContent==='尚无阶段记录'")
+                    click(".race-entry")
+                    wait("!!document.querySelector('.race-setup')")
+                    shot("contest","#race-room")
+                    js("document.getElementById('race-room').close()")
+                js(f"document.querySelector('{box}').close()")
+    # Reload the same isolated profile. Theme, zoom and onboarding must persist.
+    js("window.__beforeReload=true")
+    c("Page.reload")
+    wait("!window.__beforeReload && !!document.querySelector('.mm-start h2')")
+    wait("!document.querySelector('#pins-list[aria-busy],#jobs-list[aria-busy],#rules-list[aria-busy]')")
+    assert js("document.documentElement.dataset.zoom==='125' && document.documentElement.dataset.theme==='dark'")
+    assert js("!document.querySelector('.mt-onboarding-tip') && roleName('Planner')==='规划师'")
+    assert js("document.title.includes('ModelTeam Studio')")
+    js("void mtConfirm('first').then(x=>{window.first=x;return mtConfirm('second')}).then(x=>window.second=x)")
+    click('#mt-confirm-ok')
+    time.sleep(.1)
+    assert js("window.first && document.querySelector('#mt-confirm[open] #mt-confirm-message').textContent==='second'")
+    click('#mt-confirm-cancel')
+    wait('window.second===false')
+
+    # Exercise the actual deletion handlers, with no real destructive request.
+    js("""window.originalRules=window.rules;
+          window.rules=[{id:678,text:'测试规则'}];
+          document.querySelector('#jobs-conv-messages').insertAdjacentHTML('beforeend',
+              '<div class="job-msg" data-msg-id="789"><button class="job-msg-del-btn">删除</button></div>');
+          window.origSend=window.mtSend;window.origFetch=window.fetch;window.writeCount=0;
+          window.mtSend=()=>{window.writeCount++;return false};
+          window.fetch=(url,options)=>{if(options?.method==='DELETE'){window.writeCount++;return Promise.resolve(new Response('',{status:403}))}return window.origFetch(url,options)}""")
+    for action, title in (
+        ("deleteChannel('q2')", "删除频道"),
+        ("deleteRule(678)", "删除规则"),
+        ("toggleDeleteSessionTemplateConfirm(null,'test',new Event('click'))", "删除会话模板"),
+        ("startDeleteJobMessage(678,789)", "删除任务消息"),
+    ):
+        js("void "+action)
+        assert js(f"document.querySelector('#mt-confirm[open] #mt-confirm-title').textContent==='{title}'")
+        click('#mt-confirm-cancel')
+        assert js("!document.querySelector('#mt-confirm').open && window.writeCount===0")
+    js("""window.rules=window.originalRules;window.mtSend=window.origSend;window.fetch=window.origFetch;
+          document.querySelector('.job-msg[data-msg-id="789"]').remove()""")
+
+    click('#md-open')
+    wait("document.querySelector('#md-room').open && !document.querySelector('#md-close').disabled")
+    assert js("document.querySelector('#md-sample').hidden")
+    click('#md-save')
+    wait("!!document.querySelector('#md-goal[aria-invalid=true]') && !document.querySelector('#md-close').disabled")
+    click('#md-room [data-page="1"]')
+    wait("document.querySelector('#md-room [data-page=\"1\"]').getAttribute('aria-current')==='step'")
+    for _ in range(2):
+        click('#md-add')
+    for index in (1, 2):
+        fill(f'.md-symbol:nth-child({index}) [data-key=name]', 'x')
+    assert js("document.querySelectorAll('#md-symbols [data-key=name][aria-invalid=true]').length===2")
+    assert js("['补齐','重复符号'].every(s=>document.querySelector('#md-error-symbols').textContent.includes(s))")
+    for index in (1, 2):
+        for key in ('meaning','unit'):
+            fill(f'.md-symbol:nth-child({index}) [data-key={key}]', '1')
+    assert js("document.querySelector('#md-error-symbols').textContent.includes('重复符号')")
+    fill('.md-symbol:nth-child(2) [data-key=name]', 'y')
+    assert js("!document.querySelector('#md-symbols [aria-invalid]') && document.querySelector('#md-error-symbols').hidden")
+    click('#md-close')
+    wait("!!document.querySelector('#mt-confirm[open]')")
+    press('Escape','Escape',27)
+    assert js("document.querySelector('#md-room').open && !document.querySelector('#mt-confirm').open")
+    click('#md-close')
+    click('#mt-confirm-ok')
+    wait("!document.querySelector('#md-room').open")
+
+    for prefix, field, invalid, valid, close in (
+        ('pg','seed','-1','42','exit'), ('pw','qs','q1 q1','q1 q2','close')):
+        click(f'#{prefix}-open')
+        wait(f"document.querySelector('#{prefix}').open && !document.querySelector('#{prefix}-{close}').disabled")
+        if prefix=='pw':
+            wait("!document.querySelector('.pw-body').inert")
+            click('#pw-focus')
+            fill('#pw-input','测试稿件与章节定位')
+            js("document.querySelector('#pw-input').setSelectionRange(1,4)")
+            click('#pw-next')
+            click('#pw-prev')
+            assert js("document.querySelector('#pw-input').value==='测试稿件与章节定位' && document.querySelector('#pw-input').selectionStart===1")
+            click('#pw-tools')
+            assert js("document.querySelector('#pw-sidebar').offsetWidth>0")
+        selector=f'#{prefix}-{field}'
+        if prefix=='pg':
+            click('#ide-experiment')
+            click('#pg-checks .pg-pick')
+            assert js("document.activeElement.id==='pg-formula'")
+            click('#pg-check')
+            wait("!!document.querySelector('#pg-formula[aria-invalid=true]')")
+            click('#pg-formula')
+            assert js("!document.querySelector('#pg-formula[aria-invalid]')")
+        fill(selector, invalid)
+        assert js(f"!!document.querySelector('{selector}[aria-invalid=true]') && !!document.querySelector('{selector}-error')")
+        fill(selector, valid)
+        assert js(f"!document.querySelector('{selector}[aria-invalid]') && !document.querySelector('{selector}-error')")
+        if prefix=='pw':
+            click('#pw-refresh')
+            wait("!!document.querySelector('#pw-question option[value=q2]')")
+            js("document.querySelector('#pw-question').value='q2';document.querySelector('#pw-question').dispatchEvent(new Event('change'))")
+            assert js("document.querySelector('#pw-qs').value==='q1 q2'")
+        click(f'#{prefix}-{close}')
+        if js("!!document.querySelector('#mt-confirm[open]')"):
+            click('#mt-confirm-ok')
+        wait(f"!document.querySelector('#{prefix}').open")
+
+    click('#co-open')
+    wait("!!document.querySelector('.race-entry')")
+    click('.race-entry')
+    wait("!!document.querySelector('.race-setup input[name=title]')")
+    fill('.race-setup input[name=title]', '协作回归测试')
+    click('.race-setup .primary')
+    wait("!!document.querySelector('.race-hero .mt-chip')")
+    shot('overview','#race-room')
+    js("document.querySelector('#race-room').close();document.querySelector('#co-room').close()")
+    # Render populated views with a deterministic fixture, separate from the live room assertions.
+    width, height, theme = 1024, 768, "light"
+    c("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
+    js("window.mtSetTheme('light')")
+    click('#pw-open')
+    wait("!document.querySelector('.pw-body').inert")
+    fill('#pw-input','城市共享单车需求预测与调度优化')
+    click('#pw-next')
+    click('#pw-focus')
+    fill('#pw-input','为缓解早晚高峰时段的车辆供需失衡，本文将站点需求预测与车辆调度分为两个相互衔接的问题。\n\n首先，按小时汇总站点的借还记录，区分工作日与周末的出行规律。为避免未来信息泄漏，采用滚动时间窗口评估预测误差。\n\n随后，以站点库存和运输能力为约束，在缺车损失与调度成本之间寻找平衡。')
+    js("document.querySelector('#pw-input').blur()")
+    shot('writing-sample','#pw')
+    click('#pw-close')
+    js("""window.originalRequest=window.fetch;
+          window.fetch=async (url,opts)=>{
+            const response=await window.originalRequest(url,opts);
+            if(url!=='/api/cooperation')return response;
+            const data=await response.json();
+            data.stages=[['general','审题','已通过'],['q1','建模','已通过'],['q1','求解','文件变动'],
+                         ['q2','建模','待复核'],['q3','建模','已通过']].map(([channel,stage,status])=>({channel,stage,status}));
+            return new Response(JSON.stringify(data));
+          }""")
+    click('#co-open')
+    wait("document.querySelector('#co-total').textContent.includes('3 / 5')")
+    assert js("document.querySelector('#co-next').textContent.includes('核对文件')")
+    click('#co-next summary')
+    shot('dashboard-sample','#co-room')
+    assert js("document.querySelector('#co-matrix').scrollWidth<=document.querySelector('#co-matrix').clientWidth+2")
+    js("window.fetch=window.originalRequest;document.querySelector('#co-room').close()")
+    # A failed write should leave the button usable and show a visible error.
+    js("""window.realFetch=window.fetch;
+          window.fetch=()=>new Promise(resolve=>{window.failFetch=()=>resolve(new Response('',{status:503}))});
+          const btn=document.createElement('button');btn.id='test-dismiss';btn.textContent='忽略';
+          document.body.append(btn);void dismissDraft(123,btn)""")
+    assert js("document.querySelector('#test-dismiss').disabled && document.querySelector('#test-dismiss').textContent==='处理中…'")
+    js("window.failFetch();window.fetch=window.realFetch")
+    wait("!!document.querySelector('.mt-toast-error') && !document.querySelector('#test-dismiss').disabled")
+    assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
+    assert not errors, errors
+    assert not failures, failures
+    print("PASS: 39 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+
+
+def main(out):
+    out.mkdir(exist_ok=True, parents=True)
+    browser = os.environ.get("CHROME_PATH", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, ExitStack() as stack:
+        base = Path(tmp)
+        project = base/"demo"
+        project.mkdir()
+        data = model_room.prepare(project, base/"rooms")
+        with ExitStack() as handles:
+            sockets = [handles.enter_context(socket.socket()) for _ in range(3)]
+            for sock in sockets:
+                sock.bind(("127.0.0.1",0))
+            port, http, sse = [str(sock.getsockname()[1]) for sock in sockets]
+        env = dict(os.environ, AGENTCHATTR_MODEL_PROJECT=str(project), AGENTCHATTR_PROJECT_DIR=str(project),
+                   AGENTCHATTR_MODEL_TEAM=json.dumps(team_roles.plan((2,0,0))[1]))
+        server = subprocess.Popen([sys.executable,"run.py","--port",port,"--mcp-http-port",http,
+                                   "--mcp-sse-port",sse,"--data-dir",str(data),"--upload-dir",str(data/"uploads")],
+                                  cwd=ROOT, env=env, stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        stack.callback(stop,server)
+        url = f"http://127.0.0.1:{port}/"
+        wait_for(lambda: urllib.request.urlopen(url,timeout=2).read())
+        profile = base/"chrome"
+        chrome = subprocess.Popen([browser,"--headless","--no-first-run","--disable-extensions",
+                                   "--disable-background-networking","--user-data-dir="+str(profile),
+                                   "--remote-debugging-port=0","about:blank"],stderr=subprocess.DEVNULL)
+        stack.callback(stop,chrome)
+        debug = wait_for(lambda: (profile/"DevToolsActivePort").read_text().splitlines()[0])
+        pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{debug}/json", timeout=5))
+        with connect(next(p["webSocketDebuggerUrl"] for p in pages if p["type"]=="page"),
+                     proxy=None, max_size=10000000) as ws:
+            exercise(ws,url,out)
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

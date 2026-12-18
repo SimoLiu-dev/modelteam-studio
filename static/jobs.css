@@ -140,7 +140,7 @@
 }
 
 .job-type-badge {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     padding: 1px 6px;
     border-radius: var(--radius-lg);
@@ -180,7 +180,7 @@
 }
 
 .job-unread-dot {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     min-width: 16px;
     height: 16px;
@@ -338,7 +338,7 @@ body.archive-no-select * {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 11px;
+    font-size: 12px;
     color: var(--text-dim);
 }
 
@@ -474,7 +474,7 @@ body.archive-no-select * {
     border: none;
     color: var(--text-dim);
     font-family: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     padding: 0 8px;
     min-height: 20px;
@@ -526,7 +526,7 @@ body.archive-no-select * {
     background: rgba(168, 85, 247, 0.1);
     padding: 1px 4px;
     border-radius: 3px;
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .jobs-conv-messages {
@@ -613,7 +613,7 @@ body.archive-no-select * {
     border: none;
     color: var(--text-dim);
     font-family: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
     border-radius: var(--radius-sm);
@@ -626,7 +626,7 @@ body.archive-no-select * {
 }
 
 .job-msg-delete-label {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--error-color);
     white-space: nowrap;
 }
@@ -634,7 +634,7 @@ body.archive-no-select * {
 .job-msg-confirm-yes,
 .job-msg-confirm-no {
     font-family: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     border-radius: var(--radius-sm);
     padding: 2px 8px;
@@ -663,7 +663,7 @@ body.archive-no-select * {
 
 .job-msg-time {
     color: var(--text-dim);
-    font-size: 11px;
+    font-size: 12px;
     margin-right: 40px;
 }
 
@@ -718,7 +718,7 @@ body.archive-no-select * {
 }
 
 .suggestion-pill {
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -740,7 +740,7 @@ body.archive-no-select * {
     border: 1px solid rgba(52, 211, 153, 0.3);
     color: var(--success);
     font-family: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     padding: 3px 12px;
     border-radius: var(--radius-sm);
@@ -757,7 +757,7 @@ body.archive-no-select * {
     border: 1px solid var(--border);
     color: var(--text-dim);
     font-family: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     padding: 3px 12px;
     border-radius: var(--radius-sm);
@@ -771,7 +771,7 @@ body.archive-no-select * {
 }
 
 .suggestion-resolved {
-    font-size: 11px;
+    font-size: 12px;
     font-style: italic;
     color: var(--text-dim);
     text-transform: capitalize;
@@ -800,7 +800,7 @@ body.archive-no-select * {
     border-radius: var(--radius-full);
     padding: 2px 10px 2px 8px;
     font-family: inherit;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
@@ -848,7 +848,7 @@ body.archive-no-select * {
     color: var(--text-dim);
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    font-size: 9px;
+    font-size: 12px;
 }
 
 .job-reply-target-dot {
@@ -1118,7 +1118,7 @@ body.archive-no-select * {
 
 .convert-job-label {
     display: block;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--text-dim);
     margin-bottom: 4px;
@@ -1263,7 +1263,7 @@ body.archive-no-select * {
 
 .job-group-summary::after {
     content: ' \25B8';
-    font-size: 9px;
+    font-size: 12px;
     opacity: 0.5;
 }
 

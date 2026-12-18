@@ -485,10 +485,23 @@ def install(app,board):
                 row["quality"] = record.get("quality")
                 row["deliveries"] = record.get("deliveries", [])
                 row["unplanned"] = record.get("unplanned", [])
+        # Suggest only handoffs available on the review board for the latest round.
+        latest = {}
+        for r in board_rows:
+            latest[r["channel"]] = max(latest.get(r["channel"], 0), r.get("started_at", 0))
+        stages = []
+        for r in board_rows:
+            stage = {k:r[k] for k in ("channel","stage","status","uid")}
+            if r.get("contest"):
+                stage["contest"] = True
+            elif (r["status"] == "已通过" and r.get("next_stage") and r.get("summary")
+                  and not r["quality"]["issues"] and r["started_at"] == latest[r["channel"]]):
+                stage["next_stage"] = r["next_stage"]
+            stages.append(stage)
         return dict(tasks=tasks,limits=engine.limits,team=board.team,
                     seats={n:dict(online=mcp_bridge.is_online(n),busy=mcp_bridge.is_active(n))
                            for n in board.team["members"]},
-                    stages=[{k:r[k] for k in ("channel","stage","status","uid")} for r in board_rows])
+                    stages=stages)
 
     @app.post("/api/cooperation")
     def control(body:dict):

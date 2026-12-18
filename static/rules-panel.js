@@ -124,32 +124,22 @@ function toggleRulesPanel() {
     });
 }
 
-function remindAgents() {
-    const btn = document.querySelector('.rules-remind-btn');
-    if (btn) btn.disabled = true;
-    fetch('/api/rules/remind', { method: 'POST', headers: { 'X-Session-Token': window.SESSION_TOKEN } })
-        .then(r => r.json())
-        .then(() => {
-            if (btn) {
-                const orig = btn.textContent;
-                btn.textContent = 'Queued — next trigger';
-                setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2500);
-            }
-        })
-        .catch(err => {
-            console.error('remind failed', err);
-            if (btn) btn.disabled = false;
-        });
+async function remindAgents() {
+    const btn=document.querySelector('.rules-remind-btn');
+    if (btn?.disabled) return;
+    const done=window.mtBusy(btn,'正在提醒…');
+    try {
+        const res=await fetch('/api/rules/remind',{method:'POST',headers:{'X-Session-Token':window.SESSION_TOKEN}});
+        if(!res.ok) throw Error();
+        window.mtToast('已排队，下次触发生效','ok');
+    } catch {window.mtToast('提醒失败，请重试。','error');}
+    finally {done();}
 }
-
-// ---------------------------------------------------------------------------
-// Render
-// ---------------------------------------------------------------------------
 
 function renderRulesPanel() {
     const rules = window.rules;
     const list = document.getElementById('rules-list');
-    if (!list) return;
+    if (!list || list.hasAttribute('aria-busy')) return;
 
     // Preserve in-progress create form across re-renders
     const activeForm = list.querySelector('.job-create-form');
@@ -172,22 +162,14 @@ function renderRulesPanel() {
 
     // Update header counter
     const counter = document.getElementById('rules-counter');
-    if (counter) counter.textContent = `${activeCount} active`;
+    if (counter) counter.textContent = `${activeCount} 条生效中`;
 
     if (panelRules.length === 0) {
         const ghost = document.createElement('div');
-        ghost.className = 'sb-ghost-card';
-        ghost.innerHTML = `
-            <div class="sb-ghost-title">No rules yet</div>
-            <div class="sb-ghost-meta">Tell your agents how to work</div>
-        `;
-        ghost.onclick = () => showCreateRule();
+        ghost.className = 'sb-ghost-card mt-empty';
+        ghost.innerHTML = '<p>还没有规则</p><button type="button">新增规则</button>';
+        ghost.querySelector('button').onclick = () => showCreateRule();
         list.appendChild(ghost);
-        // Centered helper text
-        const helper = document.createElement('div');
-        helper.className = 'rules-centered-hint';
-        helper.textContent = 'New rules are sent on the next agent trigger';
-        list.appendChild(helper);
         if (savedForm) {
             list.prepend(savedForm);
             if (savedFocusSelector) {
@@ -200,9 +182,9 @@ function renderRulesPanel() {
 
     // Group order: drafts, active, archive (mirrors jobs: to-do, active, closed)
     const groups = [
-        { key: 'draft', label: 'DRAFTS', items: [] },
-        { key: 'active', label: 'ACTIVE', items: [] },
-        { key: 'archived', label: 'ARCHIVE', items: [] },
+        { key: 'draft', label: '草稿', items: [] },
+        { key: 'active', label: '生效中', items: [] },
+        { key: 'archived', label: '归档', items: [] },
     ];
     for (const r of panelRules) {
         const status = normalize(r.status);
@@ -250,11 +232,11 @@ function renderRulesPanel() {
             const currentStatus = normalize(d.status);
             if (currentStatus === group.key) return;
             if (group.key === 'active') {
-                window.ws.send(JSON.stringify({ type: 'rule_activate', id }));
+                if (!window.mtSend({ type: 'rule_activate', id })) return;
             } else if (group.key === 'draft') {
-                window.ws.send(JSON.stringify({ type: 'rule_make_draft', id }));
+                if (!window.mtSend({ type: 'rule_make_draft', id })) return;
             } else {
-                window.ws.send(JSON.stringify({ type: 'rule_deactivate', id }));
+                if (!window.mtSend({ type: 'rule_deactivate', id })) return;
             }
         });
 
@@ -297,7 +279,7 @@ function renderRulesPanel() {
         if (group.key === 'archived' && group.items.length > 0) {
             const trashZone = document.createElement('div');
             trashZone.className = 'archive-trash-zone visible';
-            trashZone.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4v8.5h6V4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="archive-trash-hint">Drag here to delete</span>`;
+            trashZone.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4v8.5h6V4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="archive-trash-hint">拖到这里删除</span>`;
 
             trashZone.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; trashZone.classList.add('hover'); });
             trashZone.addEventListener('dragleave', () => { trashZone.classList.remove('hover'); });
@@ -307,9 +289,9 @@ function renderRulesPanel() {
                 if (!_draggedRuleId) return;
                 const id = _draggedRuleId;
                 const d = rules.find(r => r.id === id);
-                if (!d) return;
+                if (!d || !await window.mtConfirm(d.text || d.decision || '删除后无法恢复。',{title:'删除规则',confirmLabel:'删除'})) return;
+                if (!window.mtSend({type:'rule_delete',id})) return;
                 trashZone.classList.add('chomping');
-                window.ws.send(JSON.stringify({ type: 'rule_delete', id }));
                 setTimeout(() => trashZone.classList.remove('chomping'), 500);
             });
 
@@ -323,7 +305,7 @@ function renderRulesPanel() {
     // Centered helper text at bottom
     const helper = document.createElement('div');
     helper.className = 'rules-centered-hint';
-    helper.textContent = 'New rules are sent on the next agent trigger';
+    helper.textContent = '新规则会在下一次智能体触发时生效';
     list.appendChild(helper);
 
     // Re-insert preserved create form at top
@@ -371,10 +353,10 @@ function showCreateRule() {
     const form = document.createElement('div');
     form.className = 'job-create-form';
     form.innerHTML = `
-        <input type="text" placeholder="Write a short rule agents should follow" class="rule-create-text" maxlength="160" autofocus>
+        <input type="text" placeholder="写一条团队应遵循的简短规则" class="rule-create-text" maxlength="160" autofocus>
         <div class="job-create-actions">
-            <button class="cancel-btn" onclick="this.closest('.job-create-form').remove()">Cancel</button>
-            <button class="create-btn" onclick="submitCreateRule(this)">Create</button>
+            <button class="cancel-btn" onclick="this.closest('.job-create-form').remove()">取消</button>
+            <button class="create-btn" onclick="submitCreateRule(this)">创建</button>
         </div>
     `;
     list.prepend(form);
@@ -396,12 +378,12 @@ function submitCreateRule(btn) {
     const text = (textInput.value || '').trim();
     if (!text) { textInput.focus(); return; }
 
-    window.ws.send(JSON.stringify({
+    if (!window.mtSend({
         type: 'rule_propose',
         text: text,
         author: window.username,
         channel: window.activeChannel,
-    }));
+    })) return;
     form.remove();
 }
 
@@ -411,9 +393,9 @@ function toggleRuleStatus(id) {
     if (!d) return;
 
     if (d.status === 'active' || d.status === 'approved') {
-        window.ws.send(JSON.stringify({ type: 'rule_deactivate', id }));
+        if (!window.mtSend({ type: 'rule_deactivate', id })) return;
     } else {
-        window.ws.send(JSON.stringify({ type: 'rule_activate', id }));
+        if (!window.mtSend({ type: 'rule_activate', id })) return;
     }
 }
 
@@ -433,10 +415,10 @@ function editRule(id) {
         <textarea class="rule-edit-field" maxlength="${RULE_MAX_CHARS}" rows="1" data-limit="${RULE_MAX_CHARS}">${window.escapeHtml(d.text || '')}</textarea>
         <div class="char-counter">${(d.text || '').length}/${RULE_MAX_CHARS}</div>
         <div class="rule-edit-actions">
-            <button class="save-btn" onclick="event.stopPropagation();saveRuleEdit(${id})">Save</button>
-            <button class="cancel-btn" onclick="event.stopPropagation();cancelRuleEdit(${id})">Cancel</button>
+            <button class="save-btn" onclick="event.stopPropagation();saveRuleEdit(${id})">保存</button>
+            <button class="cancel-btn" onclick="event.stopPropagation();cancelRuleEdit(${id})">取消</button>
             <span style="flex:1"></span>
-            <button class="delete-inline-btn" onclick="event.stopPropagation();deleteRule(${id})">Delete</button>
+            <button class="delete-inline-btn" onclick="event.stopPropagation();deleteRule(${id})">删除</button>
         </div>
     `;
     card.appendChild(editArea);
@@ -470,11 +452,11 @@ function saveRuleEdit(id) {
 
     if (!newText) return;
 
-    window.ws.send(JSON.stringify({
+    if (!window.mtSend({
         type: 'rule_edit',
         id,
         text: newText,
-    }));
+    })) return;
 }
 
 function cancelRuleEdit(id) {
@@ -485,46 +467,32 @@ function cancelRuleEdit(id) {
     if (editArea) editArea.remove();
 }
 
-function startDeleteRule(id) {
-    const card = document.querySelector(`.rule-card[data-id="${id}"]`);
-    if (!card) return;
-    const actions = card.querySelector('.rule-actions');
-    if (!actions || actions.dataset.confirming) return;
-    actions.dataset.confirming = '1';
-    actions.style.opacity = '1';
-    actions.innerHTML = `
-        <span style="font-size:11px;color:var(--error-color);white-space:nowrap;margin-right:4px">Delete?</span>
-        <button class="confirm-yes" style="background:var(--error-color);color:#fff;border:none;border-radius:4px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit" onclick="deleteRule(${id})">Yes</button>
-        <button class="confirm-no" style="background:transparent;color:var(--text-dim);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit" onclick="cancelDeleteRule(${id})">No</button>
-    `;
-}
-
-function deleteRule(id) {
+async function deleteRule(id) {
     const rules = window.rules;
     const d = rules.find(r => r.id === id);
-    window.ws.send(JSON.stringify({ type: 'rule_delete', id }));
+    if (!d || !await window.mtConfirm(d.text || d.decision || '删除后无法恢复。',{title:'删除规则',confirmLabel:'删除'})) return;
+    if (!window.mtSend({type:'rule_delete',id})) return;
 
     // Prefill a rejection message to the proposer
     const author = d?.author || d?.owner;
     if (d && author && author.toLowerCase() !== window.username.toLowerCase()) {
         const input = document.getElementById('input');
-        const reasonBit = d.reason ? ` (reason: ${d.reason})` : '';
-        input.value = `@${author} Rule rejected: "${d.text || d.decision || ''}"${reasonBit} — `;
+        if (input.value.trim()) return;
+        const reasonBit = d.reason ? `（原因：${d.reason}）` : '';
+        input.value = `@${author} 规则被驳回：“${d.text || d.decision || ''}”${reasonBit} — `;
         input.focus();
         input.selectionStart = input.selectionEnd = input.value.length;
         input.dispatchEvent(new Event('input'));
     }
 }
 
-function cancelDeleteRule(id) {
-    renderRulesPanel();
-}
-
 // ---------------------------------------------------------------------------
 // Proposal resolve / dismiss
 // ---------------------------------------------------------------------------
 
-async function resolveRuleProposal(msgId, action) {
+async function resolveRuleProposal(msgId, action, control) {
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
         const response = await fetch(`/api/messages/${msgId}/resolve_rule_proposal`, {
             method: 'POST',
@@ -533,15 +501,17 @@ async function resolveRuleProposal(msgId, action) {
         });
         if (!response.ok) {
             const payload = await response.json().catch(() => ({}));
-            throw new Error(payload.error || 'Please try again.');
+            throw new Error(payload.error || '请重试。');
         }
     } catch (e) {
-        showToast(`Could not update rule: ${e.message}`, 'error');
-    }
+        showToast(`无法更新规则：${e.message}`, 'error');
+    } finally { done(); }
 }
 
-async function dismissRuleProposal(msgId) {
+async function dismissRuleProposal(msgId, control) {
     // Demote to regular chat message — same as job proposal dismiss
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
         const response = await fetch(`/api/messages/${msgId}/demote_rule_proposal`, {
             method: 'POST',
@@ -549,11 +519,11 @@ async function dismissRuleProposal(msgId) {
         });
         if (!response.ok) {
             const payload = await response.json().catch(() => ({}));
-            throw new Error(payload.error || 'Please try again.');
+            throw new Error(payload.error || '请重试。');
         }
     } catch (e) {
-        showToast(`Could not dismiss rule: ${e.message}`, 'error');
-    }
+        showToast(`无法忽略规则：${e.message}`, 'error');
+    } finally { done(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -580,9 +550,7 @@ window.toggleRuleStatus = toggleRuleStatus;
 window.editRule = editRule;
 window.saveRuleEdit = saveRuleEdit;
 window.cancelRuleEdit = cancelRuleEdit;
-window.startDeleteRule = startDeleteRule;
 window.deleteRule = deleteRule;
-window.cancelDeleteRule = cancelDeleteRule;
 window.resolveRuleProposal = resolveRuleProposal;
 window.dismissRuleProposal = dismissRuleProposal;
 window.RulesPanel = { init: _rulesPanelInit };

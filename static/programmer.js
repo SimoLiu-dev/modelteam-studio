@@ -2,50 +2,82 @@
     'use strict';
     const open = document.createElement('button');
     open.id = 'pg-open';
-    open.textContent = '编程手辅助';
+    open.textContent = '编程手';
     document.getElementById('mm-open').before(open);
     const box = document.createElement('dialog');
     box.id = 'pg';
     box.setAttribute('aria-labelledby','pg-title');
-    box.innerHTML = '<header><strong id="pg-title">编程手辅助</strong><select aria-label="选择小问"></select>'+
-        '<button id="pg-board">进度与复核</button><button id="pg-exit">退出模式</button></header>'+
-        '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">单方案求解</button><button id="pg-multi" aria-pressed="false">多方案对比</button></div>'+
+    box.innerHTML = '<header class="mt-dialog-head"><div class="mt-dialog-head-left"><strong id="pg-title">编程手</strong><select aria-label="选择小问"></select></div>'+
+        '<div class="mt-dialog-head-right"><span id="pg-status" class="mt-chip mt-chip-idle" role="status"></span>'+
+        '<button id="pg-exit" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>'+
+        '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">01　单方案求解</button><button id="pg-multi" aria-pressed="false">02　多方案对比</button></div>'+
         '<button id="pg-detach" hidden>解除建模关联</button>'+
-        '<p id="pg-status" role="status"></p><div id="pg-debate" hidden></div></div>'+
+        '<div id="pg-debate" hidden></div></div>'+
         '<div class="pg-grid"><section><h3>01　任务配置</h3>'+
         '<label>模型、约束与验收标准<textarea id="pg-goal" maxlength="1600" rows="4" placeholder="例　按已确认模型计算各组预测值，留出最后 20% 样本验证，报告 MAE 和单位。"></textarea></label>'+
-        '<div class="pg-pair"><label>随机种子<input type="number" id="pg-seed" min="0" max="4294967295" required></label>'+
-        '<label>每步超时（秒）<input type="number" id="pg-timeout" min="1" max="7200" required></label></div>'+
-        '<h4>只读输入 · inputs/</h4><div id="pg-files"></div>'+
+        '<div class="pg-pair"><label>随机种子<input type="number" id="pg-seed" min="0" max="4294967295" required placeholder="例 42"></label>'+
+        '<label>每步超时（秒）<input type="number" id="pg-timeout" min="1" max="7200" required placeholder="例 300"></label></div>'+
+        '<h4>输入文件 <span class="pg-path">inputs/ · 只读</span></h4><div id="pg-files"></div>'+
         '<label><input type="checkbox" id="pg-formula">纯公式题，无输入文件</label>'+
         '<div id="pg-profiles"></div>'+
         '<div id="pg-advice"></div>'+
-        '<h3>02　运行前检查</h3><div id="pg-checks"></div>'+
+        '<div id="pg-preflight"><h3>02　运行前检查</h3><div id="pg-checks"></div>'+
         '<label title="仅本次任务生效"><input type="checkbox" id="pg-fix">自动调试与修复</label>'+
         '<small>允许备份后修复脚本中的全角标点，失败回滚。派工后由编程手最多再修复两轮，保留原验收条件。</small>'+
         '<details><summary>本机 PowerShell 命令</summary><code id="pg-command"></code><button id="pg-copy">复制复跑命令</button>'+
-        '<small>仅在项目根目录运行已审阅的脚本。网页不会执行代码。</small></details></section>'+
+        '<small>仅在项目根目录运行已审阅的脚本。网页不会执行代码。</small></details></div></section>'+
         '<section><div id="pg-experiment" hidden><h3>03　配对实验</h3>'+
         '<div class="pg-pair"><label>问题类型<select id="pg-family"></select></label>'+
-        '<label>每方案重复次数<input id="pg-repeats" type="number" min="2" max="10" value="3" required></label></div>'+
+        '<label>每方案重复次数<input id="pg-repeats" type="number" min="2" max="10" value="3" required placeholder="例 3"></label></div>'+
         '<label>方案标识 · 首项为基线<input id="pg-methods" type="text" maxlength="130" placeholder="last moving trend"></label>'+
         '<small>2–6 个方案，以空格或逗号分隔。使用小写英文、数字与下划线。</small>'+
-        '<div class="pg-pair"><label>主指标<input id="pg-metric" type="text" maxlength="20"></label>'+
+        '<div class="pg-pair"><label>主指标<input id="pg-metric" type="text" maxlength="20" placeholder="例 mae"></label>'+
         '<label>评价方向<select id="pg-direction"><option value="min">越小越好</option><option value="max">越大越好</option></select></label></div>'+
         '<label><input type="checkbox" id="pg-chart" checked>导出对比图 · PDF / SVG / 400 DPI PNG</label>'+
         '<p id="pg-budget"></p><div id="pg-starter"></div><h3>04　对比结果</h3><div id="pg-ranking"></div></div>'+
         '<div id="pg-regular"><h3>03　求解与独立复跑</h3><div id="pg-run"></div>'+
         '<h3>04　绘图数据核验</h3><div id="pg-figures"></div>'+
         '<small>仅核对已声明的键与数据列。图面、单位与变换口径请到「进度与复核」检查。</small></div></section></div>'+
-        '<footer><button id="pg-save">保存配置</button><button id="pg-check">重新预检</button>'+
+        '<footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="pg-board">进度与复核</button>'+
+        '<button id="pg-back">返回聊天室</button><button id="pg-next-workspace">打开论文手</button></div>'+
+        '<div class="mt-dialog-foot-right"><button id="pg-save">保存配置</button><button id="pg-check">重新预检</button>'+
         '<button data-task="对比实验" class="primary" hidden>生成对比草稿</button>'+
         '<button data-task="求解" class="primary">生成求解草稿</button><button data-task="绘图">绘图草稿</button>'+
-        '<button data-task="复核">复核草稿</button><small>确认发送后由当前总控分工。请勿填写密钥或敏感原文。</small></footer>';
+        '<button data-task="复核">复核草稿</button><small>确认发送后由当前总控分工。请勿填写密钥或敏感原文。</small></div></footer>';
     document.body.append(box);
+    function iconifyHints(root) {
+        let index = 0;
+        for (const small of Array.from(root.querySelectorAll('small'))) {
+            const text = small.textContent.trim();
+            if (!text) continue;
+            const wrap = document.createElement('span');
+            wrap.className = 'mt-info-wrap';
+            const info = document.createElement('button');
+            info.type = 'button';
+            info.className = 'mt-info';
+            info.textContent = '?';
+            info.title = text;
+            info.setAttribute('aria-label', '关于：' + text.split(/[，。；\n]/)[0].slice(0, 24));
+            const tip = document.createElement('span');
+            tip.className = 'mt-tip';
+            tip.id = 'mt-tip-pg-' + (++index);
+            tip.hidden = true;
+            tip.textContent = text;
+            info.setAttribute('aria-describedby', tip.id);
+            wrap.append(info, tip);
+            small.replaceWith(wrap);
+        }
+    }
+    iconifyHints(box);
+    // Keep the chart help beside its heading instead of a separate row.
+    const regular=box.querySelector('#pg-regular');
+    regular.querySelector('h3:last-of-type').append(regular.querySelector('.mt-info-wrap'));
     const find = selector => box.querySelector(selector);
     const get = id => find('#pg-'+id);
     const select = find('select');
     const workspace = window.codeWorkspace?.(box, select);
+    window.mtApplyEditorTheme = dark => { try { workspace?.setTheme?.(dark); } catch {} };
+    box.append(box.querySelector('.mt-dialog-foot'));
     const grid = find('.pg-grid');
     const status = get('status');
     const input = document.getElementById('input');
@@ -53,7 +85,19 @@
     let state, busy=false, dirty=false, multi=false, imageURL, lastPlan, ticket;
     function add(parent, tag, text, cls='') {
         const el = document.createElement(tag);
-        el.className = cls;
+        const chip=['ok','risk','wait'].includes(cls);
+        el.className=chip ? '' : cls;
+        if(chip && ['td','tr','summary'].includes(tag)){
+            if(tag==='tr') el.dataset.rank='best';
+            else {
+                const badge=document.createElement('span');
+                window.mtStatus(badge,cls,text);
+                el.append(badge);
+            }
+            parent.append(el);
+            return el;
+        }
+        if(chip) window.mtStatus(el,cls,text);
         el.textContent = text;
         parent.append(el);
         return el;
@@ -71,12 +115,18 @@
         const base=multi?state?.comparison?.command:state?.command;
         return base ? base+(get('fix').checked?' --fix':'') : '';
     }
+    function updateSteps(){
+        window.mtStep(get('single'),!multi,!dirty && state?.receipt?.current);
+        window.mtStep(get('multi'),multi,!dirty && state?.comparison?.summary?.ok);
+    }
     function showMode(value) {
         multi=value;
+        // Keep the preflight beside the form in single mode. Comparison needs its own column.
+        if(multi)get('advice').after(get('preflight'));
+        else get('regular').prepend(get('preflight'));
         get('regular').hidden=multi;
         get('experiment').hidden=!multi;
-        get('single').setAttribute('aria-pressed',String(!multi));
-        get('multi').setAttribute('aria-pressed',String(multi));
+        updateSteps();
         find('[data-task="对比实验"]').hidden=!multi;
         find('[data-task="求解"]').hidden=multi;
         find('[data-task="绘图"]').hidden=multi;
@@ -107,14 +157,15 @@
         const rec=state.recommendation;
         const area=get('advice');
         area.replaceChildren();
+        area.hidden=!multi && !get('goal').value.trim();
         const family=multi?get('family').value:rec.family;
         const [label,names,,,why]=rec.options[family];
         add(area,'h4',(multi?'方案说明 · ':'按任务关键词推荐 · ')+label);
         add(area,'p',why);
         for(const note of rec.hints) add(area,'small',note,'wait');
         const apply=add(area,'button','采用建议 · '+names);
-        apply.onclick=()=>{
-            if (multi && !confirm('用建议替换当前实验方案和评分设置？')) return;
+        apply.onclick=async ()=>{
+            if (multi && !await window.mtConfirm('用建议替换当前实验方案和评分设置？')) return;
             showMode(true);suggest(family);advice();markDirty();request('check');
         };
     }
@@ -263,15 +314,16 @@
             }
         }
     }
-    function render(s) {
+    const needsInput=issue=>issue.startsWith('请选择本问输入');
+    function render(s,initial) {
         const debate=s.debate, panel=get('debate');
         panel.replaceChildren();
         panel.hidden=!debate?.job;
         if(debate?.job){
             add(panel,'p','建模手论证实验 · '+debate.phase+' · '+debate.job.config.experiment.methods.join(' / '));
             add(panel,'code',debate.job.folder);
-            add(panel,'button','查看论证与实验').onclick=()=>{
-                if(!discard())return;
+            add(panel,'button','查看论证与实验').onclick=async ()=>{
+                if(!await discard())return;
                 box.close();window.openModelDebate(s.question);
             };
         }
@@ -291,7 +343,7 @@
             label.append(name.slice(7));
             if (s.notes[name]) add(label,'small',s.notes[name]);
         }
-        if (!list.childElementCount) add(list,'small','请把附件放到 inputs/ 第一层，再点重新预检。');
+        if (!list.childElementCount) add(list,'small','将文件放入 inputs/ 后点「重新预检」。');
         renderProfiles(s.profiles||{});
         showMode(!!c.experiment);
         get('family').replaceChildren();
@@ -301,16 +353,30 @@
         advice();budget();renderRanking(s);renderStarter(s);
         const checks = get('checks');
         checks.replaceChildren();
-        for (const issue of s.issues) add(checks,'p',issue,'risk');
-        for (const [key,value] of Object.entries(s.comparison?.scripts||s.scripts)) {
-            add(checks,'p',key+' · '+value, value==='语法正常' ? 'ok':'wait');
+        for (const issue of s.issues) {
+            if(initial && needsInput(issue)){
+                const pick=add(checks,'button','选择输入文件或确认纯公式题 →','pg-pick');
+                pick.onclick=()=> (list.querySelector('input')||get('formula')).focus();
+            } else add(checks,'p',issue,'risk');
         }
-        add(checks,'small','缺少脚本时可先派工编写。语法检查不执行脚本，也不验证算法。');
+        const scripts=Object.entries(s.comparison?.scripts||s.scripts);
+        const absent=scripts.filter(([,value])=>value==='缺少脚本');
+        for (const [key,value] of scripts) {
+            if(value!=='缺少脚本')add(checks,'p',key+' · '+value,value==='语法正常'?'ok':'risk');
+        }
+        if(absent.length){
+            const details=add(checks,'details','');
+            add(details,'summary',absent.length+' 个脚本待创建，可交给编程手');
+            for(const [path] of absent)add(details,'small',path);
+        }
+        if(scripts.length>absent.length)add(checks,'small','语法检查不执行脚本，也不验证算法。');
         get('command').textContent = command() || '请先处理输入或环境问题。';
         const run = get('run'), r = s.receipt;
         run.replaceChildren();
         for (const issue of s.failures) add(run,'p',issue+'，请到「进度与复核」处理。','risk');
-        add(run,'p',r.reason, r.current?'ok':r.phase || r.ok?'risk':'wait');
+        if(initial && r.reason==='等待本轮运行记录' && !s.failures.length)
+            add(run,'p','求解完成后，在这里核对结果与独立复跑记录。','pg-note');
+        else add(run,'p',r.reason, r.current?'ok':r.phase || r.ok?'risk':'wait');
         if (r.diagnostic) add(run,'p',r.diagnostic,'risk');
         if (r.started) add(run,'small','记录时间　'+new Date(r.started*1000).toLocaleString());
         for (const step of r.steps) {
@@ -331,11 +397,31 @@
         }
         const figs = get('figures');
         figs.replaceChildren();
-        if (!s.charts.length) add(figs,'p','暂无本问出图清单。','wait');
+        if (!s.charts.length) add(figs,'p','出图后，在这里核对图表与求解数据。','pg-note');
         for (const chart of s.charts) {
             add(figs,'h4',chart.name);
             add(figs,'p',chart.note,chart.tone);
         }
+    }
+    function validate(show=false){
+        const errors={};
+        const id=/^[a-z][a-z0-9_]{0,19}$/;
+        for(const name of ['seed','timeout',...(multi?['repeats']:[])]){
+            const field=get(name);
+            if(!field.validity.valid)errors[name]='请输入 '+field.min+' 到 '+field.max+' 的整数。';
+        }
+        if(multi){
+            const p=plan();
+            if(p.methods.length<2||p.methods.length>6||new Set(p.methods).size!==p.methods.length||p.methods.some(m=>!id.test(m)))
+                errors.methods='请填写 2–6 个不同标识，以小写字母开头，仅含小写字母、数字和下划线，最多 20 字符。';
+            if(!id.test(p.metric)) errors.metric='主指标须以小写字母开头，仅含小写字母、数字和下划线，最多 20 字符。';
+        }
+        for(const name of ['seed','timeout','repeats','methods','metric'])window.mtField(get(name),errors[name]);
+        if(show && Object.keys(errors).length){
+            get(Object.keys(errors)[0]).focus();
+            window.mtStatus(status,'risk','请修正标红字段。');
+        }
+        return !Object.keys(errors).length;
     }
     async function request(action, transfer=null) {
         if (busy || !select.value) return false;
@@ -344,7 +430,7 @@
         if (action !== 'load') {
             if (!state) return false;
             body.model_ticket=ticket;
-            for (const name of ['seed','timeout',...(multi?['repeats']:[])]) if (!get(name).reportValidity()) return false;
+            if(!validate(true)) return false;
             body.config = settings();
             if (action==='save' && !multi && lastPlan) body.last_experiment=lastPlan;
             body.revision = state.revision;
@@ -352,7 +438,7 @@
         const q = select.value;
         busy = true;
         controls();
-        status.textContent = '正在核对本问文件…';
+        window.mtStatus(status,'info','正在核对本问文件…');
         try {
             const res = await fetch('/api/programmer/'+q, {
                 method:'POST', cache:'no-store', headers:{'X-Session-Token':window.__SESSION_TOKEN__,
@@ -367,14 +453,21 @@
             if(action==='load') get('fix').checked=false;
             if(action!=='check') lastPlan=result.last_experiment||null;
             if (action !== 'check') dirty = !!transfer;
-            render(state);
-            status.textContent = q+' · '+(action==='save'?'配置已保存':dirty?'预检完成，配置尚未保存':'预检完成')+
-                '　'+(state.issues.length?'请检查输入或环境':'输入设置有效')+'　'+new Date().toLocaleTimeString();
+            const initial=action==='load' && !state.revision && !transfer;
+            if(action==='load')grid.scrollTop=0;
+            render(state,initial);
+            validate();
+            const alerts=state.issues.filter(msg=>!initial || !needsInput(msg));
+            window.mtField(get('formula'),alerts.find(msg=>/输入|缺失|不可读/.test(msg)));
+            status.textContent = alerts.length?'请检查输入或环境':initial?'待配置':
+                action==='save'?'配置已保存':dirty?'预检完成 · 未保存':'输入设置有效';
             if (ticket) status.textContent=state.model_stale?'建模方案或数据已变动，请重新审查交接。':
                 '关联建模方案 '+ticket.slice(0,8)+' · '+(transfer?'已填入，尚未保存。':status.textContent);
+            window.mtStatus(status,state.model_stale||alerts.length?'risk':initial?'idle':dirty?'wait':'ok');
+            status.title+=' · '+new Date().toLocaleTimeString();
             return true;
         } catch (err) {
-            status.textContent = '读取失败 · '+err.message;
+            window.mtStatus(status,'risk','读取失败 · '+err.message);
             if (state) select.value = state.question;
             return false;
         } finally {
@@ -382,8 +475,8 @@
             controls();
         }
     }
-    function discard() {
-        return !busy && (!dirty || confirm('放弃尚未保存的本问配置？'));
+    async function discard() {
+        return !busy && (!dirty || await window.mtConfirm('放弃尚未保存的本问配置？'));
     }
     async function start(question,transfer) {
         const qs = questions();
@@ -397,7 +490,7 @@
         workspace?.open(!!transfer);
         controls();
         if (!qs.length) {
-            status.textContent = '请先连接房间并创建 q1 至 q999 中的分题频道。';
+            window.mtStatus(status,'risk','请先连接房间并创建 q1 至 q999 中的分题频道。');
             return;
         }
         const ok=await request('load',transfer);
@@ -411,22 +504,24 @@
         box.close();
         throw Error(status.textContent);
     };
-    get('detach').onclick=()=>{
-        if (!confirm('改为独立编程任务？保存后将不再检查原建模方案。')) return;
+    get('detach').onclick=async ()=>{
+        if (!await window.mtConfirm('改为独立编程任务？保存后将不再检查原建模方案。')) return;
         ticket=null; get('detach').hidden=true;markDirty();
     };
     select.onchange = async () => {
-        if (!discard()) { select.value=state.question; return; }
+        if (!await discard()) { select.value=state.question; return; }
         workspace?.switchQuestion();
         if (await request('load')) grid.hidden=false;
     };
     function markDirty() {
         dirty=true;
-        status.textContent = '配置已修改，请保存或重新预检。';
+        updateSteps();
+        window.mtStatus(status,'wait','配置已修改，请保存或重新预检。');
         get('command').textContent='请重新预检';
         get('copy').disabled=true;
         get('profiles').replaceChildren();
         get('starter').replaceChildren();
+        get('checks').textContent='配置有变动，请重新预检。';
         get('run').textContent=get('figures').textContent=get('ranking').textContent='等待重新预检';
         if(multi) budget();
     }
@@ -443,12 +538,16 @@
             controls();return;
         }
         if(e.target===get('family')) {suggest(get('family').value);advice();}
-        if(e.target===get('goal') && !multi) get('advice').textContent='重新预检或切到「多方案对比」，按任务更新推荐。';
+        if(e.target===get('goal') && !multi) get('advice').hidden=true;
         dirty = true;
         if (e.target === get('formula') && e.target.checked) {
             get('files').querySelectorAll('input').forEach(i=>i.checked=false);
         } else if (get('files').contains(e.target)) get('formula').checked=false;
         markDirty();
+        if(!validate())window.mtStatus(status,'risk','请修正标红字段。');
+        if(e.target===get('formula')||get('files').contains(e.target)){
+            window.mtField(get('formula'),get('formula').checked||get('files').querySelector(':checked')?'':'请选择输入文件，或确认纯公式题。');
+        }
     };
     box.onclose=clearImage;
     // Reuse the board's existing poll, without rewriting fields while the user edits them.
@@ -461,12 +560,15 @@
         const next=row.comparison;
         if (next.reason===bench.summary.reason && next.receipt_hash===bench.summary.receipt_hash) return;
         bench.summary=next;
+        updateSteps();
         renderRanking(state);
     });
-    get('exit').onclick = () => { if (discard()) box.close(); };
-    box.oncancel = e => { if (!discard()) e.preventDefault(); };
-    get('board').onclick = () => {
-        if (!discard()) return;
+    get('exit').onclick = async () => { if (await discard()) box.close(); };
+    get('back').onclick = get('exit').onclick;
+    get('next-workspace').onclick = async () => { if (!await discard()) return; box.close(); document.getElementById('pw-open')?.click(); };
+    box.oncancel = e => { e.preventDefault(); get('exit').click(); };
+    get('board').onclick = async () => {
+        if (!await discard()) return;
         box.close();
         window.openModelBoard(select.value,multi?'对比实验':null);
     };
@@ -478,20 +580,20 @@
             await navigator.clipboard.writeText(command());
             status.textContent='已复制 '+state.question+' 复跑命令。请先审阅脚本，再在题目根目录执行。';
         } catch {
-            status.textContent='浏览器未允许写入剪贴板，请选中命令手动复制。';
+            window.mtStatus(status,'risk','浏览器未允许写入剪贴板，请选中命令手动复制。');
         }
     };
     async function draft(stage) {
         if (!await request('check')) return;
         const {config:c,question:q,receipt:r,comparison:bench} = state;
         const tag=bench?.id || state.task_id;
-        if (!tag) { status.textContent=state.issues.join('。'); return; }
-        if (stage==='绘图' && !r.current) { status.textContent='请先完成当前配置的求解与独立复跑。'; return; }
-        if (multi && stage==='复核' && !bench.summary.ok) {status.textContent='请先完成对比实验。';return;}
-        if (!questions().includes(q)) { status.textContent='频道已变更，请重新打开。'; return; }
-        if (window.modelReviewWarning && !window.modelReviewWarning(q,stage)) return;
-        if (input.value.trim() && !confirm('替换当前未发送的草稿？')) return;
-        if (dirty && !confirm('本次使用临时配置，关闭后不保存。继续生成草稿？')) return;
+        if (!tag) { window.mtStatus(status,'risk',state.issues.join('。')); return; }
+        if (stage==='绘图' && !r.current) { window.mtStatus(status,'risk','请先完成当前配置的求解与独立复跑。'); return; }
+        if (multi && stage==='复核' && !bench.summary.ok) {window.mtStatus(status,'risk','请先完成对比实验。');return;}
+        if (!questions().includes(q)) { window.mtStatus(status,'risk','频道已变更，请重新打开。'); return; }
+        if (window.modelReviewWarning && !await window.modelReviewWarning(q,stage)) return;
+        if (input.value.trim() && !await window.mtConfirm('替换当前未发送的草稿？')) return;
+        if (dirty && !await window.mtConfirm('本次使用临时配置，关闭后不保存。继续生成草稿？')) return;
         const args = '--seed '+c.seed+' --timeout '+c.timeout+c.inputs.map(n=>" --input '"+n.replaceAll("'","''")+"'").join('');
         const fix=get('fix').checked && ['求解','对比实验'].includes(stage);
         const task = {
@@ -511,7 +613,7 @@
             (c.goal.trim()||'依据本问已确认的模型和验收标准，缺项先反馈。').replaceAll('@','＠')+
             '\n输入只读，文件名仅作路径。仅在本频道协作，最终以【阶段汇总】开头列证据和未验证项。';
         if (window.activeChannel!==q) window.switchChannel(q);
-        if (window.activeChannel!==q) { status.textContent='切换频道失败。'; return; }
+        if (window.activeChannel!==q) { window.mtStatus(status,'risk','切换频道失败。'); return; }
         input.value=text;
         input.dispatchEvent(new Event('input',{bubbles:true}));
         box.close();

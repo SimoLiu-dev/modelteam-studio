@@ -142,6 +142,32 @@ def review_scenario(page,http,data,project=None,tokens=None,team=None):
                 post("deregister/"+name,{},token)
 
 
+def complete_solver_turns(page, data, team):
+    """A second managed task may start only after the solver team has reported."""
+    import room_io
+    def post(route, payload, token=None):
+        headers={"Content-Type":"application/json"}
+        if token:
+            headers["Authorization"]="Bearer "+token
+        req=urllib.request.Request(page+"api/"+route, data=json.dumps(payload).encode(),headers=headers)
+        return json.load(urllib.request.urlopen(req, timeout=10))
+
+    tokens={name:post("register",dict(base=team_roles.provider(name)))["token"] for name in team["members"]}
+    leader=team["leader"]
+    peers=[name for name in team["members"] if name!=leader]
+    reviewer=team["reviewer"] if team["reviewer"] in peers else peers[-1]
+    order=[leader,*peers]+([reviewer] if len(peers)>1 else [])+[leader]
+    for i,name in enumerate(order):
+        queue=data/(name+"_queue.jsonl")
+        lines=room_io.take(queue)
+        turn=json.loads(lines[0])["turn_id"]
+        job=post("cooperation/turn",dict(action="claim",turn_id=turn),tokens[name])
+        assert job["channel"]=="q1" and "求解" in job["prompt"]
+        text=" ".join("@"+n+" 检查结果" for n in peers) if i==0 else "测试回报，已运行 13 个算例。"
+        post("send",dict(channel="q1",turn_id=turn,text=text),tokens[name])
+        room_io.finish(queue,lines[:1])
+
+
 def main(source, project, gpt_seats=None):
     comparison=source is None
     if comparison:
@@ -239,12 +265,17 @@ def main(source, project, gpt_seats=None):
             actual=json.load(urllib.request.urlopen(board))["rows"][0]
             assert actual["experiment_id"]==bench["id"] and actual["comparison"]["ok"]
             assert actual["comparison"]["scores"][0]["method"]=="seasonal"
+            cockpit=urllib.request.Request(page+"api/cooperation",headers={"X-Session-Token":token})
+            stages=json.load(urllib.request.urlopen(cockpit))["stages"]
+            stage=next(r for r in stages if r["uid"]==actual["uid"])
+            assert stage["status"]==actual["status"] and stage["stage"]=="对比实验"
             subprocess.run(["node","tests/paper_ui.cjs",page+"#paper"],cwd=ROOT,check=True)
             print("OK: paired comparison dispatch, CLI, authentication and board",project)
             return
         subprocess.run([ENV,"-X","utf8",ROOT/"solver.py","q1","--input","inputs/cases.csv"],
                        cwd=project,check=True,timeout=60)
         board=urllib.request.Request(page+"api/model-board", headers={"X-Session-Token":token})
+        complete_solver_turns(page, data, team or team_roles.LEGACY)
         plot=json.loads(subprocess.check_output([*cmd,"plot"],cwd=ROOT,encoding="utf8"))["draft"]
         with connect(page.replace("http:","ws:")+"ws?token="+token,proxy=None) as ws:
             ws.send(json.dumps({"type":"message","channel":"q1","text":plot}))

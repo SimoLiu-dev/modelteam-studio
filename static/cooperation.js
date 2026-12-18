@@ -11,7 +11,12 @@
         <header><h2 id="co-title">项目驾驶舱</h2><span id="co-sync" role="status"></span>
             <button id="co-refresh">刷新</button><button id="co-close">返回聊天室</button></header>
         <div class="co-body">
-          <div id="co-metrics"></div>
+          <div class="co-overview">
+            <section id="co-progress"><span>阶段验收</span><strong id="co-total"></strong>
+              <progress id="co-bar" aria-label="已记录阶段的验收进度"></progress></section>
+            <div id="co-metrics"></div>
+          </div>
+          <section id="co-next" aria-label="下一步"></section>
           <div class="co-grid">
             <main><h3>分题进度</h3><div id="co-matrix"></div>
               <h3>协作任务</h3><div id="co-tasks"></div></main>
@@ -23,8 +28,7 @@
                   <label>每轮自动返工上限<input name="reworks" type="number" value="0" required min="0" max="2"></label>
                   <p>填 0 关闭。返工和复查都计入唤醒次数。</p>
                   <button>保存设置</button></form>
-              </details>
-              <p>一次唤醒指一个席位领取一次任务。模型内部调用与计费以服务商为准。</p>
+              <p>一次唤醒指一个席位领取一次任务。模型内部调用与计费以服务商为准。</p></details>
               <p>从任务阶段生成草稿并发给总控，即可跟踪协作。任务正文、回报和汇总在本机独立存档，清空聊天不会删除。</p>
             </aside>
           </div>
@@ -44,6 +48,18 @@
     const tone=status=>['已通过','已回报'].includes(status)?'ok':
         ['待处理','失败','待返工','文件变动','已暂停'].includes(status)?'risk':
         ['待复核','执行中','运行中','进行中'].includes(status)?'live':'';
+    const chipIcon={ok:'✓',risk:'!',wait:'◷',info:'●',idle:'○'};
+    const chipTone=(status,oldTone='')=>{
+        if(status==='待复核'||(status||'').startsWith('等待'))return 'wait';
+        if(['进行中','执行中','运行中','工作中'].includes(status))return 'info';
+        if(oldTone==='ok'||status==='已通过'||status==='已回报')return 'ok';
+        if(oldTone==='risk')return 'risk';
+        return 'idle';
+    };
+    const chip=(parent,status,oldTone='')=>{
+        const kind=chipTone(status,oldTone);
+        return add(parent,'span',chipIcon[kind]+' '+status,'mt-chip mt-chip-'+kind);
+    };
     const name=ch=>window.modelChannels?.[ch]||ch;
     function review(ch,stage){
         box.close();
@@ -51,6 +67,7 @@
     }
     function matrix(data){
         const el=$('matrix');
+        const offset=el.scrollLeft;
         el.replaceChildren();
         const channels=[...new Set([...(window.channelList||[]),...data.stages.map(r=>r.channel)])];
         const table=add(el,'table','');
@@ -65,26 +82,94 @@
                 const r=data.stages.find(x=>x.channel===ch&&x.stage===stage);
                 const cell=tr.insertCell();
                 if (!r) {cell.textContent='—';continue;}
-                const b=add(cell,'button',r.status,tone(r.status));
+                const kind=chipTone(r.status,tone(r.status));
+                const b=add(cell,'button',chipIcon[kind]+' '+r.status,'mt-chip mt-chip-'+kind);
                 b.title='查看'+name(ch)+'的'+stage+'记录';
                 b.onclick=()=>review(ch,stage);
             }
         }
+        el.scrollLeft=offset;
+    }
+    function overview(data,active,offline,cards){
+        const rows=data.stages;
+        const passed=rows.filter(r=>r.status==='已通过').length;
+        $('total').textContent=rows.length?passed+' / '+rows.length+' 已通过':'尚无阶段记录';
+        $('bar').max=rows.length||1;
+        $('bar').value=passed;
+        $('bar').title='只统计有记录的分题阶段，每个阶段取最新一轮';
+        const panel=$('next');
+        const expanded=panel.querySelector('details')?.open;
+        panel.replaceChildren();
+        const actions=[];
+        const locate=t=>()=>{
+            const card=cards.get(t.uid);
+            card?.focus({preventScroll:true});
+            card?.scrollIntoView?.({block:'center'});
+        };
+        const label=t=>name(t.channel)+' · '+t.stage;
+        for(const t of active){
+            const absent=offline(t);
+            const failed=t.steps.find(s=>s.status==='失败');
+            let reason='';
+            if(t.state==='已暂停')reason='已暂停，确认分工后可继续';
+            else if(t.reason)reason=t.reason;
+            else if(failed)reason=failed.agent+' · '+(failed.reason||'执行失败，请检查后重派');
+            else if(absent.length)reason=absent.join('、')+' 离线，请检查终端，时限仍在计时';
+            else if(t.state==='待处理')reason='等待处理，请核对任务记录';
+            if(reason)actions.push({title:label(t),reason,button:'定位任务',run:locate(t),kind:'risk'});
+        }
+        for(const status of ['文件变动','待返工','待复核']){
+            for(const r of rows.filter(row=>row.status===status)){
+                const reason={'文件变动':'验收依据有变化，请重新核对文件','待返工':'请查看返工意见，确认修改范围','待复核':'汇总已就绪，请核对证据并验收'}[status];
+                actions.push({title:label(r),reason,button:status==='待复核'?'去复核':'查看记录',
+                    run:()=>review(r.channel,r.stage),kind:status==='待复核'?'wait':'risk'});
+            }
+        }
+        if(!actions.length){
+            const t=active[0],pending=rows.find(r=>r.status==='进行中');
+            if(t)actions.push({title:label(t),reason:t.phase+'中 · 已唤醒 '+t.used+' / '+t.limits.turns+' 次',button:'查看任务',run:locate(t)});
+            else if(pending)actions.push({title:label(pending),reason:'进行中，等待阶段汇总',button:'查看进度',run:()=>review(pending.channel,pending.stage)});
+            else if(rows.some(r=>r.contest))actions.push({title:'查看竞赛计划',reason:'按赛程核对已解锁的阶段和剩余时间。',button:'竞赛模式',run:()=>window.openContest()});
+            else if(rows.some(r=>r.next_stage)){
+                for(const r of rows.filter(r=>r.next_stage))actions.push({title:label(r)+'已验收',reason:'可交接至「'+r.next_stage+'」，请在复核页确认。',button:'查看交接',run:()=>review(r.channel,r.stage)});
+            }
+            else if(rows.length)actions.push({title:'已记录阶段均已通过',reason:'对照题目核对尚未安排的阶段和交付材料。',button:'查看验收记录',run:()=>review(rows[0].channel,rows[0].stage)});
+            else actions.push({title:'从审题开始',reason:'导入题面，明确每一问的目标和数据。',button:'打开建模手',run:()=>{box.close();document.getElementById('md-open').click();}});
+        }
+        const draw=(parent,item)=>{
+            const row=add(parent,'div','','co-priority');
+            const text=add(row,'div','');
+            add(text,'small',item.kind==='risk'?'当前瓶颈':item.kind==='wait'?'待验收':'下一步',item.kind||'');
+            add(text,'b',item.title);
+            add(text,'p',item.reason);
+            add(row,'button',item.button).onclick=item.run;
+        };
+        draw(panel,actions[0]);
+        if(actions.length>1){
+            const more=add(panel,'details','');
+            add(more,'summary','还有 '+(actions.length-1)+' 项待处理');
+            more.open=!!expanded;
+            for(const item of actions.slice(1))draw(more,item);
+        }
+        return actions.filter(a=>a.kind==='risk').length;
     }
     function render(data){
         const {team,seats,tasks}=data;
         const active=tasks.filter(t=>['运行中','已暂停','待处理'].includes(t.state));
         const offline=t=>t.steps.filter(s=>s.status!=='已回报'&&!seats[s.agent]?.online).map(s=>s.agent);
-        const progressing=active.filter(t=>t.state==='运行中'&&!offline(t).length);
+        const cards=new Map();
+        const blocked=overview(data,active,offline,cards);
+        const progressing=active.filter(t=>t.state==='运行中'&&!t.reason&&!offline(t).length&&!t.steps.some(s=>s.status==='失败'));
         const metrics=$('metrics');
         metrics.replaceChildren();
         for(const [title,count] of [
             ['席位在线',team.members.filter(n=>seats[n]?.online).length+' / '+team.members.length],
             ['运行中',progressing.length],
-            ['需处理',active.length-progressing.length+data.stages.filter(r=>['文件变动','待返工'].includes(r.status)).length],
+            ['当前瓶颈',blocked],
             ['待人工复核',data.stages.filter(r=>r.status==='待复核').length]
         ]){
             const tile=add(metrics,'div','');
+            if(count && (title==='当前瓶颈'||title==='待人工复核'))tile.className='co-attention';
             add(tile,'span',title);
             add(tile,'strong',count);
         }
@@ -93,7 +178,7 @@
             const seat=add($('team'),'div','','co-seat');
             add(seat,'b',n);
             const status=seats[n];
-            add(seat,'span',!status?.online?'离线':status.busy?'工作中':'在线',status?.online?'ok':'');
+            chip(seat,!status?.online?'离线':status.busy?'工作中':'在线',status?.online?'ok':'');
             add(seat,'small',Object.keys(labels).filter(k=>team[k]===n).map(k=>labels[k]).join(' · ')||'协作者');
         }
         if (!$('budget').open) for(const [k,v] of Object.entries(data.limits))form.elements.namedItem(k).value=v;
@@ -105,10 +190,12 @@
         if (!tasks.length) add(list,'p','暂无协作任务。选择「审题」等阶段，补充题目后发送给总控。');
         for (const t of [...active,...tasks.filter(t=>!active.includes(t))]){
             const card=add(list,'article','');
+            card.tabIndex=-1;
+            cards.set(t.uid,card);
             const title=add(card,'div','','co-row');
             add(title,'b',name(t.channel)+' · '+t.stage+' · 总控 '+t.leader);
             const waiting=t.state==='运行中'&&offline(t).length>0;
-            add(title,'span',waiting?'等待上线':t.state,waiting?'risk':tone(t.state));
+            chip(title,waiting?'等待上线':t.state,waiting?'risk':tone(t.state));
             const runs=active.includes(t);
             const time=runs&&t.state!=='已暂停'?' · 剩余 '+Math.max(0,Math.ceil((t.deadline-Date.now()/1000)/60))+' 分钟':'';
             add(title,'small','唤醒 '+t.used+' / '+t.limits.turns+time);
@@ -132,7 +219,7 @@
             if (t.deliveries?.length || t.unplanned?.length) {
                 const links=add(card,'div','','co-row');
                 const verified=t.deliveries.filter(item=>item.status==='一致').length;
-                if (t.deliveries.length) add(links,'span','交付核验 '+verified+' / '+t.deliveries.length,
+                if (t.deliveries.length) chip(links,'交付核验 '+verified+' / '+t.deliveries.length,
                     verified===t.deliveries.length?'ok':'risk');
                 if (t.unplanned.length) add(links,'span','同期未声明变动 '+t.unplanned.length+' 个文件');
                 add(links,'button','核对文件','co-link').onclick=()=>review(t.channel,t.stage);
@@ -152,19 +239,19 @@
             const action=(parent,key,label,agent)=>{
                 const b=add(parent,'button',label);
                 b.dataset.action=key;
-                b.onclick=()=>{
+                b.onclick=async ()=>{
                     const warning={stop:'终止后不再接收旧回报。已运行的命令可能仍在执行。',pause:'暂停后未完成的回报会失效，已发出的请求仍可能计费。',
                         retry:'仅重派该席位，请先确认原进程已停止，避免重复写文件或计费。',resume:'继续将重派未完成的席位，可能产生费用。',extend:'增加 5 次唤醒预算，最多 60 次。'};
                     const target=key==='takeover'?agent.value:agent;
                     warning.takeover='本轮由 '+target+' 接管汇总，原回报将失效。若接管者参与过求解，请另行核对其结论。';
-                    if(confirm(warning[key]+'确认操作？')) refresh({uid:t.uid,updated:t.updated,action:key,agent:target});
+                    if(await window.mtConfirm(warning[key]+'确认操作？')) refresh({uid:t.uid,updated:t.updated,action:key,agent:target});
                 };
             };
             if (runs){
                 for (const s of t.steps){
                     const line=add(card,'div','','co-row');
                     add(line,'span',s.agent);
-                    add(line,'span',s.status,tone(s.status));
+                    chip(line,s.status,tone(s.status));
                     if(s.reason) add(line,'span',s.reason,'risk');
                     if(s.retries) add(line,'small','自动重试 '+s.retries+' 次');
                     if(t.state!=='已暂停'&&s.status!=='已回报') action(line,'retry','重派',s.agent);
@@ -223,8 +310,8 @@
         const limits=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,Number(v)]));
         refresh({action:'limits',limits});
     };
-    open.onclick=()=>{box.showModal();refresh()};
+    open.onclick=()=>{box.showModal();box.querySelector('.co-body').scrollTop=0;refresh()};
     $('close').onclick=()=>box.close();
     $('refresh').onclick=()=>refresh();
-    setInterval(()=>{if(box.open&&!document.hidden&&!box.querySelector('article button:focus,article select:focus'))refresh()},5000);
+    setInterval(()=>{if(box.open&&!document.hidden&&!box.querySelector('article button:focus,article select:focus,#co-next button:focus,#co-matrix button:focus'))refresh()},5000);
 })();

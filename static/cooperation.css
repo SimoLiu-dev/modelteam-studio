@@ -4,8 +4,8 @@
 #model-panel #co-open {color:var(--accent);background:var(--accent-soft)}
 #model-panel #co-open:hover {background:var(--accent-hover)}
 #co-room {
-    width:min(1460px,95vw);height:92dvh;max-width:95vw;max-height:92dvh;
-    border:1px solid var(--border);border-radius:18px;margin:auto;padding:0;
+    width:min(1520px,95vw);height:92dvh;max-width:95vw;max-height:92dvh;
+    border:1px solid var(--border);border-radius:var(--mt-radius-dialog);margin:auto;padding:0;
     color:var(--text);background:var(--bg);font:14px/1.6 var(--ui-font);
 }
 #co-room[open] {display:flex;flex-direction:column}
@@ -20,11 +20,30 @@
 #co-room button,#co-room summary {cursor:pointer}
 #co-room button:hover {color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 #co-room .co-body {overflow:auto;padding:24px 28px;overscroll-behavior:contain}
-#co-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-#co-metrics div {background:var(--bg-subtle);padding:16px 20px;border-radius:12px;color:var(--text-dim)}
-#co-metrics strong {display:block;font-size:26px;color:var(--text);font-variant-numeric:tabular-nums}
-#co-metrics div:first-child {background:var(--accent-soft)}
-#co-metrics div:first-child strong {color:var(--accent)}
+#co-room .co-overview {display:grid;grid-template-columns:minmax(164px,1fr) 3fr;gap:12px}
+#co-progress,#co-metrics {padding:12px 16px;border-radius:12px;font-size:13px;color:var(--text-muted)}
+#co-progress {background:var(--accent-soft);color:var(--accent)}
+#co-progress strong {display:block;font-size:16px;margin-top:2px}
+#co-bar {display:block;width:100%;height:6px;margin-top:8px;accent-color:var(--accent)}
+#co-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;border:1px solid var(--border);padding-inline:0}
+#co-metrics div {padding-inline:12px;text-align:center}
+#co-metrics div+div {border-left:1px solid var(--border)}
+#co-metrics strong {display:block;font-size:22px;font-variant-numeric:tabular-nums;color:var(--text)}
+#co-metrics .co-attention strong {color:var(--warning)}
+#co-next {padding:14px 18px;background:var(--bg-subtle);margin-top:14px;border-radius:12px}
+#co-next details {margin-top:8px;font-size:13px}
+#co-next .co-priority {display:flex;align-items:center;gap:14px;justify-content:space-between}
+#co-next details .co-priority {padding-top:10px;margin-top:10px;border-top:1px solid var(--border)}
+#co-next .co-priority div {min-width:0;overflow-wrap:anywhere}
+#co-next .co-priority small {margin-right:10px;color:var(--accent);font-weight:600}
+#co-next .co-priority small.risk {background:transparent;color:var(--danger)}
+#co-next .co-priority small.wait {color:var(--warning)}
+#co-next .co-priority p {font-size:13px;margin-top:3px;color:var(--text-muted)}
+#co-next .co-priority button {flex:none;color:var(--text-on-accent);background:var(--accent);border-color:transparent;font-size:13px}
+#co-next .co-priority button:hover {opacity:.85}
+#co-room article:focus {outline:2px solid var(--accent);outline-offset:2px}
+#co-room table :is(th,td):first-child {position:sticky;left:0;background:var(--bg);z-index:1;border-right:1px solid var(--border)}
+#co-room th:first-child {background:var(--bg-subtle)}
 #co-room .co-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,23%);gap:32px}
 #co-room h3 {font-size:16px;margin:22px 0 12px}
 #co-matrix {overflow:auto;border:1px solid var(--border);border-radius:12px}
@@ -86,3 +105,29 @@
 #mm-board .mb-delivery details {margin:6px 0}
 #mm-board .mb-delivery summary {cursor:pointer}
 #mm-board .mb-delivery code {font-size:12px;color:var(--text-dim);user-select:all}
+
+@media(max-width:1100px){
+    #co-room .co-body {padding:14px 18px}
+    #co-room header {padding:12px 18px}
+    #co-room .co-grid {gap:18px}
+    #co-room h3 {margin:16px 0 8px}
+    #co-room th {padding:8px 6px}
+    #co-room td {padding:6px 3px}
+    #co-metrics div {padding-inline:4px}
+}
+@media(max-width:780px){
+    #co-room .co-overview {grid-template-columns:1fr;gap:8px}
+    #co-progress {display:grid;grid-template-columns:auto auto;align-items:center;gap:5px;padding-block:8px}
+    #co-progress strong {justify-self:end;font-size:14px}
+    #co-bar {grid-column:1/-1;margin:0}
+    #co-metrics {padding-block:7px}
+    #co-metrics strong {font-size:18px}
+    #co-next {margin-top:8px;padding:10px 12px}
+}
+
+@media (max-width:1100px) {
+    #co-room table {font-size:12px}
+    #co-room th {padding-inline:4px}
+    #co-room td button.mt-chip {font-size:12px;padding-inline:5px}
+    #co-room td .co-link {padding-inline:4px}
+}

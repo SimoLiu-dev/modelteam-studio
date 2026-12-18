@@ -2,27 +2,29 @@
     'use strict';
     const open=document.createElement('button');
     open.id='pw-open';
-    open.textContent='论文手辅助';
+    open.textContent='论文手';
     document.getElementById('mm-open').before(open);
     const box=document.createElement('dialog');
     box.id='pw';
     box.setAttribute('aria-label','论文手工作台');
     box.innerHTML=`
-    <div class="pw-top"><b>论文手工作台</b><span id="pw-state" role="status"></span>
-      <button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
-      <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button>
-      <button id="pw-close" aria-label="退出论文手">×</button></div>
+    <header class="mt-dialog-head pw-top"><div class="mt-dialog-head-left"><b>论文手</b><select id="pw-question" aria-label="筛选本问证据及选择审稿频道"></select></div>
+      <div class="mt-dialog-head-right"><span id="pw-state" class="mt-chip mt-chip-idle" role="status"></span>
+        <button id="pw-tools" aria-controls="pw-sidebar" aria-expanded="true">资料</button>
+        <button id="pw-focus" aria-pressed="false">专注写作</button>
+        <button id="pw-close" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>
     <div class="pw-body">
-      <div class="pw-left"><strong>论文大纲</strong><div id="pw-count"></div><div id="pw-nav"></div></div>
+      <div class="pw-left"><strong>论文大纲</strong><div id="pw-count"></div><progress id="pw-progress" aria-label="章节填写进度"></progress><div id="pw-nav"></div></div>
       <div class="pw-center">
         <div class="pw-bar"><button id="pw-write">撰写</button><button id="pw-read">全文预览</button>
-          <button id="pw-review">协作审稿草稿</button><span id="pw-length"></span></div>
-        <div id="pw-page"><h2 id="pw-title"></h2><p id="pw-guide"></p>
-          <textarea id="pw-input" maxlength="80000" spellcheck="false" aria-label="章节正文" placeholder="在这里撰写，点击右侧证据卡片插入引用…"></textarea>
+          <button id="pw-review">审稿草稿</button><span id="pw-length"></span></div>
+        <div id="pw-page"><div class="pw-heading"><h2 id="pw-title"></h2>
+            <button id="pw-prev" aria-label="上一节" title="上一节">‹</button><button id="pw-next" aria-label="下一节" title="下一节">›</button></div><p id="pw-guide"></p>
+          <textarea id="pw-input" maxlength="80000" spellcheck="false" aria-label="章节正文" placeholder="开始撰写，或从「资料」插入证据…"></textarea>
           <button id="pw-log" hidden>单独打印 AI 工具使用详情 / 另存为 PDF</button></div>
         <div id="pw-preview" hidden></div>
       </div>
-      <div class="pw-right">
+      <div class="pw-right" id="pw-sidebar">
         <div class="pw-bar"><button id="pw-source">项目证据</button><button id="pw-audit">检查清单</button></div>
         <div id="pw-evidence">
           <label>论文格式<select id="pw-format"><option value="mcm">美赛 MCM/ICM 2027</option><option value="cumcm">国赛 CUMCM 2026</option></select></label>
@@ -32,8 +34,8 @@
             <label>AI 使用情况<select id="pw-ai"><option value="undecided">待确认</option><option value="yes">已使用</option><option value="no">未使用</option></select></label>
             <a target="_blank" rel="noreferrer" href="https://contest.comap.com/undergraduate/contests/mcm/flyer/MCM-ICM_Summary.docx">COMAP 官方摘要页模板 ↗</a>
           </div>
-          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问"></label><button id="pw-refresh">更新证据</button>
-          <p>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</p>
+          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问" placeholder="例 q1 q2"></label><button id="pw-refresh">更新证据</button>
+          <span class="mt-info-wrap"><button type="button" class="mt-info" aria-label="关于：证据插入与实验指标" aria-describedby="pw-evidence-tip" title="点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。">?</button><span class="mt-tip" id="pw-evidence-tip" hidden>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</span></span>
           <div id="pw-items"></div>
         </div>
         <div id="pw-report" hidden><div id="pw-issues"></div>
@@ -55,7 +57,11 @@
           </div>
         </div>
       </div>
-    </div>`;
+    </div>
+    <footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="pw-back">返回聊天室</button>
+      <button id="pw-next-workspace">打开建模手</button></div>
+      <div class="mt-dialog-foot-right"><button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
+      <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button></div></footer>`;
     document.body.append(box);
     const $=id=>document.getElementById('pw-'+id);
     const input=$('input');
@@ -64,7 +70,56 @@
         const n=document.createElement(tag);
         n.className=cls;n.textContent=text;parent.append(n);return n;
     }
-    const status=text=>$('state').textContent=text;
+    const status=(text,tone='wait')=>window.mtStatus($('state'),tone,text);
+    const scope=$('question');
+    const positions=new Map();
+    function remember(){
+        positions.set(field,[input.selectionStart,input.selectionEnd,input.scrollTop]);
+    }
+    function writingMode(focus){
+        box.classList.toggle('pw-focus',focus);
+        $('focus').setAttribute('aria-pressed',String(focus));
+        $('focus').textContent=focus?'退出专注':'专注写作';
+        $('tools').setAttribute('aria-expanded',String(!focus && !$('sidebar').hidden));
+        if(!$('page').hidden)input.focus({preventScroll:true});
+    }
+    function tools(show){
+        $('sidebar').hidden=!show;
+        if(show && box.classList.contains('pw-focus'))writingMode(false);
+        $('tools').setAttribute('aria-expanded',String(show));
+    }
+    $('tools').onclick=()=>tools($('tools').getAttribute('aria-expanded')!=='true');
+    $('focus').onclick=()=>writingMode(!box.classList.contains('pw-focus'));
+    box.oncancel=e=>{
+        if(box.classList.contains('pw-focus')){e.preventDefault();writingMode(false);}
+    };
+    box.onclose=()=>writingMode(false);
+    function adjacent(delta){
+        const index=data.sections.findIndex(s=>s[0]===field);
+        const next=data.sections[index+delta];
+        if(next){select(next[0]);input.focus({preventScroll:true});}
+    }
+    $('prev').onclick=()=>adjacent(-1);
+    $('next').onclick=()=>adjacent(1);
+    function filterEvidence(){
+        for(const item of $('items').querySelectorAll('[data-question]'))
+            item.hidden=!!scope.value && scope.value!==item.dataset.question;
+    }
+    scope.onchange=filterEvidence;
+    function validate(show=false){
+        const questions=qs(), errors={};
+        if(questions.length<1||questions.length>20||questions.some(q=>!/^q[1-9]\d{0,2}$/.test(q))||new Set(questions).size!==questions.length)
+            errors.qs='请填写 1–20 个不同的小问，如 q1 q2。题号范围为 1–999。';
+        if(isMcm()&&profile().team&&!/^[0-9]{1,15}$/.test(profile().team))
+            errors.team='队伍控制编号只能包含 1–15 位数字。';
+        for(const key of ['qs','team'])window.mtField($(key),errors[key]);
+        if(show && Object.keys(errors).length){
+            side(true);
+            $(Object.keys(errors)[0]).focus();
+            status('请修正标红字段。','risk');
+        }
+        return !Object.keys(errors).length;
+    }
     const qs=()=>$('qs').value.trim().split(/[，,\s]+/).filter(Boolean);
     const profile=()=>({style:$('format').value,team:$('team').value.trim(),
         problem:$('problem').value,ai:$('ai').value});
@@ -77,23 +132,31 @@
     }
     function sync(){
         const entries=Object.values(data.draft);
-        $('count').textContent=entries.filter(t=>t.trim()).length+' / '+entries.length+' 已填写';
+        const filled=entries.filter(t=>t.trim()).length;
+        $('progress').max=entries.length;
+        $('progress').value=filled;
+        $('count').textContent=filled+' / '+entries.length+' 节已填写';
         $('length').textContent=input.value.replace(/\s/g,'').length+' 字符';
         for(const btn of $('nav').children){
             btn.dataset.filled=!!data.draft[btn.dataset.key].trim();
-            btn.setAttribute('aria-current',btn.dataset.key===field);
+            window.mtStep(btn,btn.dataset.key===field,btn.dataset.filled==='true');
         }
     }
     function page(write){
         $('page').hidden=!write;$('preview').hidden=write;
         $('write').classList.toggle('active',write);$('read').classList.toggle('active',!write);
     }
-    function side(source){
+    function side(source,reveal=true){
+        if(reveal)tools(true);
         $('report').hidden=source;$('evidence').hidden=!source;
         $('source').classList.toggle('active',source);$('audit').classList.toggle('active',!source);
     }
     function select(key){
+        if($('title').textContent)remember();
         field=key;
+        const index=data.sections.findIndex(s=>s[0]===key);
+        $('prev').disabled=index===0;
+        $('next').disabled=index===data.sections.length-1;
         $('log').hidden=key!=='log'||isMcm();
         const [,name,tip]=data.sections.find(s=>s[0]===key);
         $('title').textContent=name;
@@ -104,23 +167,30 @@
                 : tip;
         input.value=data.draft[key];
         page(true);sync();
+        const [start,end,scroll]=positions.get(key)||[0,0,0];
+        input.setSelectionRange(start,end);
+        input.scrollTop=scroll;
+        $('page').scrollTop=0;
+        if(box.clientWidth<=600)tools(false);
+        $('nav').children[index]?.scrollIntoView?.({block:'nearest',inline:'nearest'});
     }
     function edit(){
         data.draft[field]=input.value;
         dirty=stale=true;
-        status('修改未保存 · 请重新预检');
-        if(!$('report').hidden)side(true);
+        status('未保存','idle');
+        if(!$('report').hidden)side(true,false);
         sync();
     }
     input.oninput=edit;
-    $('qs').oninput=()=>{edit();$('items').replaceChildren();};
-    for(const id of ['team','problem','ai']) $(id).oninput=()=>{edit();formatControls();};
+    $('qs').oninput=()=>{edit();$('items').replaceChildren();scope.disabled=true;validate();};
+    for(const id of ['team','problem','ai']) $(id).oninput=()=>{edit();formatControls();validate();};
     $('format').onchange=async()=>{
         edit();
         formatControls();
         if(await request('check')) select(field);
     };
     function insert(text){
+        if(box.clientWidth<=600)tools(false);
         page(true);input.focus();
         input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');
         edit();
@@ -128,17 +198,25 @@
     function render(){
         const {sections,items,notes,compiled}=data;
         $('nav').replaceChildren();
-        for(const [key,title] of sections){
+        for(const [key,title,,english] of sections){
             const b=put($('nav'),'button',title);
+            if(english&&english!==title)put(b,'small',english);
             b.dataset.key=key;b.onclick=()=>select(key);
         }
+        const selected=scope.value;
+        scope.replaceChildren(new Option('全部小问',''));
+        for(const q of data.questions) scope.add(new Option('第 '+q.slice(1)+' 问',q));
+        scope.value=data.questions.includes(selected)?selected:'';
+        scope.disabled=false;
         $('items').replaceChildren();
         for(const [key,item] of Object.entries(items)){
             const b=put($('items'),'button',item.q+'　'+item.label);
+            b.dataset.question=item.q;
             put(b,'span',item.text);
             put(b,'small',item.source);
             b.onclick=()=>insert('[['+key+']]');
         }
+        filterEvidence();
         for(const msg of notes)put($('items'),'p',msg);
         if(!Object.keys(items).length)put($('items'),'p','暂未发现可引用结果。请核对小问，或先完成模型审查、求解或实验复跑。');
         $('issues').replaceChildren();
@@ -163,9 +241,11 @@
     }
     async function request(action){
         if(busy||(!data&&action!=='load'))return false;
+        if(action!=='load'&&!validate(true))return false;
+        const resume=action==='save' && document.activeElement===input;
         busy=true;
         box.querySelector('.pw-body').inert=true;
-        status(action==='save'?'保存中…':'正在核对项目文件…');
+        status(action==='save'?'保存中…':'正在核对项目文件…','info');
         try{
             const res=await fetch('/api/manuscript',{method:'POST',cache:'no-store',
                 headers:{'Content-Type':'application/json','X-Session-Token':window.__SESSION_TOKEN__},
@@ -180,7 +260,7 @@
             const result=await res.json();
             if(action==='save'){
                 dirty=false;data.revision=result.revision;
-                status('已保存 · 第 '+data.revision+' 版'+(stale?' · 待预检':''));
+                status('已保存 · 第 '+data.revision+' 版'+(stale?' · 待预检':''),stale?'wait':'ok');
                 return true;
             }
             data=result;stale=false;
@@ -192,17 +272,28 @@
             formatControls();
             $('qs').value=data.questions.join(' ');
             render();
-            if(action==='load'){select(field);side(true);}
-            status((dirty?'未保存 · ':'')+data.compiled.errors.length+' 项引用错误 · '+data.compiled.issues.length+' 项提醒');
+            validate();
+            if(action==='load'){
+                select(field);side(true,false);
+                if(!data.revision && !data.compiled.errors.length && !Object.values(data.draft).some(v=>v.trim())){
+                    status('新建稿件','idle');return true;
+                }
+            }
+            status((dirty?'未保存 · ':'')+data.compiled.errors.length+' 项引用错误 · '+data.compiled.issues.length+' 项提醒',data.compiled.errors.length?'risk':dirty||data.compiled.issues.length?'wait':'ok');
             return true;
-        }catch(e){status(e.message);return false;}
-        finally{busy=false;box.querySelector('.pw-body').inert=!data;}
+        }catch(e){status(e.message,'risk');return false;}
+        finally{
+            busy=false;box.querySelector('.pw-body').inert=!data;
+            if(resume && box.open)input.focus({preventScroll:true});
+        }
     }
     open.onclick=()=>{
-        if(!box.open)box.showModal();
+        if(!box.open){box.showModal();tools(box.clientWidth>=1100);}
         if(!dirty)request('load');
     };
     $('close').onclick=()=>box.close();
+    $('back').onclick=$('close').onclick;
+    $('next-workspace').onclick=()=>{box.close();document.getElementById('md-open')?.click();};
     $('save').onclick=()=>request('save');
     $('log').onclick=()=>{
         if(!input.value.trim()){status('请先填写使用记录');return;}
@@ -225,12 +316,12 @@
     $('audit').onclick=$('check').onclick=async()=>{if(await request('check'))side(false);};
     $('refresh').onclick=async()=>{if(await request('check'))side(true);};
     $('read').onclick=async()=>{if(await request('check'))page(false);};
-    $('write').onclick=()=>page(true);
+    $('write').onclick=()=>{page(true);input.focus();};
     $('word').onclick=async()=>{
         if(!await request('check'))return;
         side(false);
         if(data.compiled.errors.length)return;
-        if(data.compiled.issues.length&&!confirm('还有 '+data.compiled.issues.length+' 项提醒。继续导出未完成的 Word 草稿？'))return;
+        if(data.compiled.issues.length&&!await window.mtConfirm('还有 '+data.compiled.issues.length+' 项提醒。继续导出未完成的 Word 草稿？'))return;
         await request('word');
     };
     $('pdf').onclick=()=>$('pdf-file').click();
@@ -239,6 +330,7 @@
         control.value='';
         if(!file||busy)return;
         if(file.size>=25000000){out.textContent='PDF 必须小于 25 MB。';return;}
+        const resume=action==='save' && document.activeElement===input;
         busy=true;
         box.querySelector('.pw-body').inert=true;
         out.textContent='正在读取 PDF…';
@@ -258,7 +350,7 @@
     };
     $('review').onclick=async()=>{
         if(!await request('check'))return;
-        const channel=data.questions[0],chat=document.getElementById('input');
+        const channel=scope.value||data.questions[0],chat=document.getElementById('input');
         if(chat.value.trim()){status('聊天框已有草稿，请先处理');return;}
         if(field==='log'){status('使用记录不发送到聊天室');return;}
         if(window.activeChannel!==channel)window.switchChannel(channel);
@@ -271,6 +363,9 @@
     };
     window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
     box.onkeydown=e=>{
+        if(e.key==='Escape' && box.classList.contains('pw-focus') && !e.isComposing){
+            e.preventDefault();e.stopPropagation();writingMode(false);return;
+        }
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();request('save');}
     };
     if(location.hash==='#paper'){

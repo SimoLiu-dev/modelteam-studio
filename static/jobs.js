@@ -22,7 +22,6 @@ let jobsData = []; // all jobs from server
 let activeJobId = null; // currently viewing job in conversation view
 let jobUnread = {}; // { job_id: unread_message_count }
 let jobReplyTargets = {}; // { job_id: default agent recipient }
-let pendingDeleteJobId = null;
 let archiveDeleteBatchIds = null; // Set<number> while client-side archive delete animation is active
 let jobReorderMute = null; // { ids:Set<number>, channel, status, until:number, suppressed:boolean }
 let jobReorderMuteTimer = null;
@@ -54,9 +53,9 @@ window._messageRenderers['job_created'] = function (el, msg) {
         el.dataset.hiddenReason = 'no-job-data';
     }
     if (actId) {
-        el.innerHTML = `<span class="job-breadcrumb-link" onclick="openJobFromBreadcrumb(${actId})" title="Open job">
+        el.innerHTML = `<span class="job-breadcrumb-link" onclick="openJobFromBreadcrumb(${actId})" title="打开任务">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="vertical-align:-2px;margin-right:4px;opacity:0.6"><rect x="2" y="1" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="8" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-            New job: <em>${window.escapeHtml(msg.text.replace('Job created: ', ''))}</em></span>`;
+            新任务：<em>${window.escapeHtml(msg.text.replace('Job created: ', ''))}</em></span>`;
     } else {
         el.innerHTML = `<span class="msg-text">${window.escapeHtml(msg.text)}</span>`;
     }
@@ -117,7 +116,7 @@ function _collapseJobBreadcrumbs(container, newEl) {
     group.className = 'job-group';
     const summary = document.createElement('div');
     summary.className = 'job-group-summary';
-    summary.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="vertical-align:-2px;margin-right:4px;opacity:0.6"><rect x="2" y="1" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="8" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>${crumbs.length} jobs were started`;
+    summary.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="vertical-align:-2px;margin-right:4px;opacity:0.6"><rect x="2" y="1" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="8" width="5" height="7" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>${crumbs.length} 个任务已启动`;
     summary.onclick = () => {
         group.classList.toggle('expanded');
     };
@@ -147,7 +146,7 @@ function _repairJobGroup(group) {
         // Update the count text
         const summary = group.querySelector('.job-group-summary');
         if (summary) {
-            summary.innerHTML = summary.innerHTML.replace(/\d+ jobs were started/, `${remaining.length} jobs were started`);
+            summary.innerHTML = summary.innerHTML.replace(/\d+ 个任务已启动/, `${remaining.length} 个任务已启动`);
         }
     }
 }
@@ -321,10 +320,10 @@ function updateJobReplyTargetUI() {
     if (selected) {
         dot.style.background = selected.color || 'var(--accent)';
         nameEl.textContent = selected.label || selected.name;
-        btn.title = `Reply target: ${selected.label || selected.name} (Tab to cycle)`;
+        btn.title = `回复对象：${selected.label || selected.name}（按 Tab 切换）`;
     } else {
-        nameEl.textContent = 'none';
-        btn.title = 'Reply target: none (Tab to choose)';
+        nameEl.textContent = '无';
+        btn.title = '回复对象：无（按 Tab 选择）';
     }
     btn.classList.toggle('no-target', !selected);
     clearBtn.classList.toggle('hidden', !selected);
@@ -488,7 +487,7 @@ async function _persistJobOrder(status, orderedIds) {
         body: JSON.stringify({ status, ordered_ids: orderedIds }),
     });
     if (!resp.ok) {
-        throw new Error(`Failed to persist order: ${resp.status}`);
+        throw new Error(`保存排序失败：${resp.status}`);
     }
 }
 
@@ -509,10 +508,10 @@ async function reorderJobWithinGroup(status, draggedId, targetId, insertAfter) {
     try {
         await _persistJobOrder(status, ordered);
     } catch (err) {
-        console.error(err);
+        window.mtToast('任务排序失败，正在恢复原顺序。','error');
         // Reload canonical state from server on failure.
         try {
-            const resp = await fetch('/api/jobs', {
+            const resp = await jobRequest('/api/jobs', {
                 headers: { 'X-Session-Token': window.SESSION_TOKEN },
             });
             if (resp.ok) {
@@ -521,7 +520,7 @@ async function reorderJobWithinGroup(status, draggedId, targetId, insertAfter) {
                 renderJobsList();
             }
         } catch (reloadErr) {
-            console.error('Failed to reload jobs after reorder failure:', reloadErr);
+            window.mtToast('排序失败后重新加载任务失败，请重试。','error');
         }
     }
 }
@@ -567,7 +566,7 @@ function _flipRenderJobs() {
 
 function renderJobsList() {
     const list = document.getElementById('jobs-list');
-    if (!list) return;
+    if (!list || list.hasAttribute('aria-busy')) return;
     // Preserve in-progress create form across re-renders (save focus state)
     const activeForm = list.querySelector('.job-create-form');
     let savedForm = null, savedFocusSelector = null, savedSelStart = 0, savedSelEnd = 0;
@@ -587,9 +586,9 @@ function renderJobsList() {
 
     // Group by status: open first, then done, then archived
     const groups = [
-        { key: 'open', label: 'TO DO', items: [] },
-        { key: 'done', label: 'ACTIVE', items: [] },
-        { key: 'archived', label: 'CLOSED', items: [] },
+        { key: 'open', label: '待办', items: [] },
+        { key: 'done', label: '已完成', items: [] },
+        { key: 'archived', label: '已归档', items: [] },
     ];
     for (const a of channelJobs) {
         const g = groups.find(g => g.key === a.status);
@@ -599,15 +598,9 @@ function renderJobsList() {
     // Ghost card only when there are zero jobs total
     if (channelJobs.length === 0) {
         const ghost = document.createElement('div');
-        ghost.className = 'sb-ghost-card';
-        ghost.innerHTML = `
-            <div class="sb-ghost-title">Create your first job</div>
-            <div class="sb-ghost-meta">Track work items with threaded conversations. Use @mentions to loop in agents.</div>
-        `;
-        ghost.onclick = () => {
-            const btn = document.querySelector('.jobs-create-btn');
-            if (btn) btn.click();
-        };
+        ghost.className = 'sb-ghost-card mt-empty';
+        ghost.innerHTML = '<p>还没有任务</p><button type="button">新建任务</button>';
+        ghost.querySelector('button').onclick = () => showCreateJob();
         list.appendChild(ghost);
     }
 
@@ -654,7 +647,7 @@ function renderJobsList() {
             if (!draggedId || _draggedJobStatus === group.key) return;
             const oldStatus = _draggedJobStatus;
             try {
-                await fetch(`/api/jobs/${draggedId}`, {
+                await jobRequest(`/api/jobs/${draggedId}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
                     body: JSON.stringify({ status: group.key }),
@@ -664,7 +657,7 @@ function renderJobsList() {
                 if (act) act.status = group.key;
                 _flipRenderJobs();
 
-            } catch (err) { console.error('Failed to change status:', err); }
+            } catch (err) { window.mtToast('更改状态失败，请重试。','error'); }
         });
 
         list.appendChild(header);
@@ -686,7 +679,7 @@ function renderJobsList() {
             const unread = jobUnread[a.id] || 0;
 
             const unreadHtml = unread > 0
-                ? `<span class="job-unread-dot" title="Unread messages">${unread > 99 ? '99+' : unread}</span>`
+                ? `<span class="job-unread-dot" title="未读消息">${unread > 99 ? '99+' : unread}</span>`
                 : '';
 
             card.innerHTML = `
@@ -733,7 +726,7 @@ function renderJobsList() {
                     if (trash) {
                         trash.classList.add('drop-ready');
                         const hint = trash.querySelector('.archive-trash-hint');
-                        if (hint) hint.textContent = ids.length > 1 ? `Drop to delete ${ids.length} jobs` : 'Drop to delete job';
+                        if (hint) hint.textContent = ids.length > 1 ? `拖放到此处删除 ${ids.length} 个任务` : '拖放到此处删除任务';
                     }
                 } else {
                     itemsContainer.classList.add('job-reorder-active');
@@ -829,7 +822,7 @@ function renderJobsList() {
         if (group.key === 'archived' && group.items.length > 0) {
             const trashZone = document.createElement('div');
             trashZone.className = 'archive-trash-zone visible';
-            trashZone.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4v8.5h6V4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="archive-trash-hint">Drag here to delete</span>`;
+            trashZone.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M6 4V3h4v1M5 4v8.5h6V4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="archive-trash-hint">拖到此处删除</span>`;
 
             // Click to delete selected items
             trashZone.addEventListener('click', async () => {
@@ -923,14 +916,14 @@ async function openJobConversation(jobId) {
     const jobInput = document.getElementById('jobs-conv-input-text');
     const msgCount = (job.messages || []).filter(m => !m?.deleted).length;
     if (msgCount === 0 && target) {
-        const starterText = `@${target} start this job`;
+        const starterText = `@${target} 开始这个任务`;
         jobInput.value = starterText;
-        jobInput.placeholder = 'Send to assign · click to edit';
+        jobInput.placeholder = '发送以指派 · 点击编辑';
         jobInput.classList.add('job-starter-prefill');
         const clearStarter = () => {
             if (jobInput.classList.contains('job-starter-prefill')) {
                 jobInput.value = '';
-                jobInput.placeholder = 'Message...';
+                jobInput.placeholder = '输入消息…';
                 jobInput.classList.remove('job-starter-prefill');
             }
             jobInput.removeEventListener('focus', clearStarter);
@@ -939,22 +932,25 @@ async function openJobConversation(jobId) {
         jobInput.addEventListener('focus', clearStarter);
         jobInput.addEventListener('click', clearStarter);
     } else {
-        jobInput.placeholder = 'Message...';
+        jobInput.placeholder = '输入消息…';
         jobInput.classList.remove('job-starter-prefill');
         jobInput.focus();
     }
 }
 
 async function loadJobMessages(jobId) {
+    if (activeJobId!==jobId) return [];
     const container = document.getElementById('jobs-conv-messages');
-    container.innerHTML = '';
+    container.textContent = '正在加载…';
 
     try {
         const resp = await fetch(`/api/jobs/${jobId}/messages`, {
             headers: { 'X-Session-Token': window.SESSION_TOKEN }
         });
-        if (!resp.ok) return [];
+        if (!resp.ok) throw Error();
         const msgs = await resp.json();
+        if (activeJobId!==jobId) return [];
+        container.replaceChildren();
         const visibleMsgs = msgs.filter(msg => !msg?.deleted);
 
         if (visibleMsgs.length === 0) {
@@ -962,7 +958,7 @@ async function loadJobMessages(jobId) {
             const convView = document.getElementById('jobs-conversation-view');
             const hasBrief = !!convView.querySelector('.job-brief-card');
             if (!hasBrief) {
-                container.innerHTML = '<div class="jobs-empty" style="font-size:12px; padding:16px">No messages yet. Start the conversation!</div>';
+                container.innerHTML = '<div class="jobs-empty" style="font-size:12px; padding:16px">还没有消息，开始对话吧！</div>';
             }
             return msgs;
         }
@@ -975,7 +971,8 @@ async function loadJobMessages(jobId) {
         container.scrollTop = container.scrollHeight;
         return msgs;
     } catch (e) {
-        container.innerHTML = '<div class="jobs-empty">Failed to load messages.</div>';
+        if (activeJobId!==jobId) return [];
+        container.innerHTML = '<div class="jobs-empty mt-field-error">消息加载失败。</div>';
         return [];
     }
 }
@@ -983,14 +980,6 @@ async function loadJobMessages(jobId) {
 // ---------------------------------------------------------------------------
 // Job message delete
 // ---------------------------------------------------------------------------
-
-const _jobMsgDeleteTimers = new Map();
-function _clearJobMsgDeleteTimer(jobId, msgId) {
-    const key = `${jobId}:${msgId}`;
-    const timer = _jobMsgDeleteTimers.get(key);
-    if (timer) clearTimeout(timer);
-    _jobMsgDeleteTimers.delete(key);
-}
 
 function _animateRemoveJobMessage(msgEl) {
     if (!msgEl || msgEl.dataset.removing === '1') {
@@ -1014,75 +1003,21 @@ function _animateRemoveJobMessage(msgEl) {
     setTimeout(cleanup, 240);
 }
 
-function _renderJobMsgDeleteDefault(actions, jobId, msgId) {
-    if (!actions) return;
-    actions.classList.remove('confirming');
-    actions.innerHTML = `<button class="job-msg-del-btn" onclick="startDeleteJobMessage(${jobId}, ${msgId})">DEL</button>`;
-}
-
-function startDeleteJobMessage(jobId, msgId, event) {
-    event?.preventDefault?.();
-    event?.stopPropagation?.();
-    const selector = `.job-msg[data-msg-id="${msgId}"]`;
-    const msgEl = document.querySelector(selector);
-    const actions = msgEl?.querySelector('.job-msg-actions');
-    if (!actions) return;
-
-    document.querySelectorAll('.job-msg-actions.confirming').forEach((el) => {
-        const parent = el.closest('.job-msg');
-        const priorId = Number(parent?.dataset.msgId || NaN);
-        if (Number.isFinite(priorId) && priorId !== Number(msgId)) {
-            _clearJobMsgDeleteTimer(jobId, priorId);
-            _renderJobMsgDeleteDefault(el, jobId, priorId);
-        }
-    });
-
-    actions.classList.add('confirming');
-    actions.innerHTML = `
-        <span class="job-msg-delete-label">Delete?</span>
-        <button class="job-msg-confirm-yes" onclick="confirmDeleteJobMessage(${jobId}, ${msgId})">Yes</button>
-        <button class="job-msg-confirm-no" onclick="cancelDeleteJobMessage(${jobId}, ${msgId})">No</button>
-    `;
-    _clearJobMsgDeleteTimer(jobId, msgId);
-    const key = `${jobId}:${msgId}`;
-    _jobMsgDeleteTimers.set(key, setTimeout(() => {
-        cancelDeleteJobMessage(jobId, msgId);
-    }, 4000));
-}
-
-async function confirmDeleteJobMessage(jobId, msgId, event) {
-    event?.preventDefault?.();
-    event?.stopPropagation?.();
-    _clearJobMsgDeleteTimer(jobId, msgId);
+async function startDeleteJobMessage(jobId, msgId, event) {
+    event?.stopPropagation();
+    const el = document.querySelector('.job-msg[data-msg-id="'+msgId+'"]');
+    const btn = el?.querySelector('.job-msg-del-btn');
+    if (!btn || btn.disabled || !await window.mtConfirm('将删除这条任务消息。',{title:'删除任务消息',confirmLabel:'删除'})) return;
+    const done = window.mtBusy(btn,'正在删除…');
     try {
-        const resp = await fetch(`/api/jobs/${jobId}/messages/${msgId}`, {
-            method: 'DELETE',
-            headers: { 'X-Session-Token': window.SESSION_TOKEN },
+        const resp = await fetch('/api/jobs/'+jobId+'/messages/'+msgId, {
+            method:'DELETE',headers:{'X-Session-Token':window.SESSION_TOKEN}
         });
-        if (!resp.ok) {
-            cancelDeleteJobMessage(jobId, msgId);
-            return;
-        }
-        const msgEl = document.querySelector(`.job-msg[data-msg-id="${msgId}"]`);
-        _animateRemoveJobMessage(msgEl);
-    } catch (err) {
-        console.error('Failed to delete job message:', err);
-        cancelDeleteJobMessage(jobId, msgId);
-    }
+        if (!resp.ok) throw Error();
+        _animateRemoveJobMessage(el);
+    } catch {window.mtToast('删除任务消息失败，请重试。','error');}
+    finally {done();}
 }
-
-function cancelDeleteJobMessage(jobId, msgId, event) {
-    event?.preventDefault?.();
-    event?.stopPropagation?.();
-    _clearJobMsgDeleteTimer(jobId, msgId);
-    const msgEl = document.querySelector(`.job-msg[data-msg-id="${msgId}"]`);
-    const actions = msgEl?.querySelector('.job-msg-actions');
-    _renderJobMsgDeleteDefault(actions, jobId, msgId);
-}
-
-// ---------------------------------------------------------------------------
-// Append job message to conversation
-// ---------------------------------------------------------------------------
 
 function appendJobMessage(msg) {
     const container = document.getElementById('jobs-conv-messages');
@@ -1095,14 +1030,14 @@ function appendJobMessage(msg) {
     const msgId = Number(msg.id);
     const canDelete = Number.isFinite(msgId);
     const deleteActionHtml = canDelete
-        ? `<div class="job-msg-actions"><button class="job-msg-del-btn" onclick="startDeleteJobMessage(${activeJobId}, ${msgId})">DEL</button></div>`
+        ? `<div class="job-msg-actions"><button class="job-msg-del-btn" onclick="startDeleteJobMessage(${activeJobId}, ${msgId})">删除</button></div>`
         : '';
 
     if (msg.type === 'suggestion') {
         const resolved = msg.resolved;
         div.innerHTML = `
             <div class="job-msg-header">
-                <span class="suggestion-pill">Suggestion</span>
+                <span class="suggestion-pill">建议</span>
                 <span class="job-msg-sender" style="color: ${senderColor}">${window.escapeHtml(msg.sender)}</span>
                 <span class="job-msg-time">${msg.time || ''}</span>
                 ${deleteActionHtml}
@@ -1110,7 +1045,7 @@ function appendJobMessage(msg) {
             <div class="job-msg-text">${window.renderMarkdown(msg.text)}</div>
             <div class="suggestion-actions">${resolved
                 ? `<span class="suggestion-resolved">${window.escapeHtml(resolved)}</span>`
-                : `<button class="suggestion-accept" onclick="acceptSuggestion(${activeJobId}, ${msg.id})">Accept</button><button class="suggestion-dismiss" onclick="dismissSuggestion(${activeJobId}, ${msg.id})">Dismiss</button>`
+                : `<button class="suggestion-accept" onclick="acceptSuggestion(${activeJobId}, ${msg.id}, this)">接受</button><button class="suggestion-dismiss" onclick="dismissSuggestion(${activeJobId}, ${msg.id}, this)">忽略</button>`
             }</div>
         `;
     } else {
@@ -1156,6 +1091,10 @@ async function sendJobMessage() {
         }
     }
 
+    const button=document.getElementById('job-send');
+    if (button.disabled) return;
+    const done=window.mtBusy(button,'发送中…');
+    const id=activeJobId;
     try {
         const resp = await fetch(`/api/jobs/${activeJobId}/messages`, {
             method: 'POST',
@@ -1166,27 +1105,28 @@ async function sendJobMessage() {
                 attachments: jobPendingAttachments,
             }),
         });
-        if (resp.ok) {
+        if (!resp.ok) throw Error();
+        if (activeJobId===id && input.value.trim()===text) {
             input.value = '';
             input.style.height = 'auto';
             clearJobAttachments();
             updateJobReplyTargetUI();
         }
     } catch (e) {
-        console.error('Failed to send job message:', e);
-    }
+        window.mtToast('发送任务消息失败，请重试。','error');
+    } finally {done();button.disabled=jobUploads>0;}
 }
 
 async function uploadJobImage(file, jobId = activeJobId) {
     if (!activeJobId) return;
-    if (jobId !== activeJobId) return `${file.name}: job changed. Please attach the file again.`;
+    if (jobId !== activeJobId) return `${file.name}: 任务已切换，请重新附上文件。`;
     const status = document.getElementById('job-attachment-status');
     jobUploads++;
     document.getElementById('job-send').disabled = true;
-    status.textContent = `Uploading ${file.name}…`;
+    status.textContent = `正在上传 ${file.name}…`;
     try {
         const data = await uploadAttachment(file);
-        if (jobId !== activeJobId) throw new Error('Job changed. Please attach the file again.');
+        if (jobId !== activeJobId) throw new Error('任务已切换，请重新附上文件。');
         jobPendingAttachments.push(data);
         renderJobAttachments();
         status.textContent = '';
@@ -1239,13 +1179,13 @@ function startEditJobTitle(job, titleEl) {
         const newTitle = input.value.trim();
         if (newTitle && newTitle !== job.title) {
             try {
-                await fetch(`/api/jobs/${job.id}`, {
+                await jobRequest(`/api/jobs/${job.id}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
                     body: JSON.stringify({ title: newTitle }),
                 });
                 job.title = newTitle;
-            } catch (e) { console.error('Failed to update title:', e); }
+            } catch (e) { window.mtToast('更新标题失败，请重试。','error'); }
         }
         titleEl.textContent = job.title;
         titleEl.onclick = () => startEditJobTitle(job, titleEl);
@@ -1258,21 +1198,30 @@ function startEditJobTitle(job, titleEl) {
     input.addEventListener('blur', commit, { once: true });
 }
 
+async function jobRequest(url, options) {
+    const response = await fetch(url, options);
+    if (!response.ok) throw Error('HTTP '+response.status);
+    return response;
+}
+
 async function toggleJobStatus(status) {
     if (!activeJobId) return;
     const job = jobsData.find(a => a.id === activeJobId);
     if (!job) return;
-    const oldStatus = job.status;
-    const statusLabels = { 'open': 'TO DO', 'done': 'ACTIVE', 'archived': 'CLOSED' };
+    const toggles = [...document.querySelectorAll('#jobs-status-toggles .job-toggle')];
+    if (toggles.some(button => button.disabled)) return;
+    const done = window.mtBusy(toggles.find(button => button.dataset.status===status),'更新中…');
+    toggles.forEach(button => button.disabled=true);
 
     try {
-        await fetch(`/api/jobs/${activeJobId}`, {
+        await jobRequest(`/api/jobs/${activeJobId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
             body: JSON.stringify({ status }),
         });
         // Update local data
         job.status = status;
+        if (job.id!==activeJobId) return renderJobsList();
         if (status === 'archived') {
             jobsBack();
         } else {
@@ -1280,7 +1229,10 @@ async function toggleJobStatus(status) {
         }
         renderJobsList();
     } catch (e) {
-        console.error('Failed to update job status:', e);
+        window.mtToast('更新任务状态失败，请重试。','error');
+    } finally {
+        done();
+        toggles.forEach(button => button.disabled=false);
     }
 }
 
@@ -1305,11 +1257,11 @@ function showCreateJob() {
     const form = document.createElement('div');
     form.className = 'job-create-form';
     form.innerHTML = `
-        <input type="text" placeholder="Job title" class="job-create-title" maxlength="120" autofocus>
-        <textarea placeholder="Description (optional)" class="job-create-body" maxlength="1000" rows="2"></textarea>
+        <input type="text" placeholder="任务标题" class="job-create-title" maxlength="120" autofocus>
+        <textarea placeholder="描述（可选）" class="job-create-body" maxlength="1000" rows="2"></textarea>
         <div class="job-create-actions">
-            <button class="cancel-btn" onclick="this.closest('.job-create-form').remove()">Cancel</button>
-            <button class="create-btn" onclick="submitCreateJob(this)">Create</button>
+            <button class="cancel-btn" onclick="this.closest('.job-create-form').remove()">取消</button>
+            <button class="create-btn" onclick="submitCreateJob(this)">创建</button>
         </div>
     `;
     list.prepend(form);
@@ -1342,8 +1294,9 @@ async function submitCreateJob(btn) {
     const bodyInput = form.querySelector('.job-create-body');
     const jobBody = bodyInput ? bodyInput.value.trim() : '';
 
+    const done=window.mtBusy(btn,'正在创建…');
     try {
-        await fetch('/api/jobs', {
+        const resp=await fetch('/api/jobs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
             body: JSON.stringify({
@@ -1355,10 +1308,10 @@ async function submitCreateJob(btn) {
                 assignee: window._lastMentionedAgent || '',
             }),
         });
+        if(!resp.ok) throw Error();
         form.remove();
-    } catch (e) {
-        console.error('Failed to create job:', e);
-    }
+    } catch {window.mtToast('创建任务失败，请重试。','error');}
+    finally {done();}
 }
 
 // ---------------------------------------------------------------------------
@@ -1509,14 +1462,14 @@ function showConvertToJobModal(msgId) {
         modal.className = 'convert-job-modal hidden';
         modal.innerHTML = `
             <div class="convert-job-dialog">
-                <h3 class="convert-job-title">Convert to Job</h3>
-                <p class="convert-job-subtitle">An agent will write a job proposal for you to accept</p>
+                <h3 class="convert-job-title">转换为任务</h3>
+                <p class="convert-job-subtitle">智能体将起草一份任务提案，供你确认</p>
                 <div class="convert-job-preview"></div>
-                <label class="convert-job-label">Ask agent to write proposal</label>
+                <label class="convert-job-label">让智能体起草提案</label>
                 <select class="convert-job-agent"></select>
                 <div class="convert-job-actions">
-                    <button class="convert-job-cancel">Cancel</button>
-                    <button class="convert-job-confirm">Convert</button>
+                    <button class="convert-job-cancel">取消</button>
+                    <button class="convert-job-confirm">转换</button>
                 </div>
             </div>`;
         modal.addEventListener('click', (e) => {
@@ -1577,7 +1530,7 @@ async function _doConvertToJob() {
         id: Date.now(),
         sender: 'system',
         type: 'system',
-        text: `Asking @${agent} to create a job card\u2026`,
+        text: `正在请 @${agent} 创建任务卡片…`,
         channel: window.activeChannel,
         time: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
     };
@@ -1586,7 +1539,7 @@ async function _doConvertToJob() {
     const instruction = `${window.username}: Please read the following message and use chat_propose_job to propose it as a job. Write a concise title (max 80 chars) and a clear body (max 500 chars) summarizing the task:\n\n---\n${rawText.substring(0, 800)}\n---`;
 
     try {
-        await fetch('/api/trigger-agent', {
+        await jobRequest('/api/trigger-agent', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
             body: JSON.stringify({
@@ -1597,7 +1550,7 @@ async function _doConvertToJob() {
             }),
         });
     } catch (e) {
-        console.error('Failed to trigger agent for job conversion:', e);
+        window.mtToast('触发智能体转换任务失败，请重试。','error');
     }
 }
 
@@ -1610,55 +1563,6 @@ function closeConvertJobModal() {
 // Delete-Job Lightbox
 // ---------------------------------------------------------------------------
 
-function showDeleteJobModal(jobId) {
-    let modal = document.getElementById('delete-job-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'delete-job-modal';
-        modal.className = 'convert-job-modal hidden';
-        modal.innerHTML = `
-            <div class="convert-job-dialog delete-job-dialog">
-                <h3 class="convert-job-title">Delete Job Permanently?</h3>
-                <p class="convert-job-subtitle">This removes the job and its messages permanently. This cannot be undone.</p>
-                <div class="delete-job-target"></div>
-                <div class="convert-job-actions">
-                    <button class="convert-job-cancel">Cancel</button>
-                    <button class="delete-job-confirm">Delete</button>
-                </div>
-            </div>`;
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) closeDeleteJobModal();
-        });
-        document.body.appendChild(modal);
-    }
-
-    pendingDeleteJobId = jobId;
-    const job = jobsData.find(a => a.id === jobId);
-    const target = modal.querySelector('.delete-job-target');
-    if (target) {
-        const title = job?.title || `Job #${jobId}`;
-        target.textContent = title;
-    }
-
-    const cancelBtn = modal.querySelector('.convert-job-cancel');
-    const confirmBtn = modal.querySelector('.delete-job-confirm');
-    const newCancel = cancelBtn.cloneNode(true);
-    cancelBtn.parentNode.replaceChild(newCancel, cancelBtn);
-    const newConfirm = confirmBtn.cloneNode(true);
-    confirmBtn.parentNode.replaceChild(newConfirm, confirmBtn);
-    newCancel.addEventListener('click', closeDeleteJobModal);
-    newConfirm.addEventListener('click', confirmDeleteJobPermanent);
-
-    modal.classList.remove('hidden');
-    requestAnimationFrame(() => newConfirm.focus());
-}
-
-function closeDeleteJobModal() {
-    const modal = document.getElementById('delete-job-modal');
-    if (modal) modal.classList.add('hidden');
-    pendingDeleteJobId = null;
-}
-
 function startJobFromMessage(msgId) {
     showConvertToJobModal(msgId);
 }
@@ -1667,7 +1571,7 @@ function startJobFromMessage(msgId) {
 // Proposal accept/dismiss/request-changes
 // ---------------------------------------------------------------------------
 
-async function acceptProposal(msgId) {
+async function acceptProposal(msgId, control) {
     const msgEl = document.querySelector(`.message[data-id="${msgId}"]`);
     if (!msgEl) return;
     const title = msgEl.dataset.proposalTitle;
@@ -1675,8 +1579,10 @@ async function acceptProposal(msgId) {
     const proposalSender = msgEl.dataset.proposalSender;
     if (!title) return;
 
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
-        const resp = await fetch('/api/jobs', {
+        const resp = await jobRequest('/api/jobs', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
             body: JSON.stringify({
@@ -1695,7 +1601,7 @@ async function acceptProposal(msgId) {
             if (card) {
                 card.classList.add('proposal-resolved');
                 const actions = card.querySelector('.proposal-actions');
-                if (actions) actions.innerHTML = '<div class="proposal-status-resolved">Accepted</div>';
+                if (actions) actions.innerHTML = '<div class="proposal-status-resolved">已接受</div>';
             }
             // Open the job (don't push to jobsData — WS 'create' event handles that)
             const panel = document.getElementById('jobs-panel');
@@ -1711,34 +1617,38 @@ async function acceptProposal(msgId) {
             }, 200);
         }
     } catch (e) {
-        console.error('Failed to accept proposal:', e);
-    }
+        window.mtToast('接受提案失败，请重试。','error');
+    } finally { done(); }
 }
 
-async function dismissProposal(msgId) {
+async function dismissProposal(msgId, control) {
     // Demote on server — converts proposal to regular chat message
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
-        await fetch(`/api/messages/${msgId}/demote`, {
+        await jobRequest(`/api/messages/${msgId}/demote`, {
             method: 'POST',
             headers: { 'X-Session-Token': window.SESSION_TOKEN },
         });
     } catch (e) {
-        console.error('Failed to demote proposal:', e);
-    }
+        window.mtToast('忽略提案失败，请重试。','error');
+    } finally { done(); }
 }
 
-async function requestChangesProposal(msgId) {
+async function requestChangesProposal(msgId, control) {
     // Demote proposal to chat message, then open a reply to it
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
-        await fetch(`/api/messages/${msgId}/demote`, {
+        await jobRequest(`/api/messages/${msgId}/demote`, {
             method: 'POST',
             headers: { 'X-Session-Token': window.SESSION_TOKEN },
         });
         // Wait briefly for WS edit event to re-render the message as chat
         setTimeout(() => window.startReply(msgId), 200);
     } catch (e) {
-        console.error('Failed to request changes on proposal:', e);
-    }
+        window.mtToast('请求修改提案失败，请重试。','error');
+    } finally { done(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -1767,9 +1677,11 @@ async function openJobFromBreadcrumb(jobId) {
 // Suggestion accept/dismiss in jobs
 // ---------------------------------------------------------------------------
 
-async function acceptSuggestion(jobId, msgIndex) {
+async function acceptSuggestion(jobId, msgIndex, control) {
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
-        await fetch(`/api/jobs/${jobId}/messages/${msgIndex}/resolve`, {
+        await jobRequest(`/api/jobs/${jobId}/messages/${msgIndex}/resolve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
             body: JSON.stringify({ resolution: 'accepted' }),
@@ -1777,21 +1689,23 @@ async function acceptSuggestion(jobId, msgIndex) {
         // Reload conversation to reflect change
         await loadJobMessages(jobId);
     } catch (e) {
-        console.error('Failed to accept suggestion:', e);
-    }
+        window.mtToast('接受建议失败，请重试。','error');
+    } finally { done(); }
 }
 
-async function dismissSuggestion(jobId, msgIndex) {
+async function dismissSuggestion(jobId, msgIndex, control) {
+    if (control?.disabled) return;
+    const done=window.mtBusy(control,'处理中…');
     try {
-        await fetch(`/api/jobs/${jobId}/messages/${msgIndex}/resolve`, {
+        await jobRequest(`/api/jobs/${jobId}/messages/${msgIndex}/resolve`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Session-Token': window.SESSION_TOKEN },
             body: JSON.stringify({ resolution: 'dismissed' }),
         });
         await loadJobMessages(jobId);
     } catch (e) {
-        console.error('Failed to dismiss suggestion:', e);
-    }
+        window.mtToast('忽略建议失败，请重试。','error');
+    } finally { done(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -1799,28 +1713,17 @@ async function dismissSuggestion(jobId, msgIndex) {
 // ---------------------------------------------------------------------------
 
 async function deleteJobPermanent(jobId) {
-    showDeleteJobModal(jobId);
-}
-
-async function confirmDeleteJobPermanent() {
-    const jobId = pendingDeleteJobId;
-    if (!jobId) return;
-    closeDeleteJobModal();
+    const job=jobsData.find(item=>item.id===jobId);
+    if(!await window.mtConfirm('将永久删除「'+(job?.title || '任务 #'+jobId)+'」和相关消息。',{title:'永久删除任务',confirmLabel:'删除'})) return;
     try {
-        await fetch(`/api/jobs/${jobId}?permanent=true`, {
-            method: 'DELETE',
-            headers: { 'X-Session-Token': window.SESSION_TOKEN },
+        const resp=await fetch('/api/jobs/'+jobId+'?permanent=true', {
+            method:'DELETE',headers:{'X-Session-Token':window.SESSION_TOKEN}
         });
-        jobsData = jobsData.filter(a => a.id !== jobId);
+        if(!resp.ok) throw Error();
+        jobsData=jobsData.filter(item=>item.id!==jobId);
         renderJobsList();
-    } catch (e) {
-        console.error('Failed to delete job:', e);
-    }
+    } catch {window.mtToast('删除任务失败，请重试。','error');}
 }
-
-// ---------------------------------------------------------------------------
-// Archive trash helpers
-// ---------------------------------------------------------------------------
 
 function captureJobCardTops() {
     const tops = new Map();
@@ -1876,7 +1779,7 @@ async function deleteArchiveIds(ids, trashZone) {
     const normalizedIds = [...new Set(
         (ids || []).map(id => Number(id)).filter(id => Number.isFinite(id))
     )];
-    if (normalizedIds.length === 0) return;
+    if (!normalizedIds.length || !await window.mtConfirm('将永久删除 '+normalizedIds.length+' 个归档任务。',{title:'删除归档任务',confirmLabel:'删除'})) return;
     const prevTops = captureJobCardTops();
     archiveDeleteBatchIds = new Set(normalizedIds);
     const itemsContainer = trashZone.closest('.jobs-group-items');
@@ -1895,7 +1798,11 @@ async function deleteArchiveIds(ids, trashZone) {
                 headers: { 'X-Session-Token': window.SESSION_TOKEN },
             });
             if (resp.ok) deletedIds.push(id);
-        } catch (err) { console.error('Failed to delete job:', err); }
+        } catch (err) { console.error('删除任务失败：', err); }
+    }
+    if (deletedIds.length!==normalizedIds.length) {
+        window.mtToast('部分任务删除失败，请核对归档列表。','error');
+        itemsContainer?.querySelectorAll('.archive-removing').forEach(el=>el.classList.remove('archive-removing'));
     }
     if (deletedIds.length > 0) {
         const deletedSet = new Set(deletedIds);
@@ -1916,10 +1823,10 @@ function updateArchiveTrashHint(container) {
     const hint = trash.querySelector('.archive-trash-hint');
     if (count > 0) {
         trash.classList.add('has-selection');
-        hint.textContent = `Delete ${count} selected`;
+        hint.textContent = `删除选中的 ${count} 项`;
     } else {
         trash.classList.remove('has-selection');
-        hint.textContent = 'Drag here to delete';
+        hint.textContent = '拖到此处删除';
     }
 }
 
@@ -2078,6 +1985,7 @@ function selectJobMention(name) {
 
 Hub.on('jobs', function (event) {
     jobsData = event.data || [];
+    document.getElementById('jobs-list')?.removeAttribute('aria-busy');
     syncJobUnreadCache();
     updateJobsBadge();
     renderJobsList();
@@ -2113,8 +2021,6 @@ window.sendJobMessage = sendJobMessage;
 window.cycleJobReplyTarget = cycleJobReplyTarget;
 window.clearJobReplyTarget = clearJobReplyTarget;
 window.startDeleteJobMessage = startDeleteJobMessage;
-window.confirmDeleteJobMessage = confirmDeleteJobMessage;
-window.cancelDeleteJobMessage = cancelDeleteJobMessage;
 window.startJobFromMessage = startJobFromMessage;
 window.acceptProposal = acceptProposal;
 window.dismissProposal = dismissProposal;
@@ -2122,8 +2028,6 @@ window.requestChangesProposal = requestChangesProposal;
 window.acceptSuggestion = acceptSuggestion;
 window.dismissSuggestion = dismissSuggestion;
 window.deleteJobPermanent = deleteJobPermanent;
-window.showDeleteJobModal = showDeleteJobModal;
-window.closeDeleteJobModal = closeDeleteJobModal;
 window.submitCreateJob = submitCreateJob;
 window.uploadJobImage = uploadJobImage;
 window.removeJobAttachment = removeJobAttachment;

@@ -37,6 +37,14 @@ jobs:
       - run: node tests/model_ui.cjs
       - run: node tests/model_board_ui.cjs
       - run: node tests/cooperation_ui.cjs
+      - name: Check workbenches at 125% in Chrome
+        run: .venv/Scripts/python.exe tests/workbench_browser.py ../ui-screenshots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: workbench-screenshots
+          path: ../ui-screenshots/*.png
+          if-no-files-found: ignore
       - run: .venv/Scripts/python.exe tests/programmer_smoke.py --experiment ../modelteam-demo
       - run: .venv/Scripts/python.exe tests/verify_demo.py ../modelteam-demo
       - run: python build_release.py
