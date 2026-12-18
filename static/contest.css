@@ -81,3 +81,5 @@
     #race-room .race-head button,#race-room .race-actions button,#co-room header button {padding:6px 8px;font-size:13px}
     #co-room header {flex-wrap:wrap}
 }
+#race-room .race-batch-flow {display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:12px 18px}
+#race-room .race-batch-flow p {font-variant-numeric:tabular-nums}

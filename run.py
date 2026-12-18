@@ -137,8 +137,8 @@ def main():
                 '<script src="/static/model-board.js?v=19"></script>'
                 '<link rel="stylesheet" href="/static/cooperation.css?v=5">'
                 '<script src="/static/cooperation.js?v=7"></script>'
-                '<link rel="stylesheet" href="/static/contest.css?v=3">'
-            '<script src="/static/contest.js?v=5"></script>'
+                '<link rel="stylesheet" href="/static/contest.css?v=4">'
+            '<script src="/static/contest.js?v=6"></script>'
                 '<link rel="stylesheet" href="/static/programmer.css?v=10">'
                 '<link rel="stylesheet" href="/static/ide.css?v=2">'
                 '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
@@ -147,7 +147,7 @@ def main():
                 '<link rel="stylesheet" href="/static/modeler.css?v=7">'
             '<script src="/static/modeler.js?v=12"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=6">'
-                '<script src="/static/paper.js?v=11"></script>'
+                '<script src="/static/paper.js?v=12"></script>'
                 '<link rel="stylesheet" href="/static/knowledge.css?v=3">'
                 '<script src="/static/knowledge.js?v=3"></script>')
         injected = html.replace(

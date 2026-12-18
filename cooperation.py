@@ -156,6 +156,9 @@ class Engine:
         with self.board.lock, self.lock:
             if any(t["channel"]==channel and t["state"] not in TERMINAL for t in self.tasks.values()):
                 raise ValueError("本频道已有协作任务，请在项目驾驶舱继续或终止后再发送。")
+            series = getattr(self.board, "series", None)
+            if series and series.reserved(channel) and (source or {}).get("delivery",{}).get("batch") != series.data["id"]:
+                raise ValueError("本问已由整题交付安排，请先停止自动推进。")
             race = self.board.contest
             if race and race.plan and not (source or {}).get("contest"):
                 text, binding = race.bind(channel, match[2], text)

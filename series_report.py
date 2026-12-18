@@ -1,0 +1,124 @@
+"""Merge versioned drafts and keep each question's original evidence intact."""
+import io
+import json
+import os
+import re
+import tempfile
+import zipfile
+from pathlib import Path
+
+from fastapi import HTTPException, Response
+
+import delivery_report as report
+import paper_workspace as paper
+
+
+def combine(data, parts):
+    fields = dict(paper.EMPTY)
+    fields["title"] = data["name"]
+    citations = {}
+    keywords = {}
+    for q in data["order"]:
+        question = data["questions"][q]
+        draft = parts[q]["draft"]
+        for line in draft["references"].splitlines():
+            key, _, value = line.partition("|")
+            if key in citations and citations[key] != value:
+                raise ValueError("来源键冲突："+key)
+            citations[key] = value
+        for word in re.split("[;；，,]", draft["keywords"]):
+            if word.strip():
+                keywords.setdefault(word.strip().casefold(),word.strip())
+        label = "第 "+q[1:]+" 问"
+        for field in ("abstract","problem","analysis","assumptions","symbols","methods",
+                      "validation","discussion","conclusion","log"):
+            heading = label
+            if field=="methods":
+                heading += "　"+draft["title"]
+            if field=="analysis" and question["depends"]:
+                heading += "　使用"+"、".join("第 "+p[1:]+" 问" for p in question["depends"])+"的结果表"
+            fields[field] += heading+"\n"+draft[field].strip()+"\n\n"
+    fields["references"] = "\n".join(k+"|"+v for k,v in citations.items())
+    # Keep the dependency explanation separate from the model's own conclusions.
+    bridges = []
+    for q in data["order"]:
+        for parent in data["questions"][q]["depends"]:
+            n = parts[parent]["report"]["rows"]
+            bridges.append(f"第 {parent[1:]} 问的 {n} 行结果作为第 {q[1:]} 问的输入，交接前后文件指纹一致。")
+    if bridges:
+        fields["analysis"] = "跨问数据关系\n"+"\n".join(bridges)+"\n\n"+fields["analysis"]
+    fields["keywords"] = "；".join(keywords.values())
+    fields["appendix"] = "各问复现脚本、图表与核验清单见分题压缩包。跨问交接关系见 review/dependencies.json。"
+    if any(len(v)>80000 for v in fields.values()):
+        raise ValueError("合稿章节超过论文手 8 万字符限制。")
+    return {k:v.strip() for k,v in fields.items()}
+
+
+def archive(series):
+    uid = series.data["id"]
+    if not re.fullmatch("[0-9a-f]{32}",uid):
+        raise ValueError("交付编号无效。")
+    return series.board.path.parent / ("series-"+uid+".zip")
+
+
+def merge(series):
+    data = series.data
+    board = series.board
+    parts = {q:series.check(q) for q in data["order"]}
+    draft = combine(data,parts)
+    items,_ = paper.collect(board,data["order"])
+    compiled = paper.compile_text(draft,items,library=board.knowledge)
+    if compiled["errors"]:
+        raise ValueError(compiled["errors"][0])
+    if len(compiled["figures"])!=len(parts):
+        raise ValueError("合稿主图数量与分题数不符。")
+    word = paper.word(board,compiled,items)
+    edges = []
+    for q in data["order"]:
+        extra = report.spec(series.task(q)).get("extra",[])
+        for parent,path in zip(data["questions"][q]["depends"],extra,strict=True):
+            source = f"results/{parent}_results.csv"
+            expected = parts[parent]["report"]["sha256"][source]
+            if parts[q]["report"]["sha256"].get(path)!=expected:
+                raise ValueError(q+" 的交接表与上游结果不一致。")
+            edges.append(dict(parent=parent,child=q,source=source,input=path,sha256=expected))
+    manifest = dict(order=data["order"],edges=edges,word_sha256=report.digest(word),
+                    checks=compiled["issues"],packages={q:r["checksum"] for q,r in parts.items()})
+    path = archive(series)
+    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+        tmp=Path(folder)/"combined.zip"
+        with zipfile.ZipFile(tmp,"w") as z:
+            z.writestr("paper/manuscript.docx",word)
+            z.writestr("paper/draft.json",json.dumps(draft,ensure_ascii=False,indent=2))
+            z.writestr("review/dependencies.json",json.dumps(manifest,ensure_ascii=False,indent=2))
+            z.writestr("review/AI.txt",draft["log"])
+            for q in data["order"]:
+                response = report.result(board,series.task(q),True)
+                if tmp.stat().st_size+len(response.body)>256*1024*1024:
+                    raise ValueError("总包超过 256 MiB，请精简产物。")
+                z.writestr("questions/"+q+".zip",response.body)
+        checksum = report.digest(tmp.read_bytes())
+        os.replace(tmp,path)
+    data["issues"] = compiled["issues"]
+    return checksum
+
+
+def download(series, revision, draft):
+    d = series.data
+    if not d or revision!=d["revision"] or d["state"]!="待人工验收":
+        raise HTTPException(409,"请刷新交付进度。")
+    try:
+        for q in d["order"]:
+            series.check(q)
+        path = archive(series)
+        if path.is_symlink() or path.stat().st_size>257*1024*1024:
+            raise ValueError
+        raw = path.read_bytes()
+        if report.digest(raw)!=d["checksum"]:
+            raise ValueError
+        if draft:
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                return dict(questions=d["order"],draft=json.loads(z.read("paper/draft.json")))
+        return Response(raw,media_type="application/zip")
+    except (ValueError,OSError,KeyError) as exc:
+        raise HTTPException(409,"分题证据或总包变化，请重新核验。") from exc

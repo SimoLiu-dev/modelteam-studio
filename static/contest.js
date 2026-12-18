@@ -46,6 +46,82 @@
     document.getElementById('co-refresh').before(entry);
     let current=null, pending=false, editing=false, offset=0;
 
+    let batch={},working=false;
+    async function seriesRequest(action,plan){
+        if(working)return;
+        working=true;
+        try{
+            const headers={'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'};
+            const file=action==='download'||action==='edit';
+            const path='/api/series'+(file?'/package?revision='+batch.revision+'&draft='+(action==='edit'):'');
+            const options=file||!action?{}:{method:'POST',body:JSON.stringify({action,plan,revision:batch.revision})};
+            const response=await fetch(path,{headers,cache:'no-store',...options});
+            if(!response.ok)throw Error((await response.json()).detail||'请刷新后重试。');
+            if(action==='download'){
+                const link=document.createElement('a');
+                link.href=URL.createObjectURL(await response.blob());
+                link.download='modelteam-contest.zip';link.click();
+                setTimeout(()=>URL.revokeObjectURL(link.href),30000);return;
+            }
+            const result=await response.json();
+            if(action==='edit'){
+                if(await window.openDeliveryDraft(result.questions.join(' '),result.draft)){
+                    modal.close();cockpit.close();
+                }
+                return;
+            }
+            batch=result;
+            if(batch.state)showSeries();
+            else setup(current);
+        }catch(e){notice.textContent=e.message;}
+        finally{working=false;}
+    }
+    function showSeries(){
+        editing=false;
+        refresh.hidden=false;
+        notice.textContent='';
+        content.replaceChildren();
+        const hero=add(content,'div','','race-hero');
+        const heading=add(hero,'div');
+        add(heading,'h2',batch.name);
+        add(heading,'p','整题自动交付 · '+batch.state+' · '+localDate(batch.deadline*1000).replace('T',' ')+' 截止');
+        const progress=add(hero,'div','','race-progress');
+        const count=batch.rows.filter(r=>r.state==='已核验').length;
+        add(progress,'b','已核验 '+count+' / '+batch.rows.length+' 问');
+        const meter=add(progress,'progress');
+        meter.max=batch.rows.length;meter.value=count;
+        if(batch.reason)add(content,'p',batch.reason,'race-hint');
+        const table=add(content,'div','','race-route');
+        for(const row of batch.rows){
+            const line=add(table,'div','','race-line');
+            const label=add(line,'div','','race-label');
+            add(label,'b',channelName(row.channel)+'　'+row.title);
+            add(label,'p',row.depends.length?'读取 '+row.depends.map(channelName).join('、')+' 的结果表':'独立求解');
+            const tone=row.state==='已核验'?'ok':['等待前问','排队中'].includes(row.state)?'idle':
+                ['待核查','已终止','待处理'].includes(row.state)?'risk':'info';
+            const flow=add(line,'div','','race-batch-flow');
+            add(flow,'span',row.state,'mt-chip mt-chip-'+tone);
+            if(row.detail)add(flow,'p',row.detail);
+        }
+        const actions=add(content,'div','','race-actions');
+        if(batch.state==='待人工验收'){
+            button(actions,'下载整题交付包',()=>seriesRequest('download'),'primary');
+            button(actions,'在论文手编辑整稿',()=>seriesRequest('edit'));
+            for(const note of batch.issues||[])add(content,'p',note);
+        }
+        if(['已停止','待人工验收'].includes(batch.state)){
+            button(actions,'新建计划',()=>setup(current));
+        }else{
+            if(batch.state==='推进中')button(actions,'暂停后续派发',()=>seriesRequest('pause'));
+            else button(actions,'继续推进',async()=>{
+                if(await window.mtConfirm('继续后可能重派失败的小问，消耗模型额度并覆盖本问产物。'))seriesRequest('resume');
+            });
+            button(actions,'停止后续派发',async()=>{
+                if(await window.mtConfirm('停止后续派发？当前任务可在驾驶舱单独终止。'))seriesRequest('stop');
+            });
+            add(content,'p','由同一支团队按依赖顺序执行。查看回报或处理掉线，请返回驾驶舱。');
+        }
+    }
     function setup(data){
         editing=true;
         refresh.hidden=true;
@@ -145,6 +221,22 @@
         const save=add(tools,'button',plan?'保存设置':'创建计划','primary');
         save.disabled=!channels.length;
         if(plan) button(tools,'取消',()=>draw(data));
+        if(!plan){
+            const start=button(tools,'整题自动交付',async()=>{
+                if(!form.reportValidity())return;
+                const questions=rows.filter(r=>r.chosen.checked).map(r=>({
+                    channel:r.ch,title:r.title.value,plot:r.plot.checked,
+                    depends:r.options.filter(([,el])=>el.checked).map(([other])=>other)
+                }));
+                const config={name:name.value,deadline:Math.floor(new Date(end.value).getTime()/1000),
+                              questions,auto:false,python:python.checked};
+                if(await window.mtConfirm('将按依赖顺序连续调用团队，执行代码并覆盖同名分题产物。前问结果会复制到 inputs 供后问使用。整稿独立保存，需人工验收。请确认项目可信且已备份。',{title:'启动 '+questions.length+' 问自动交付',confirmLabel:'启动整题'}))
+                    seriesRequest('start',config);
+            });
+            start.id='race-series';
+            add(form,'p','整题自动交付使用编程手已保存的单方案配置。请选择 2–20 问，启用 Python 和每问主图。按依赖逐问执行，自动合稿，无需逐阶段确认。');
+            if(batch.state)button(tools,'返回交付进度',showSeries);
+        }
         form.onsubmit=event=>{
             event.preventDefault();
             const questions=rows.filter(r=>r.chosen.checked).map(r=>({
@@ -241,7 +333,7 @@
     }
 
     function draw(data){
-        if(!data.plan) return setup(data);
+        if(!data.plan) return seriesRequest();
         editing=false;
         refresh.hidden=false;
         notice.textContent='';

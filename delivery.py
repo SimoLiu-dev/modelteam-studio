@@ -14,7 +14,7 @@ Q = re.compile(r"q[1-9][0-9]{0,2}")
 HEADINGS = ("题名","摘要","关键词","分析","假设","符号","建模","检验","局限","结论")
 
 
-def configuration(board, q, revision):
+def configuration(board, q, revision, extra=()):
     path = board.path.parent / f"programmer-{q}.json"
     if not path.is_file() or path.is_symlink():
         raise ValueError("请先保存单方案配置。")
@@ -27,13 +27,15 @@ def configuration(board, q, revision):
     ticket = saved.get("model_ticket")
     if ticket and not modeler.matches(modeler.handoff(board,q,ticket,cfg),cfg):
         raise ValueError("模型已变更，请重新审查交接。")
+    if extra:
+        cfg = programmer.validate(dict(cfg,inputs=list(dict.fromkeys([*cfg["inputs"],*extra])),formula=False))
     state = programmer.inspect_task(board,q,cfg)
     if state["issues"]:
         raise ValueError("、".join(state["issues"]))
     return state
 
 
-def launch(board, q, revision):
+def launch(board, q, revision, *, batch=None, extra=(), context=""):
     with board.lock, board.engine.lock:
         if board.contest and board.contest.plan and board.contest.includes(q,"求解"):
             raise ValueError("本问已加入竞赛计划，请按赛程完成阶段审查。")
@@ -43,12 +45,14 @@ def launch(board, q, revision):
             raise ValueError("请指定总控以外的 Codex 或 Claude 为编程手。")
         if not set(team["members"]).issubset(board.review_online()):
             raise ValueError("请等全部团队席位上线后再开始。")
-        state = configuration(board,q,revision)
+        state = configuration(board,q,revision,extra)
         cfg = state["config"]
         lib = board.knowledge
         refs = lib.linked(q,"pg")[:2] if lib.enabled() else []
         meta = dict(task_id=state["task_id"], revision=revision,
                     refs=[[r["doc"],r["part"]] for r in refs])
+        if batch:
+            meta.update(batch=batch,extra=list(extra))
         names = "、".join(cfg["inputs"]) or "纯公式题"
         goal = cfg["goal"].replace("@","＠")
         text = (f"@{leader} 【{q} · 求解】【Python复现】【编程手·{state['task_id']}】【自动交付】\n"
@@ -62,6 +66,8 @@ def launch(board, q, revision):
                 "总控核实后在汇总消息写中文论文正文，系统自动插入实测指标、图和来源并导出，无需另写论文文件。"
                 "关键词用分号分隔，分析说明方案选择，符号列出单位。依次使用以下独立小标题，每项必须有正文：" + "".join("【"+h+"】" for h in HEADINGS) +
                 "。不要填写未验证数值，不得自行批准或提交。")
+        if context:
+            text += "\n"+context.replace("@","＠")
         source = dict(stage="自动交付", uid=uuid.uuid4().hex, revision=1, parents=[],
                       files=cfg["inputs"], delivery=meta)
         return board.engine.start("user",text,q,source=source)
@@ -75,6 +81,8 @@ def finish(board, task):
     # Called only after durable receipt, outside the engine's critical path.
     from delivery_report import assemble
     assemble(board, task)
+    if spec(task).get("batch"):
+        board.series.advance(task)
 
 
 def schedule(board, task):
@@ -83,6 +91,9 @@ def schedule(board, task):
 
 
 def install(app, board):
+    import series
+    board.series = series.Series(board)
+    series.install(app,board.series)
     # Recover a completed review interrupted before the atomic status write.
     from delivery_report import locations
     for task in list(board.engine.tasks.values()):

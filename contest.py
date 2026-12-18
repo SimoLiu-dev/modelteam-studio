@@ -97,6 +97,8 @@ class Contest:
     def configure(self, data, revision):
         with self.board.lock, self.engine.lock:
             self._check(revision)
+            if getattr(self.board, "series", None) and self.board.series.active():
+                raise ValueError("整题交付正在运行，请先停止自动推进。")
             plan = validate(data, self.channels())
             if plan["python"] and not team_roles.can_code(self.board.team["programmer"]):
                 raise ValueError("Python 复现需要由 Codex 或 Claude 担任编程手")

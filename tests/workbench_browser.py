@@ -150,6 +150,12 @@ def exercise(ws, url, out):
                     click(".race-entry")
                     wait("!!document.querySelector('.race-setup')")
                     shot("contest","#race-room")
+                    assert js("!!document.querySelector('#race-series')")
+                    fill('.race-setup [name=title]','两问交接')
+                    click('#race-series')
+                    wait("document.querySelector('#mt-confirm').open")
+                    click('#mt-confirm-cancel')
+                    wait("!document.querySelector('#mt-confirm').open")
                     js("document.getElementById('race-room').close()")
                 js(f"document.querySelector('{box}').close()")
     # Reload the same isolated profile. Theme, zoom and onboarding must persist.

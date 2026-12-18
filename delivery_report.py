@@ -57,7 +57,7 @@ def references(board, task):
 
 def verify(board, task):
     q, meta = task["channel"], spec(task)
-    state = configuration(board,q,meta["revision"])
+    state = configuration(board,q,meta["revision"],meta.get("extra",()))
     if state["task_id"] != meta["task_id"]:
         raise ValueError("输入版本已变动，请重新求解。")
     paths = board.files()

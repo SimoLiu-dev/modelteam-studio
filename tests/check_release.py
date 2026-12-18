@@ -24,7 +24,7 @@ with zipfile.ZipFile(archive) as z:
                  "modeler.py","deep_review.py","model_debate.py","static/modeler.js","static/modeler.css","启动建模手模式.bat","docs/guides/建模手使用指南.md",
                  "static/index.html","static/studio.svg","cooperation.py","quality.py","contest.py","contest_schedule.py","static/contest.js","static/contest.css","static/cooperation.js","static/cooperation.css","static/model.css","static/model.js","docs/assets/modeler.png",
                  "model_plot.py","study.py","team_menu.py","solver.py",
-                 "delivery.py","delivery_report.py","knowledge.py","knowledge_vectors.py","static/knowledge.js","static/knowledge.css","paper_workspace.py","mcm_report.py","team_roles.py","启动论文手模式.bat","static/paper.js","static/paper.css",
+                 "series.py","series_report.py","delivery.py","delivery_report.py","knowledge.py","knowledge_vectors.py","static/knowledge.js","static/knowledge.css","paper_workspace.py","mcm_report.py","team_roles.py","启动论文手模式.bat","static/paper.js","static/paper.css",
                  "docs/assets/paper-preview.png","docs/guides/论文手使用指南.md",
                  "docs/assets/programmer-ide.png","code_workspace.py","static/ide.js","static/ide.css","static/vendor/ace-1.43.3/ace.js",
                  "static/vendor/ace-1.43.3/LICENSE","static/vendor/ace-1.43.3/mode-python.js",
