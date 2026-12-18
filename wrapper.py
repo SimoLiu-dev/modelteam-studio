@@ -316,7 +316,7 @@ def _apply_mcp_inject(
         inject_env["AGENTCHATTR_TOKEN"] = token
         tools = ["chat_read", "chat_send", "chat_who"]
         if os.environ.get("AGENTCHATTR_MODEL_PROJECT"):
-            tools.extend(["chat_resync", "chat_evidence"])
+            tools.extend(["chat_resync", "chat_evidence", "chat_knowledge"])
         options = {
             "url": server_url,
             "bearer_token_env_var": "AGENTCHATTR_TOKEN",
@@ -1067,6 +1067,8 @@ def main():
                             "--allowedTools", "mcp__agentchattr__chat_send", "-p"])
         else:
             tools = "mcp__agentchattr__chat_read,mcp__agentchattr__chat_resync,mcp__agentchattr__chat_send,mcp__agentchattr__chat_who,mcp__agentchattr__chat_evidence"
+            if env.get("AGENTCHATTR_MODEL_PROJECT"):
+                tools += ",mcp__agentchattr__chat_knowledge"
             if team and not crosscheck and (trial or name == team["programmer"]):
                 tools += ",Read,Glob,Grep,Edit,Write"
             options.extend(["--strict-mcp-config", "--no-session-persistence", "--allowedTools",tools,"-p"])

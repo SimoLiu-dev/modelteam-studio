@@ -142,7 +142,7 @@ def review_scenario(page,http,data,project=None,tokens=None,team=None):
                 post("deregister/"+name,{},token)
 
 
-def complete_solver_turns(page, data, team):
+def complete_solver_turns(page, data, team, http):
     """A second managed task may start only after the solver team has reported."""
     import room_io
     def post(route, payload, token=None):
@@ -153,6 +153,23 @@ def complete_solver_turns(page, data, team):
         return json.load(urllib.request.urlopen(req, timeout=10))
 
     tokens={name:post("register",dict(base=team_roles.provider(name)))["token"] for name in team["members"]}
+    import knowledge
+    import asyncio
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamablehttp_client
+    library=knowledge.Library(data)
+    library.ingest("方法参考.txt","检验根数与求解结果，独立复算 13 组输入。".encode())
+    async def lookup():
+        async with streamablehttp_client("http://127.0.0.1:"+http+"/mcp",
+                headers={"Authorization":"Bearer "+tokens[team["leader"]]},timeout=10) as (read,write,_):
+            async with ClientSession(read,write) as session:
+                await session.initialize()
+                result=await session.call_tool("chat_knowledge",dict(sender="someone-else",query="根数"))
+                return json.loads(result.content[0].text)
+    assert not asyncio.run(lookup())["enabled"]
+    library.enable(True)
+    assert asyncio.run(lookup())["sources"][0]["name"]=="方法参考.txt"
+    assert library.status()["recent"][0]["seat"]==team["leader"]
     leader=team["leader"]
     peers=[name for name in team["members"] if name!=leader]
     reviewer=team["reviewer"] if team["reviewer"] in peers else peers[-1]
@@ -163,9 +180,13 @@ def complete_solver_turns(page, data, team):
         turn=json.loads(lines[0])["turn_id"]
         job=post("cooperation/turn",dict(action="claim",turn_id=turn),tokens[name])
         assert job["channel"]=="q1" and "求解" in job["prompt"]
+        assert "方法参考.txt" in job["prompt"] and "文档#" in job["prompt"]
         text=" ".join("@"+n+" 检查结果" for n in peers) if i==0 else "测试回报，已运行 13 个算例。"
         post("send",dict(channel="q1",turn_id=turn,text=text),tokens[name])
         room_io.finish(queue,lines[:1])
+    library.enable(False)
+    assert not asyncio.run(lookup())["enabled"]
+    print("OK: MCP authorization, managed lookup and revocation",order)
 
 
 def main(source, project, gpt_seats=None):
@@ -275,7 +296,7 @@ def main(source, project, gpt_seats=None):
         subprocess.run([ENV,"-X","utf8",ROOT/"solver.py","q1","--input","inputs/cases.csv"],
                        cwd=project,check=True,timeout=60)
         board=urllib.request.Request(page+"api/model-board", headers={"X-Session-Token":token})
-        complete_solver_turns(page, data, team or team_roles.LEGACY)
+        complete_solver_turns(page, data, team or team_roles.LEGACY, http)
         plot=json.loads(subprocess.check_output([*cmd,"plot"],cwd=ROOT,encoding="utf8"))["draft"]
         with connect(page.replace("http:","ws:")+"ws?token="+token,proxy=None) as ws:
             ws.send(json.dumps({"type":"message","channel":"q1","text":plot}))

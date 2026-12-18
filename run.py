@@ -107,6 +107,8 @@ def main():
         team = team_roles.current() or team_roles.LEGACY
         mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store,team)
         app.state.review_board = mcp_bridge.model_board
+        mcp_bridge.model_board.knowledge = app.state.knowledge
+        app.state.knowledge.schedule()
         app.state.review_board.review_online = lambda: {
             n for n in registry.get_active_names() if mcp_bridge.is_online(n)}
 
@@ -144,8 +146,8 @@ def main():
             '<script src="/static/modeler.js?v=11"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=6">'
                 '<script src="/static/paper.js?v=9"></script>'
-                '<link rel="stylesheet" href="/static/knowledge.css?v=1">'
-                '<script src="/static/knowledge.js?v=1"></script>')
+                '<link rel="stylesheet" href="/static/knowledge.css?v=2">'
+                '<script src="/static/knowledge.js?v=2"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',

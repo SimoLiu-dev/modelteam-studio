@@ -242,7 +242,7 @@ class Engine:
             s.update(status="执行中",reason="")
             t["used"]+=1
             self._save(t)
-            return dict(prompt=message,team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
+            return dict(prompt=message,reference_query=t["events"][0]["text"],stage=t["stage"],team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
                         phase=t["phase"],channel=t["channel"],
                         seconds=max(1,int(t["deadline"]-time.time())))
 
@@ -466,7 +466,15 @@ def install(app,board):
             raise HTTPException(403,"需要已注册的席位")
         key=body.get("turn_id")
         if body.get("action")=="claim":
-            return engine.claim(inst["name"],key)
+            job = engine.claim(inst["name"],key)
+            if job:
+                query = job.pop("reference_query")
+                stage = job.pop("stage")
+                library = getattr(board, "knowledge", None)
+                if library and inst["name"] in board.team["members"]:
+                    import knowledge
+                    job["prompt"] += knowledge.for_turn(library,inst["name"],query,stage)
+            return job
         if body.get("action")=="fail" and isinstance(body.get("reason"),str):
             engine.fail(inst["name"],key,body["reason"],body.get("retryable") is True)
             return {"ok":True}

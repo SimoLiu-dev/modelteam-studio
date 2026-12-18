@@ -39,6 +39,7 @@ log = logging.getLogger(__name__)
 _SENDER_PARAMS = {
     "chat_send": "sender",
     "chat_read": "sender",
+    "chat_knowledge": "sender",
     "chat_resync": "sender",
     "chat_join": "name",
     "chat_who": None,          # no sender param

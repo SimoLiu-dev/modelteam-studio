@@ -297,7 +297,7 @@ def exercise(ws, url, out):
     js("""(() => {
         const f=document.querySelector('#kb-files'), dt=new DataTransfer();
         const sample='层次分析法通过成对比较确定指标权重。';
-        for(const [name,text] of [['模型选型.md',sample],['副本.txt',sample],['求解记录.txt','AHP 用于评价指标的权重分析。 @example'+String.fromCharCode(10)+'测试上下文。'.repeat(130)],['格式错误.pdf','broken']])
+        for(const [name,text] of [['往年赛题.md',sample],['副本.txt',sample],['求解记录.txt','AHP 用于评价指标的权重分析。 @example'+String.fromCharCode(10)+'测试上下文。'.repeat(130)],['格式错误.pdf','broken']])
             dt.items.add(new File([text],name));
         f.files=dt.files;
         f.dispatchEvent(new Event('change'));
@@ -311,7 +311,25 @@ def exercise(ws, url, out):
     click('.kb-result button')
     wait("!!document.querySelector('.kb-result aside p')")
     click('.kb-result button')
+    assert js("document.querySelector('#kb-access').getAttribute('aria-pressed')==='false'")
+    click('#kb-access')
+    click('#mt-confirm-cancel')
+    assert js("document.querySelector('#kb-access').getAttribute('aria-pressed')==='false'")
+    click('#kb-access')
+    click('#mt-confirm-ok')
+    wait("document.querySelector('#kb-access').getAttribute('aria-pressed')==='true' && !document.querySelector('#kb-access').disabled")
+    click('#kb-access')
+    wait("document.querySelector('#kb-access').getAttribute('aria-pressed')==='false' && !document.querySelector('#kb-access').disabled")
     shot('knowledge','#kb')
+    js("document.querySelector('#kb-mode').value='problem';document.querySelector('#kb-mode').dispatchEvent(new Event('change'))")
+    wait("!!document.querySelector('#kb .kb-method') && !document.querySelector('#kb-mode').disabled")
+    assert js("document.querySelectorAll('.kb-result').length===2")
+    fill('#kb-problem','如何为多个评价指标确定权重？请比较层次分析法的适用条件。')
+    click('#kb form button')
+    wait("!document.querySelector('#kb-mode').disabled && Array.from(document.querySelectorAll('.kb-method')).some(n=>n.textContent.includes('赛题'))")
+    shot('matching','#kb')
+    js("document.querySelector('#kb-mode').value='hybrid';document.querySelector('#kb-mode').dispatchEvent(new Event('change'))")
+    wait("!!document.querySelector('.kb-draft') && !document.querySelector('#kb-query').disabled")
     js("document.querySelector('#input').value='原有草稿'")
     click('.kb-draft')
     assert js("document.querySelector('#input').value.startsWith('原有草稿') && document.querySelector('#input').value.includes('＠example')")
@@ -337,7 +355,7 @@ def exercise(ws, url, out):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 40 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 41 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):

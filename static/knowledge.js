@@ -12,12 +12,15 @@
         <button id="kb-import" class="kb-primary">＋ 导入文档</button>
         <input id="kb-files" type="file" hidden multiple accept=".txt,.md,.pdf,.docx">
         <button id="kb-close" aria-label="关闭知识库">✕</button></header>
-      <form><input id="kb-query" aria-label="检索词" type="search" maxlength="120" placeholder="输入模型、问题或关键词，如 层次分析、RMSE">
+      <div class="kb-strip"><span id="kb-engine"></span><button id="kb-access" aria-pressed="false">智能体查阅 · 关闭</button><button id="kb-history" aria-expanded="false">查阅记录</button></div>
+      <div id="kb-log" hidden></div>
+      <form><select id="kb-mode" aria-label="检索模式"><option value="hybrid">智能检索</option><option value="problem">赛题匹配</option><option value="keyword">关键词</option></select><input id="kb-query" aria-label="检索词" type="search" maxlength="120" placeholder="输入模型、问题或关键词，如 层次分析、RMSE">
         <select id="kb-scope" aria-label="检索范围"><option value="">全部文档</option></select>
         <button class="kb-primary">检索</button></form>
+      <textarea id="kb-problem" hidden maxlength="3000" placeholder="粘贴赛题，保留研究对象、目标和约束。最多 3000 字符。" aria-label="赛题原文"></textarea>
       <div id="kb-status" role="status"></div>
       <div id="kb-content"><div id="kb-results"></div></div>
-      <footer>PDF、DOCX、Markdown、TXT · 每份最多 12 MB · 文本与索引保存在本机，不自动发给模型。</footer>`;
+      <footer>PDF、DOCX、Markdown、TXT · 每份最多 12 MB · 索引保存在本机，授权查阅后相关摘录可能发给所用模型。</footer>`;
     document.body.append(box);
     const $=key=>document.getElementById('kb-'+key);
     const results=$('results'),scope=$('scope'),query=$('query');
@@ -48,7 +51,41 @@
         catch(e){notice(e.message,true);}
         finally{busy=false;controls.forEach(b=>b.disabled=false);box.removeAttribute('aria-busy');}
     }
+    const mode=$('mode'),problem=$('problem');
+    let timer;
+    async function refreshState(){
+        clearTimeout(timer);
+        const state=await api('/status');
+        $('engine').textContent=state.error || (state.semantic?
+            '本地 E5 · '+state.ready+' / '+state.total+' 片段'+(state.indexing?' 索引中':''):'本地全文 · 术语扩展');
+        $('access').textContent='智能体查阅 · '+(state.agents?'已授权':'关闭');
+        $('access').setAttribute('aria-pressed',String(state.agents));
+        $('log').replaceChildren();
+        if(!state.recent.length)add($('log'),'span','暂无查阅记录');
+        for(const entry of state.recent)add($('log'),'div',new Date(entry.stamp*1000).toLocaleString()+'　'+entry.seat+'　'+entry.sources);
+        if(state.error)add($('log'),'button','重试索引').onclick=()=>run(async()=>{await api('/index','POST');await refreshState();});
+        if(box.open && state.indexing)timer=setTimeout(()=>refreshState().catch(e=>notice(e.message,true)),1500);
+    }
+    box.onclose=()=>clearTimeout(timer);
+    $('access').onclick=async()=>{
+        const enabled=$('access').getAttribute('aria-pressed')!=='true';
+        if(enabled && !await window.mtConfirm('允许当前项目的团队席位自动检索全部已导入及以后导入的文档。相关摘录可能随任务发给所用模型服务商。请确认资料可共享。关闭后停止新的查阅，已发出的内容无法撤回。',{title:'授权智能体查阅',confirmLabel:'允许查阅',danger:false}))return;
+        await run(async()=>{await api('/agents','POST',JSON.stringify({enabled}));await refreshState();});
+    };
+    $('history').onclick=()=>{
+        $('log').hidden=!$('log').hidden;
+        $('history').setAttribute('aria-expanded',String(!$('log').hidden));
+        if(!$('log').hidden)run(refreshState);
+    };
+    mode.onchange=()=>{
+        const match=mode.value==='problem';
+        query.hidden=match;problem.hidden=!match;
+        if(match && !problem.value)problem.value=query.value;
+        run(render).then(()=>(match?problem:query).focus());
+    };
+    problem.oninput=()=>{if(!problem.value)run(render);};
     async function load(){
+        await refreshState();
         const previous=scope.value;
         docs=await api();
         scope.replaceChildren(new Option('全部文档',''));
@@ -56,7 +93,7 @@
         if(docs.some(d=>String(d.id)===previous))scope.value=previous;
     }
     async function render(){
-        const q=query.value.trim();
+        const q=(mode.value==='problem'?problem:query).value.trim();
         results.replaceChildren();$('content').scrollTop=0;
         if(!q){
             const list=docs.filter(d=>!scope.value||d.id===Number(scope.value));
@@ -73,7 +110,7 @@
                 add(info,'strong',doc.name);
                 add(info,'small','#'+doc.id+' · '+doc.count+' 个片段 · '+new Date(doc.added*1000).toLocaleDateString());
                 add(row,'button','在文内查找').onclick=()=>{
-                    scope.value=doc.id;run(render).then(()=>query.focus());
+                    scope.value=doc.id;run(render).then(()=>(mode.value==='problem'?problem:query).focus());
                 };
                 add(row,'button','移除').onclick=async()=>{
                     if(!await window.mtConfirm('从本项目移除「'+doc.name+'」及其索引，原始文件保留。',{title:'移除文档',confirmLabel:'移除'}))return;
@@ -83,14 +120,16 @@
             return;
         }
         notice('正在本机检索…');
-        const rows=await api('/search','POST',JSON.stringify({query:q,document:Number(scope.value)||null}));
-        notice(rows.length?'相关片段 · '+rows.length+' 条，最多显示 12 条':'没有匹配的片段，请缩短关键词或切换检索范围。');
+        const rows=await api('/search','POST',JSON.stringify({query:q,document:Number(scope.value)||null,mode:mode.value}));
+        await refreshState();
+        notice(rows.length?(mode.value==='problem'?'相似资料 · 每份保留最佳片段，类型由文本推断':'相关片段 · '+rows.length+' 条，最多显示 12 条'):'没有匹配的片段，请缩短关键词或切换检索范围。');
         for(const row of rows){
             const card=add(results,'article','','kb-result');
             const source=row.name+' · #'+row.doc+' · '+row.location;
             add(card,'strong',source);
+            add(card,'small',[row.kind,...(row.via||['原文'])].filter(Boolean).join(' · '),'kb-method');
             const p=add(card,'p','');
-            const words=[...new Set(q.split(/\s+/).filter(Boolean))].sort((a,b)=>b.length-a.length);
+            const words=[...new Set(q.slice(0,120).split(/\s+/).filter(Boolean))].sort((a,b)=>b.length-a.length);
             const folded=row.text.toLowerCase();
             let offset=0;
             while(offset<row.text.length){
@@ -137,12 +176,12 @@
                 window.mtToast('已追加到草稿，核对内容后再发送。','ok');
             };
         }
-        add(results,'button','返回文档库').onclick=()=>{query.value='';scope.value='';run(render);};
+        add(results,'button','返回文档库').onclick=()=>{query.value=problem.value='';scope.value='';run(render);};
     }
     open.onclick=async()=>{
         if(!box.open)box.showModal();
         await run(async()=>{notice('正在读取本地文档…');await load();await render();});
-        query.focus();
+        (mode.value==='problem'?problem:query).focus();
     };
     $('close').onclick=()=>box.close();
     box.querySelector('form').onsubmit=e=>{e.preventDefault();run(render);};
@@ -165,7 +204,7 @@
                     if(result.duplicate)duplicates++;else added++;
                 }catch(e){errors.push(file.name+' · '+e.message);}
             }
-            query.value='';scope.value='';
+            query.value=problem.value='';scope.value='';
             await load();await render();
             notice('新增 '+added+' 份 · 跳过重复 '+duplicates+' 份'+(errors.length?' · 失败 '+errors.length+' 份\n'+errors.join('\n'):''),!!errors.length);
         });
