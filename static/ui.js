@@ -196,6 +196,7 @@
         { label: '打开建模手', hint: '工作台', run: () => click('#md-open') },
         { label: '打开编程手', hint: '工作台', run: () => click('#pg-open') },
         { label: '打开论文手', hint: '工作台', run: () => click('#pw-open') },
+        { label: '本地知识库', hint: '导入文档 · 检索原文', run: () => click('#kb-open') },
         { label: '进度与复核', hint: '查看阶段状态', run: () => click('#mm-open') },
         { label: '项目驾驶舱', hint: '协作看板', run: () => click('#co-open') },
         { label: '竞赛模式', hint: '查看或启动竞赛计划', run: () => { if (typeof window.openContest === 'function') window.openContest(); } },

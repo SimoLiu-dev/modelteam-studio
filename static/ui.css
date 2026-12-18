@@ -1193,7 +1193,7 @@ body[data-model-room] .mm-welcome {justify-content:safe center;flex-shrink:0;hei
 #race-room .race-projection strong.mt-chip-risk {color:var(--danger)}
 #race-room .race-projection strong.mt-chip-wait {color:var(--warning)}
 #pw-items [hidden] {display:none}
-@media (max-height:850px) {
+@media (max-height:850px), (max-width:960px) {
     html[data-zoom='125'] .mm-start-art {display:none}
     html[data-zoom='125'] .mm-welcome {padding-block:8px}
     html[data-zoom='125'] .mm-start {padding:14px 18px}

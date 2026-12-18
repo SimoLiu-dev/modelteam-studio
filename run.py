@@ -102,7 +102,8 @@ def main():
     modeling = os.environ.get("AGENTCHATTR_MODEL_PROJECT")
     if modeling:
         import json
-        import model_room, model_board, team_roles
+        import model_room, model_board, team_roles, knowledge
+        knowledge.install(app, data_dir)
         team = team_roles.current() or team_roles.LEGACY
         mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store,team)
         app.state.review_board = mcp_bridge.model_board
@@ -142,7 +143,9 @@ def main():
                 '<link rel="stylesheet" href="/static/modeler.css?v=7">'
             '<script src="/static/modeler.js?v=11"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=6">'
-                '<script src="/static/paper.js?v=9"></script>')
+                '<script src="/static/paper.js?v=9"></script>'
+                '<link rel="stylesheet" href="/static/knowledge.css?v=1">'
+                '<script src="/static/knowledge.js?v=1"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',

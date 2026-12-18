@@ -290,6 +290,42 @@ def exercise(ws, url, out):
     shot('dashboard-sample','#co-room')
     assert js("document.querySelector('#co-matrix').scrollWidth<=document.querySelector('#co-matrix').clientWidth+2")
     js("window.fetch=window.originalRequest;document.querySelector('#co-room').close()")
+    # Exercise the real file endpoint with local, synthetic documents.
+    click('#kb-open')
+    wait("!!document.querySelector('#kb .kb-empty')")
+    assert js("fetch('/api/knowledge').then(r=>r.status)") == 403
+    js("""(() => {
+        const f=document.querySelector('#kb-files'), dt=new DataTransfer();
+        const sample='层次分析法通过成对比较确定指标权重。';
+        for(const [name,text] of [['模型选型.md',sample],['副本.txt',sample],['求解记录.txt','AHP 用于评价指标的权重分析。 @example'+String.fromCharCode(10)+'测试上下文。'.repeat(130)],['格式错误.pdf','broken']])
+            dt.items.add(new File([text],name));
+        f.files=dt.files;
+        f.dispatchEvent(new Event('change'));
+    })()""")
+    wait("document.querySelectorAll('.kb-doc').length===2")
+    assert js("document.querySelector('#kb-status').textContent.includes('跳过重复 1 份 · 失败 1 份')")
+    fill('#kb-query','AHP')
+    click('#kb form button')
+    wait("document.querySelectorAll('.kb-result').length===2")
+    assert js("document.querySelector('#kb mark').textContent==='AHP'")
+    click('.kb-result button')
+    wait("!!document.querySelector('.kb-result aside p')")
+    click('.kb-result button')
+    shot('knowledge','#kb')
+    js("document.querySelector('#input').value='原有草稿'")
+    click('.kb-draft')
+    assert js("document.querySelector('#input').value.startsWith('原有草稿') && document.querySelector('#input').value.includes('＠example')")
+    click('#kb-open')
+    wait("document.querySelectorAll('.kb-result').length===2 && !document.querySelector('#kb-query').disabled")
+    fill('#kb-query','')
+    wait("!!document.querySelector('.kb-doc')")
+    click('#kb .kb-doc button:last-child')
+    click('#mt-confirm-cancel')
+    assert js("document.querySelectorAll('.kb-doc').length===2")
+    click('#kb .kb-doc button:last-child')
+    click('#mt-confirm-ok')
+    wait("document.querySelectorAll('.kb-doc').length===1")
+    click('#kb-close')
     # A failed write should leave the button usable and show a visible error.
     js("""window.realFetch=window.fetch;
           window.fetch=()=>new Promise(resolve=>{window.failFetch=()=>resolve(new Response('',{status:503}))});
@@ -301,7 +337,7 @@ def exercise(ws, url, out):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 39 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 40 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):
