@@ -2,13 +2,13 @@
     'use strict';
     const open=document.createElement('button');
     open.id='md-open';
-    open.textContent='建模手辅助';
+    open.textContent='建模手';
     document.getElementById('pg-open').before(open);
     const box=document.createElement('dialog');
     box.id='md-room';
     box.setAttribute('aria-labelledby','md-title');
     box.innerHTML=
-        '<header><strong id="md-title">建模手辅助</strong><select id="md-question" aria-label="小问"></select>'+
+        '<header><strong id="md-title">建模手</strong><select id="md-question" aria-label="小问"></select>'+
         '<span id="md-version"></span><button id="md-close">返回聊天室</button></header>'+
         '<nav><button data-page="0">01　审题与数据</button><button data-page="1">02　选型与推导</button>'+
         '<button data-page="2">03　审查与交接</button><button data-page="3">04　多模型论证</button></nav>'+

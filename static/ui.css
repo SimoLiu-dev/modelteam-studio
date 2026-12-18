@@ -218,6 +218,110 @@ body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :
     outline-offset: 2px;
 }
 
+/* ---------- Left panel: project file counts ---------- */
+
+#model-panel .mm-files {
+    order: 4;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+#model-panel .mm-counts {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3px;
+}
+
+#model-panel .mm-count {
+    min-width: 0;
+    padding: 4px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    text-align: center;
+}
+
+#model-panel .mm-count b {
+    display: block;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text-dim);
+}
+
+#model-panel .mm-count.has-files b { color: var(--accent); }
+
+#model-panel .mm-count span {
+    display: block;
+    margin-top: 1px;
+    font-size: var(--mt-fs-caption);
+    line-height: 1.25;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+#model-panel .mm-file-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+#model-panel #mm-open-folder {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: var(--mt-fs-hint);
+}
+
+#model-panel #mm-open-folder:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+#model-panel .mm-icon-btn {
+    flex: none;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: var(--mt-fs-body);
+}
+
+#model-panel .mm-icon-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+#model-panel .mm-files-state {
+    margin: 6px 0 0;
+    font-size: var(--mt-fs-caption);
+    line-height: 1.5;
+    color: var(--warning);
+}
+
+@media (max-width: 960px) {
+    #model-panel .mm-files {
+        grid-column: 1 / -1;
+        margin-top: 0;
+        padding-top: 4px;
+        border-top: 0;
+    }
+    #model-panel .mm-file-actions { justify-content: flex-start; }
+    #model-panel .mm-files-state { flex-basis: 100%; }
+}
+
 @media (max-width: 560px), (max-height: 620px) {
     .mm-welcome .mm-start-art { display: none; }
     .mm-start { padding: 18px 16px 14px; }

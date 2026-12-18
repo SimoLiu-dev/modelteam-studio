@@ -2,12 +2,12 @@
     'use strict';
     const open = document.createElement('button');
     open.id = 'pg-open';
-    open.textContent = '编程手辅助';
+    open.textContent = '编程手';
     document.getElementById('mm-open').before(open);
     const box = document.createElement('dialog');
     box.id = 'pg';
     box.setAttribute('aria-labelledby','pg-title');
-    box.innerHTML = '<header><strong id="pg-title">编程手辅助</strong><select aria-label="选择小问"></select>'+
+    box.innerHTML = '<header><strong id="pg-title">编程手</strong><select aria-label="选择小问"></select>'+
         '<button id="pg-board">进度与复核</button><button id="pg-exit">退出模式</button></header>'+
         '<div class="pg-toolbar"><div id="pg-modes"><button id="pg-single" aria-pressed="true">单方案求解</button><button id="pg-multi" aria-pressed="false">多方案对比</button></div>'+
         '<button id="pg-detach" hidden>解除建模关联</button>'+

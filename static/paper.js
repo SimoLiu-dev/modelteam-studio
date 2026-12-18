@@ -2,13 +2,13 @@
     'use strict';
     const open=document.createElement('button');
     open.id='pw-open';
-    open.textContent='论文手辅助';
+    open.textContent='论文手';
     document.getElementById('mm-open').before(open);
     const box=document.createElement('dialog');
     box.id='pw';
     box.setAttribute('aria-label','论文手工作台');
     box.innerHTML=`
-    <div class="pw-top"><b>论文手工作台</b><span id="pw-state" role="status"></span>
+    <div class="pw-top"><b>论文手</b><span id="pw-state" role="status"></span>
       <button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
       <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button>
       <button id="pw-close" aria-label="退出论文手">×</button></div>

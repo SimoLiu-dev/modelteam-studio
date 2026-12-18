@@ -5,7 +5,17 @@ const fs = require('node:fs');
 const read = f => fs.readFileSync('static/'+f,'utf8');
 const dom = new JSDOM(read('index.html'),{runScripts:'outside-only', url:'http://127.0.0.1/'});
 const w = dom.window, d = w.document;
-w.fetch = async () => ({ok:true,json:async()=>({inputs:3})});
+let openCalls=0;
+w.fetch = async (url) => {
+    const target=String(url);
+    if(target.includes('/api/model-inventory')) return {ok:true,json:async()=>({inputs:3,src:null})};
+    if(target.includes('/api/model-board')) return {ok:true,json:async()=>({rows:[]})};
+    if(target.includes('/api/open-path')) {
+        openCalls++;
+        return {ok:false,json:async()=>({error:'仅允许打开当前项目或附件目录'})};
+    }
+    return {ok:true,json:async()=>({})};
+};
 w.eval(read('mathlib/katex.min.js'));
 w.eval(read('vendor/marked-17.0.6.js'));
 w.eval(read('vendor/dompurify-3.5.1.js'));
@@ -21,7 +31,7 @@ assert.ok(el.textContent.includes('θ'));
 assert.equal(el.querySelectorAll('.katex-display').length,1);
 el.innerHTML = render('$\\badcommand$');
 assert.equal(el.textContent,'$\\badcommand$');
-const btns = d.querySelectorAll('#model-panel button');
+const btns = d.querySelectorAll('#model-panel .mm-actions button');
 assert.equal(btns.length,7);
 const card = d.getElementById('mm-task-card');
 assert.ok(card, 'task card dialog exists');
@@ -115,5 +125,22 @@ fillFromCard(2);
 assert.doesNotMatch(input.value,/【Python复现】/);
 fillFromCard(3);
 assert.match(input.value,/绘图.*model_plot\.publish/);
-dom.window.close();
-console.log('OK: KaTeX, invalid TeX, inline code, task card, 7 drafts, q2 and draft preservation');
+(async () => {
+    try {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const cells = [...d.querySelectorAll('#model-panel .mm-count')];
+        assert.equal(cells.length, 6);
+        assert.equal(cells[0].querySelector('b').textContent, '3');
+        assert.equal(cells[1].querySelector('b').textContent, '—');
+        assert.equal(cells[1].querySelector('span').textContent, '代码');
+        d.getElementById('mm-open-folder').click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(openCalls, 1);
+        assert.match(d.getElementById('mm-files-state').textContent, /仅允许打开/);
+        dom.window.close();
+        console.log('OK: KaTeX, invalid TeX, inline code, task card, start page, 7 drafts, file counts');
+    } catch (error) {
+        console.error(error);
+        process.exitCode = 1;
+    }
+})();
