@@ -313,6 +313,24 @@
             if(resume && box.open)input.focus({preventScroll:true});
         }
     }
+    window.openDeliveryDraft=async(q,draft)=>{
+        if(busy||dirty){window.mtToast('请先保存论文手未保存的修改。');return false;}
+        if(!await request('load'))return false;
+        if(Object.values(data.draft).some(v=>v.trim()) &&
+            !await window.mtConfirm('将载入分题草稿供编辑。当前保存的稿件暂不变，后续点击保存稿件才会覆盖。建议先备份原稿。',{title:'载入 '+q+' 草稿',confirmLabel:'载入'}))return false;
+        data.draft={...draft};field='title';positions.clear();
+        $('qs').value=q;
+        $('format').value='cumcm';
+        $('team').value=$('problem').value='';
+        $('ai').value='yes';
+        formatControls();
+        dirty=stale=true;
+        select(field);
+        if(!box.open)box.showModal();
+        tools(box.clientWidth>=1100);
+        await request('check');side(false,false);
+        return true;
+    };
     open.onclick=()=>{
         if(!box.open){box.showModal();tools(box.clientWidth>=1100);}
         if(!dirty)request('load');

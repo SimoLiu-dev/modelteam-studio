@@ -275,6 +275,10 @@ def execute(args):
                 published.replace(root/output)
             finally:
                 published.unlink(missing_ok=True)
+            # Publish the validated checker output as a separate, trackable artifact.
+            # The manifest and run receipt remain authoritative for this run.
+            if "metrics" in log:
+                atomic(root / metrics_name, log["metrics"])
             atomic(manifest,data)
             hashes[manifest.relative_to(root).as_posix()] = digest(manifest)
             log.update(status="ok",phase="完成",hashes=hashes,finished=time.time(),

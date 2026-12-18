@@ -65,3 +65,7 @@
     #pg [data-task="求解"] { margin-left:0; }
     #pg #pg-board { margin-left:0; }
 }
+#pg-delivery {margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px;line-height:1.6;overflow-wrap:anywhere}
+#pg-progress {color:var(--text-muted);font-size:12px;margin-left:6px}
+#pg-package button {margin:4px 6px 0 0}
+#pg-package p {margin:6px 0;font-size:13px}

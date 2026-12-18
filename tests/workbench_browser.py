@@ -232,6 +232,12 @@ def exercise(ws, url, out):
         selector=f'#{prefix}-{field}'
         if prefix=='pg':
             click('#ide-experiment')
+            wait("!document.querySelector('#pg-auto').disabled")
+            click('#pg-auto')
+            wait("document.querySelector('#mt-confirm').open")
+            click('#mt-confirm-cancel')
+            wait("!document.querySelector('#mt-confirm').open")
+            assert js("document.querySelector('#pg-progress').textContent.includes('Word')")
             click('#pg-checks .pg-pick')
             assert js("document.activeElement.id==='pg-formula'")
             click('#pg-check')

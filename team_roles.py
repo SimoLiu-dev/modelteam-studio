@@ -59,7 +59,11 @@ def plan(counts, seat_count=None, overrides=None):
         else:
             local = [n for n in members if can_code(n)]
             candidates = sorted(local or members,key=lambda n:provider(n)!="codex")
-        role[key] = next((n for n in candidates if n not in claimed),candidates[0])
+        # With two local seats, the modeler can also code while the lead reviews.
+        fallback = candidates[0]
+        if key == "programmer":
+            fallback = next((n for n in candidates if n != role["leader"]), fallback)
+        role[key] = next((n for n in candidates if n not in claimed),fallback)
         claimed.add(role[key])
     return tuple(counts), role
 

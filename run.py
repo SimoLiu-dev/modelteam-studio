@@ -109,6 +109,8 @@ def main():
         app.state.review_board = mcp_bridge.model_board
         mcp_bridge.model_board.knowledge = app.state.knowledge
         app.state.knowledge.schedule()
+        import delivery
+        delivery.install(app, app.state.review_board)
         app.state.review_board.review_online = lambda: {
             n for n in registry.get_active_names() if mcp_bridge.is_online(n)}
 
@@ -137,15 +139,15 @@ def main():
                 '<script src="/static/cooperation.js?v=7"></script>'
                 '<link rel="stylesheet" href="/static/contest.css?v=3">'
             '<script src="/static/contest.js?v=5"></script>'
-                '<link rel="stylesheet" href="/static/programmer.css?v=9">'
+                '<link rel="stylesheet" href="/static/programmer.css?v=10">'
                 '<link rel="stylesheet" href="/static/ide.css?v=2">'
                 '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
                 '<script src="/static/ide.js?v=4"></script>'
-                '<script src="/static/programmer.js?v=19"></script>'
+                '<script src="/static/programmer.js?v=20"></script>'
                 '<link rel="stylesheet" href="/static/modeler.css?v=7">'
             '<script src="/static/modeler.js?v=12"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=6">'
-                '<script src="/static/paper.js?v=10"></script>'
+                '<script src="/static/paper.js?v=11"></script>'
                 '<link rel="stylesheet" href="/static/knowledge.css?v=3">'
                 '<script src="/static/knowledge.js?v=3"></script>')
         injected = html.replace(

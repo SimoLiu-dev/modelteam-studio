@@ -115,6 +115,7 @@ class SolverTest(unittest.TestCase):
         self.assertEqual(self.run_solver().returncode, 0)
         facts = self.board.summary_evidence("q1")
         self.assertEqual(facts["solver"]["metrics"]["max_residual"]["value"], 1e-15)
+        self.assertEqual(json.loads((self.p/"results/q1_metrics.json").read_text()),facts["solver"]["metrics"])
         self.csv.write_text("value\n5\n")
         self.assertFalse(self.board.summary_evidence("q1")["solver"]["ok"])
 

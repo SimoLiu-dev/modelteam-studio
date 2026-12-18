@@ -47,6 +47,12 @@ def prompt(t, step):
         "需要写文件时，每个文件另起一行声明【写入 @实际席位名】项目相对路径，"
         "同一文件只分给一个席位，纯讨论省略。仅声明本轮必须交付的文件，相对路径不用反引号。"
     )
+    if (t.get("source") or {}).get("delivery"):
+        if phase == "汇总":
+            from delivery import HEADINGS
+            rules[phase] += "正式汇总须直接撰写论文，每个标题后写正文，依次为"+"".join("【"+h+"】" for h in HEADINGS)
+        elif phase in ("执行","返工") and name == t["team"]["programmer"]:
+            rules[phase] += "自动交付包括本轮先求解再绘图，两者均须执行。"
     if step.get("reason"):
         rules[phase] += "上次未完成的原因：" + step["reason"]
     if phase in ("交叉复核", "汇总") and t.get("reworks", 0) < t["limits"].get("reworks", 0):
@@ -329,7 +335,10 @@ class Engine:
             msg = self.board.store.add(name,text,channel=channel,
                 metadata=meta,**kwargs)
             self._accept(t,s,msg)
-            return msg
+        if (t.get("source") or {}).get("delivery"):
+            from delivery import schedule
+            schedule(self.board,t)
+        return msg
 
     def _accept(self,t,s,msg,replay=False):
         t["events"].append(msg)

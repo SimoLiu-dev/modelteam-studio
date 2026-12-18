@@ -35,7 +35,7 @@
         '<label>评价方向<select id="pg-direction"><option value="min">越小越好</option><option value="max">越大越好</option></select></label></div>'+
         '<label><input type="checkbox" id="pg-chart" checked>导出对比图 · PDF / SVG / 400 DPI PNG</label>'+
         '<p id="pg-budget"></p><div id="pg-starter"></div><h3>04　对比结果</h3><div id="pg-ranking"></div></div>'+
-        '<div id="pg-regular"><h3>03　求解与独立复跑</h3><div id="pg-run"></div>'+
+        '<div id="pg-regular"><div id="pg-delivery"><button id="pg-auto">自动交付</button> <span id="pg-progress" role="status"></span><div id="pg-package"></div></div><h3>03　求解与独立复跑</h3><div id="pg-run"></div>'+
         '<h3>04　绘图数据核验</h3><div id="pg-figures"></div>'+
         '<small>仅核对已声明的键与数据列。图面、单位与变换口径请到「进度与复核」检查。</small></div></section></div>'+
         '<footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="pg-board">进度与复核</button>'+
@@ -456,6 +456,7 @@
             const initial=action==='load' && !state.revision && !transfer;
             if(action==='load')grid.scrollTop=0;
             render(state,initial);
+            if(action==='load')watchDelivery(q);
             validate();
             const alerts=state.issues.filter(msg=>!initial || !needsInput(msg));
             window.mtField(get('formula'),alerts.find(msg=>/输入|缺失|不可读/.test(msg)));
@@ -475,6 +476,78 @@
             controls();
         }
     }
+    let deliveryTimer, generation=0;
+    const deliveryUrl=q=>'/api/delivery/'+q;
+    async function deliveryRequest(q,revision,download=false){
+        const res=await fetch(deliveryUrl(q)+(download?'?download=true':''),{
+            method:revision===undefined?'GET':'POST',cache:'no-store',
+            headers:{'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'},
+            body:revision===undefined?undefined:JSON.stringify({revision})});
+        if(!res.ok)throw Error((await res.json()).detail||'交付请求失败');
+        if(download){
+            if(!res.headers.get('content-type')?.includes('application/zip'))throw Error('交付状态已更新，请重新打开。');
+            const a=document.createElement('a');
+            a.href=URL.createObjectURL(await res.blob());a.download=q+'-delivery.zip';
+            a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);return;
+        }
+        return res.json();
+    }
+    async function watchDelivery(q){
+        clearTimeout(deliveryTimer);
+        const id=++generation;
+        const area=get('package'),note=get('progress'),btn=get('auto');
+        const active=()=>id===generation && box.open && state?.question===q;
+        btn.disabled=true;
+        area.replaceChildren();
+        note.textContent='正在读取交付状态…';
+        try{
+            const d=await deliveryRequest(q);
+            if(!active())return;
+            const running=['运行中','组稿中','待处理','已暂停'].includes(d.state);
+            btn.disabled=running;
+            note.textContent=d.state==='未开始'?'求解、绘图、复核与 Word 草稿':
+                [d.state,d.phase,d.reason].filter(Boolean).join(' · ');
+            if(running){
+                if(['待处理','已暂停'].includes(d.state))add(area,'p','请到项目驾驶舱处理本轮任务。');
+                deliveryTimer=setTimeout(()=>{if(active())watchDelivery(q);},4500);
+            }
+            if(d.state==='待人工验收'){
+                add(area,'p',d.report.rows+' 行结果 · '+d.report.plot);
+                if(d.report.notes.length){
+                    const details=add(area,'details','');
+                    add(details,'summary','建议核对 · '+d.report.notes.length+' 项');
+                    for(const note of d.report.notes)add(details,'p',note);
+                }
+                add(area,'button','下载交付包').onclick=()=>deliveryRequest(q,undefined,true).catch(e=>window.mtToast(e.message,'error'));
+                add(area,'button','在论文手编辑').onclick=async()=>{
+                    if(!await discard() || !active())return;
+                    if(await window.openDeliveryDraft(q,d.draft))box.close();
+                };
+            }
+        }catch(e){
+            if(active()){
+                note.textContent=e.message;
+                add(area,'button','刷新状态').onclick=()=>watchDelivery(q);
+            }
+        }
+    }
+    get('auto').onclick=async()=>{
+        if(busy||multi||!state)return;
+        const q=state.question;
+        if(!await window.mtConfirm('将保存当前配置并调用真实团队，消耗模型额度。编程手会写入并运行本问脚本，可能覆盖同名脚本、结果与主图。请仅在可信项目中使用。交付包包含代码、结果和草稿，原稿保持不变。',{title:'启动 '+q+' 自动交付',confirmLabel:'保存并启动'}))return;
+        if(q!==state?.question||!box.open)return;
+        if((dirty||!state.revision) && !await request('save'))return;
+        if(state.issues.length || state.model_stale){
+            window.mtToast('请先处理运行前检查中的问题。','error');return;
+        }
+        const btn=get('auto');
+        btn.disabled=true;
+        try{
+            await deliveryRequest(q,state.revision);
+            window.mtToast('任务已派发，可在驾驶舱查看进度。','ok');
+        }catch(e){window.mtToast(e.message,'error');}
+        if(state?.question===q)watchDelivery(q);
+    };
     async function discard() {
         return !busy && (!dirty || await window.mtConfirm('放弃尚未保存的本问配置？'));
     }
