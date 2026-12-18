@@ -68,11 +68,18 @@
     ];
     const bar = document.createElement('section');
     bar.id = 'model-panel';
-    bar.innerHTML = '<strong>工作台</strong><div class="mm-actions"><strong>任务阶段</strong></div><details><summary>项目文件</summary><div class="mm-info"></div></details>';
+    bar.innerHTML = '<strong>工作台</strong><div class="mm-actions"><strong>任务阶段</strong><div class="mm-steps"></div></div>'+
+        '<div class="mm-files" aria-label="项目文件统计"><div class="mm-counts"></div>'+
+        '<div class="mm-file-actions"><button type="button" id="mm-open-folder">打开项目文件夹</button>'+
+        '<button type="button" id="mm-refresh-files" class="mm-icon-btn" aria-label="刷新项目文件统计" title="刷新项目文件统计">↻</button>'+
+        '<button type="button" id="mm-files-info" class="mm-icon-btn" aria-label="关于项目文件统计" aria-describedby="mm-files-note" title="只统计目录第一层文件，不代表通过验收。请将原始附件放入项目 inputs/，网页上传不会自动复制。提及 DeepSeek 前请脱敏。">ⓘ</button></div>'+
+        '<p id="mm-files-state" class="mm-files-state" role="status" hidden></p>'+
+        '<span id="mm-files-note" hidden>只统计目录第一层文件，不代表通过验收。请将原始附件放入项目 inputs/，网页上传不会自动复制。提及 DeepSeek 前请脱敏。</span></div>';
     const input = document.getElementById('input');
     input.placeholder = '输入 @'+leader+' 和任务…';
     bar.querySelector('strong').title = '当前总控 @'+leader+' · 编程手 @'+window.modelTeam.programmer;
     const actions = bar.querySelector('.mm-actions');
+    const steps = bar.querySelector('.mm-steps');
     const mode = document.createElement('label');
     mode.className = 'mm-mode';
     mode.title = '在 q1 等分题频道点击求解时，要求 Python 脚本、CSV 和独立校验脚本。MATLAB 或自定义流程请取消勾选。';
@@ -146,31 +153,109 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = label;
+        btn.dataset.stage = label;
         btn.title = '查看本阶段要点与指令';
         btn.onclick = () => openTaskCard(label, task);
-        actions.append(btn);
+        steps.append(btn);
     }
     function showMode() {
         mode.hidden = !/^q[1-9][0-9]{0,2}$/.test(window.activeChannel || '');
     }
     showMode();
-    new MutationObserver(showMode).observe(document.getElementById('channel-tabs'),{childList:true});
-    const details = bar.querySelector('details');
-    const info = bar.querySelector('.mm-info');
+    new MutationObserver(() => { showMode(); refresh(); refreshStageState(); }).observe(document.getElementById('channel-tabs'),{childList:true});
     const names = {inputs:'题目', src:'代码', results:'结果', figures:'图表', review:'复核', paper:'论文'};
+    const counts = bar.querySelector('.mm-counts');
+    const countCells = {};
+    for (const [key, label] of Object.entries(names)) {
+        const cell = document.createElement('div');
+        cell.className = 'mm-count';
+        cell.title = label + '目录第一层文件数';
+        const value = document.createElement('b');
+        value.textContent = '—';
+        const name = document.createElement('span');
+        name.textContent = label;
+        cell.append(value, name);
+        counts.append(cell);
+        countCells[key] = cell;
+    }
+    const filesState = bar.querySelector('#mm-files-state');
+    const filesRefresh = bar.querySelector('#mm-refresh-files');
+    const openFolder = bar.querySelector('#mm-open-folder');
+    const showFilesState = text => {
+        filesState.textContent = text || '';
+        filesState.hidden = !text;
+    };
     async function refresh() {
+        showFilesState('');
         try {
             const response = await fetch('/api/model-inventory', {headers:{'X-Session-Token':window.__SESSION_TOKEN__}, cache:'no-store'});
             if (!response.ok) throw Error();
             const data = await response.json();
-            bar.querySelector('summary').textContent = '项目文件 · ' + (data.inputs == null ? '检查输入' : data.inputs + ' 份输入');
-            info.textContent = Object.entries(names).map(([key, label]) => label + ' ' + key + '/ ' + (data[key] ?? '—')).join('　') +
-                '　仅统计目录第一层文件，不代表通过验收。请将原始附件放入项目 inputs/，网页上传不会自动复制。提及 DeepSeek 前请脱敏。';
+            for (const [key, cell] of Object.entries(countCells)) {
+                const value = data[key] ?? '—';
+                cell.querySelector('b').textContent = value;
+                cell.classList.toggle('has-files', typeof value === 'number' && value > 0);
+            }
         } catch {
-            info.textContent = '无法读取文件统计，请检查本地服务。';
+            for (const cell of Object.values(countCells)) cell.querySelector('b').textContent = '—';
+            showFilesState('无法读取文件统计，请检查本地服务。');
         }
     }
-    details.ontoggle = refresh;
+    filesRefresh.onclick = async () => {
+        filesRefresh.disabled = true;
+        try { await refresh(); } finally { filesRefresh.disabled = false; }
+    };
+    openFolder.onclick = async () => {
+        showFilesState('');
+        try {
+            const response = await fetch('/api/open-path', {
+                method: 'POST',
+                headers: {'X-Session-Token': window.__SESSION_TOKEN__, 'Content-Type': 'application/json'},
+                cache: 'no-store',
+                body: JSON.stringify({path: '.'})
+            });
+            if (!response.ok) {
+                let message = '无法打开项目文件夹';
+                try {
+                    const data = await response.json();
+                    if (data && data.error) message = data.error;
+                } catch {}
+                throw Error(message);
+            }
+        } catch (error) {
+            showFilesState(error.message || '无法打开项目文件夹');
+        }
+    };
+    async function refreshStageState() {
+        const channel = window.activeChannel || '';
+        const isQuestion = /^q[1-9][0-9]{0,2}$/.test(channel);
+        const rows = new Map();
+        if (isQuestion) {
+            try {
+                const response = await fetch('/api/model-board', {headers:{'X-Session-Token':window.__SESSION_TOKEN__}, cache:'no-store'});
+                if (!response.ok) throw Error();
+                const data = await response.json();
+                for (const row of Array.isArray(data.rows) ? data.rows : []) {
+                    if (row.channel === channel && stages.some(([label]) => label === row.stage)) rows.set(row.stage, row);
+                }
+            } catch {}
+        }
+        let current = '';
+        if (isQuestion) {
+            current = stages.map(([label]) => label).find(label => {
+                const row = rows.get(label);
+                return row && row.status !== '已通过';
+            }) || '';
+        }
+        for (const button of steps.querySelectorAll('button')) {
+            const label = button.dataset.stage;
+            const row = rows.get(label);
+            const done = !!row && row.status === '已通过';
+            button.dataset.stageState = done ? 'done' : (label === current ? 'current' : 'upcoming');
+            if (isQuestion && label === current) button.setAttribute('aria-current', 'step');
+            else button.removeAttribute('aria-current');
+        }
+    }
     document.getElementById('channel-bar').after(bar);
     // Keep onboarding outside #messages so it never enters chat history or exports.
     const welcome = document.createElement('div');
@@ -179,16 +264,73 @@
         '<path d="M0 88 C75 88 85 '+(115-i*4)+' 145 '+(60+i*2)+
         ' S222 '+(5+i*6)+' 274 '+(55+i*2)+' S355 '+(108-i*3)+' 420 80"/>').join('');
     welcome.innerHTML =
-        '<svg viewBox="0 0 420 132" fill="none" aria-hidden="true">'+
+        '<svg class="mm-start-art" viewBox="0 0 420 132" fill="none" aria-hidden="true">'+
         '<defs><linearGradient id="mm-ink"><stop stop-color="#809aff" stop-opacity="0"/>'+
         '<stop offset=".38" stop-color="#5164de"/><stop offset=".63" stop-color="#7164dc"/>'+
         '<stop offset="1" stop-color="#57b0c7" stop-opacity="0"/></linearGradient></defs>'+
         '<g stroke="url(#mm-ink)" stroke-width="1.15">'+curves+'</g></svg>'+
-        '<h2>从一个问题开始</h2><p>粘贴题目，或选择任务阶段，让团队一起推导与验证。</p>'+
-        '<div><button type="button">打开建模手</button><button type="button">生成审题草稿</button></div>';
-    const [start, draft] = welcome.querySelectorAll('button');
-    start.onclick = () => document.getElementById('md-open').click();
-    draft.onclick = () => actions.querySelector('button').click();
+        '<div class="mm-start">'+
+        '<h2>从一个问题开始</h2>'+
+        '<p class="mm-start-lead">粘贴题目，或先写一句你想解决的问题，让团队一起推导与验证。</p>'+
+        '<label class="mm-start-label" for="mm-start-problem">题目或你想解决的问题</label>'+
+        '<textarea id="mm-start-problem" rows="3" placeholder="把题目粘贴到这里，或先写一句你想解决的问题…" aria-describedby="mm-start-hint mm-start-error"></textarea>'+
+        '<p id="mm-start-error" class="mm-start-error" role="alert" hidden></p>'+
+        '<div class="mm-start-actions">'+
+        '<button type="button" id="mm-start-send" class="mm-start-primary">让团队开始审题</button>'+
+        '<button type="button" id="mm-start-open">打开建模手</button>'+
+        '<button type="button" id="mm-start-example">看示例</button>'+
+        '</div>'+
+        '<p id="mm-start-hint" class="mt-hint">发送后会 @ 总控，由它分派给团队。</p>'+
+        '<p class="mm-start-draft-row"><button type="button" id="mm-start-draft" class="mm-start-link">或者先生成审题草稿</button></p>'+
+        '</div>';
+    const startProblem = welcome.querySelector('#mm-start-problem');
+    const startSend = welcome.querySelector('#mm-start-send');
+    const startError = welcome.querySelector('#mm-start-error');
+    const startExample = welcome.querySelector('#mm-start-example');
+    const startDraft = welcome.querySelector('#mm-start-draft');
+    const startOpen = welcome.querySelector('#mm-start-open');
+    const exampleProblem = '某地区提供了近三年的逐日用电量、节假日标记和气温记录。\n请建立短期电力负荷预测模型，比较至少两种基线，并预测未来 14 天的负荷及不确定性。\n说明数据清洗、特征构造与验证方式，输出预测表并绘制预测与误差图。';
+    const clearStartError = () => {
+        startError.hidden = true;
+        startError.textContent = '';
+        startProblem.removeAttribute('aria-invalid');
+    };
+    const autoGrowStart = () => {
+        startProblem.style.height = 'auto';
+        startProblem.style.height = Math.min(Math.max(startProblem.scrollHeight || 92, 92), 220) + 'px';
+    };
+    startProblem.addEventListener('input', () => {
+        clearStartError();
+        autoGrowStart();
+    });
+    startExample.onclick = () => {
+        startProblem.value = exampleProblem;
+        clearStartError();
+        autoGrowStart();
+        startProblem.focus();
+    };
+    startSend.onclick = () => {
+        const text = startProblem.value.trim();
+        if (!text) {
+            startError.textContent = '请先粘贴题目或写下你想解决的问题。';
+            startError.hidden = false;
+            startProblem.setAttribute('aria-invalid', 'true');
+            startProblem.focus();
+            return;
+        }
+        input.value = text;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        if (typeof window.sendMessage === 'function') window.sendMessage();
+        startProblem.value = '';
+        startProblem.style.height = '';
+        clearStartError();
+        input.focus();
+    };
+    startOpen.onclick = () => {
+        const button = document.getElementById('md-open');
+        if (button) button.click();
+    };
+    startDraft.onclick = () => actions.querySelector('button').click();
     document.getElementById('messages').after(welcome);
     const logo = document.querySelector('.header-logo');
     logo.src = '/static/studio.svg';
@@ -199,5 +341,6 @@
     document.querySelector('.input-hint').textContent = 'Enter 发送　·　Shift + Enter 换行　·　@ 提及队员　·　拖放或粘贴文件';
 
     refresh();
-    setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+    setTimeout(refreshStageState, 0);
+    setInterval(() => { if (!document.hidden) { refresh(); refreshStageState(); } }, 30000);
 })();

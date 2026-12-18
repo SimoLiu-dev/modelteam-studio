@@ -173,18 +173,21 @@
         const cell=add(parent,'div','','race-stage');
         cell.dataset.key=node.key;
         const risk=['待返工','需重做','需核查','文件变动','待处理','已终止'].includes(node.status);
-        const tone=risk?'danger':node.status==='已通过'?'passed':node.ready||node.status==='待复核'?'next':'';
+        const kind=risk?'risk':node.status==='已通过'?'ok':node.status==='进行中'?'info':node.status==='未开始'?'idle':
+            (node.ready||node.status==='待复核')?'wait':'idle';
+        const icon={ok:'✓',risk:'!',wait:'◷',info:'●',idle:'○'}[kind];
+        const chipClass='race-state mt-chip mt-chip-'+kind;
         add(cell,'strong',node.stage);
         if(node.uid){
-            const view=button(cell,node.status,()=>{
+            const view=button(cell,icon+' '+node.status,()=>{
                 if(['进行中','已暂停','待处理'].includes(node.status)){
                     modal.close();
                     document.getElementById('co-refresh').click();
                     document.getElementById('co-tasks').scrollIntoView({block:'start'});
                 }else window.openModelBoard(node.channel,node.stage);
-            },'race-state '+tone);
+            },chipClass);
             view.title='查看'+channelName(node.channel)+'的'+node.stage;
-        }else if(!node.ready) add(cell,'span',node.status,'race-state');
+        }else if(!node.ready) add(cell,'span',icon+' '+node.status,chipClass);
         if(node.ready){
             const start=button(cell,node.uid?'重新执行':'开始',()=>{
                 if(confirm('启动'+channelName(node.channel)+'「'+node.stage+'」并按当前预算唤醒团队？'))
@@ -284,8 +287,8 @@
             link.click();
             setTimeout(()=>URL.revokeObjectURL(url),1000);
         });
-        button(tools,'退出竞赛',()=>{
-            if(confirm('退出将移除当前计划，保留任务和复核记录。确认退出？'))load({action:'close'});
+        button(tools,'退出竞赛',async()=>{
+            if(await window.mtConfirm('将移除当前竞赛计划，但保留任务和复核记录。此操作不可撤销。',{title:'退出竞赛',confirmLabel:'退出竞赛'}))load({action:'close'});
         },'race-exit');
         schedulePanel(data);
         const info=add(content,'p','','race-hint');

@@ -24,6 +24,8 @@
     /* --- Layer order for dialogs opened from one another --- */
     --mt-z-dialog: 1000;
     --mt-z-popover: 1100;
+
+    --mt-wait-soft: #fdf3e3;
 }
 
 /* ---------- Every workbench dialog shares one shell ---------- */
@@ -73,9 +75,507 @@ body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :
 
 .mt-chip-ok      { color: var(--success); background: var(--success-soft); }
 .mt-chip-risk    { color: var(--danger);  background: var(--danger-soft); }
-.mt-chip-wait    { color: var(--warning); background: #fdf3e3; }
+.mt-chip-wait    { color: var(--warning); background: var(--mt-wait-soft); }
 .mt-chip-info    { color: var(--accent);  background: var(--accent-soft); }
 .mt-chip-idle    { color: var(--text-dim); background: var(--bg-subtle); }
+
+.mt-info-wrap {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) .mt-info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-pill);
+    background: transparent;
+    color: var(--text-dim);
+    font: 600 var(--mt-fs-caption)/1 var(--ui-font);
+    cursor: help;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) .mt-info:hover,
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) .mt-info:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
+/* Status chips inside the board, contest and dashboard panels. */
+
+#race-room .race-state.mt-chip {
+    height: auto;
+    min-height: 24px;
+    padding: 3px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--mt-radius-pill);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1.35;
+}
+#race-room .race-state.mt-chip-ok { color: var(--success); background: var(--success-soft); }
+#race-room .race-state.mt-chip-risk { color: var(--danger); background: var(--danger-soft); }
+#race-room .race-state.mt-chip-wait { color: var(--warning); background: var(--mt-wait-soft); }
+#race-room .race-state.mt-chip-info { color: var(--accent); background: var(--accent-soft); }
+#race-room .race-state.mt-chip-idle { color: var(--text-dim); background: var(--bg-subtle); }
+
+#co-room button.mt-chip {
+    height: auto;
+    padding: 2px 9px;
+    border: 1px solid transparent;
+    border-radius: var(--mt-radius-pill);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1.35;
+}
+#co-room button.mt-chip-ok { color: var(--success); background: var(--success-soft); }
+#co-room button.mt-chip-risk { color: var(--danger); background: var(--danger-soft); }
+#co-room button.mt-chip-wait { color: var(--warning); background: var(--mt-wait-soft); }
+#co-room button.mt-chip-info { color: var(--accent); background: var(--accent-soft); }
+#co-room button.mt-chip-idle { color: var(--text-dim); background: var(--bg-subtle); }
+
+#mm-task-card .tc-head .mt-chip::before {
+    content: "◎";
+    font-size: 11px;
+    line-height: 1;
+}
+
+/* ---------- Start page (建模项目欢迎页) ---------- */
+
+.mm-welcome .mm-start-art {
+    width: min(300px, 64%);
+    max-height: 9dvh;
+    margin: 0 auto 6px;
+    flex: none;
+}
+
+.mm-start {
+    width: min(700px, 100%);
+    margin: 0 auto;
+    padding: 22px 26px 18px;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg);
+    box-shadow: var(--shadow-sm);
+    text-align: left;
+}
+
+.mm-start h2 {
+    margin: 0 0 8px;
+    font-size: clamp(22px, 2vw, 28px);
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--text);
+    text-align: center;
+}
+
+.mm-start-lead {
+    max-width: 36em;
+    margin: 0 auto 16px;
+    font-size: var(--mt-fs-body);
+    line-height: 1.75;
+    color: var(--text-dim);
+    text-align: center;
+}
+
+.mm-start-label {
+    display: block;
+    margin: 0 0 6px;
+    font-size: var(--mt-fs-hint);
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.mm-start textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 92px;
+    max-height: 220px;
+    resize: vertical;
+    padding: 10px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg-subtle);
+    color: var(--text);
+    font: var(--mt-fs-body)/1.65 var(--ui-font);
+    overflow-y: auto;
+}
+
+.mm-start textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-color: var(--accent);
+}
+
+.mm-start textarea[aria-invalid="true"] { border-color: var(--danger); }
+
+.mm-start-error {
+    margin: 6px 0 0;
+    font-size: var(--mt-fs-hint);
+    line-height: 1.6;
+    color: var(--danger);
+}
+
+.mm-start-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.mm-start-actions button {
+    min-height: var(--mt-control-h);
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-body) var(--ui-font);
+    cursor: pointer;
+}
+
+.mm-start-actions button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.mm-start-actions #mm-start-send {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--text-on-accent);
+}
+
+.mm-start-actions #mm-start-send:hover {
+    border-color: var(--user-color);
+    background: var(--user-color);
+    color: var(--text-on-accent);
+}
+
+.mm-start .mt-hint { margin: 10px 0 0; }
+
+.mm-start-draft-row {
+    margin: 14px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+.mm-start-link {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: var(--mt-fs-hint) var(--ui-font);
+    cursor: pointer;
+}
+
+.mm-start-link:hover {
+    color: var(--user-color);
+    text-decoration: underline;
+}
+
+.mm-start :is(button, textarea):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* ---------- Left panel: project file counts ---------- */
+
+#model-panel .mm-files {
+    order: 4;
+    margin-top: auto;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+}
+
+#model-panel .mm-counts {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 3px;
+}
+
+#model-panel .mm-count {
+    min-width: 0;
+    padding: 4px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    text-align: center;
+}
+
+#model-panel .mm-count b {
+    display: block;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text-dim);
+}
+
+#model-panel .mm-count.has-files b { color: var(--accent); }
+
+#model-panel .mm-count span {
+    display: block;
+    margin-top: 1px;
+    font-size: var(--mt-fs-caption);
+    line-height: 1.25;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+#model-panel .mm-file-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+#model-panel #mm-open-folder {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: var(--mt-fs-hint);
+}
+
+#model-panel #mm-open-folder:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+#model-panel .mm-icon-btn {
+    flex: none;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: var(--mt-fs-body);
+}
+
+#model-panel .mm-icon-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+#model-panel .mm-files-state {
+    margin: 6px 0 0;
+    font-size: var(--mt-fs-caption);
+    line-height: 1.5;
+    color: var(--warning);
+}
+
+@media (max-width: 960px) {
+    #model-panel .mm-files {
+        grid-column: 1 / -1;
+        margin-top: 0;
+        padding-top: 4px;
+        border-top: 0;
+    }
+    #model-panel .mm-file-actions { justify-content: flex-start; }
+    #model-panel .mm-files-state { flex-basis: 100%; }
+}
+
+@media (max-width: 560px), (max-height: 620px) {
+    .mm-welcome .mm-start-art { display: none; }
+    .mm-start { padding: 18px 16px 14px; }
+    .mm-start-actions button { flex: 1 1 auto; }
+}
+
+/* ---------- Shared workbench header and footer ---------- */
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex: none;
+    flex-wrap: wrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-dialog-head-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-dialog-head-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin-left: auto;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head :is(strong,b) {
+    margin: 0;
+    color: var(--text);
+    font-size: 18px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head select {
+    max-width: min(220px, 38vw);
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: var(--mt-fs-hint) var(--ui-font);
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: min(360px, 36vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip::before {
+    content: "●";
+    font-size: 8px;
+    line-height: 1;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip:empty {
+    display: none;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-dialog-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin-left: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--mt-radius-control);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-dialog-close:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-subtle);
+    color: var(--text);
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 64px;
+    padding: 10px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    flex: none;
+    flex-wrap: wrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot .mt-dialog-foot-left,
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot .mt-dialog-foot-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot .mt-dialog-foot-left { margin-right: auto; }
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot .mt-dialog-foot-right { margin-left: auto; justify-content: flex-end; }
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot button {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-body) var(--ui-font);
+    cursor: pointer;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot button:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot :is(.md-accent,.pw-primary,.primary) {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--text-on-accent);
+    font-weight: 600;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot :is(.md-accent,.pw-primary,.primary):hover:not(:disabled) {
+    border-color: var(--user-color);
+    background: var(--user-color);
+    color: var(--text-on-accent);
+}
+
+body[data-model-room] #md-room #md-status {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: min(320px, 28vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot small {
+    flex: 1 1 100%;
+    margin: 0;
+    font-size: var(--mt-fs-caption);
+    color: var(--text-dim);
+}
+
+body[data-model-room] #pg #pg-board { margin-left: 0; }
+
+@media (max-width: 800px) {
+    body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head,
+    body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-foot { padding: 8px 12px; }
+    body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head :is(strong,b) { font-size: 16px; }
+    body[data-model-room] :is(#md-room,#pg,#pw) > .mt-dialog-head .mt-chip { max-width: 42vw; }
+}
 
 /* ---------- Settings bar: basic row + collapsed 高级设置 ---------- */
 
@@ -277,4 +777,159 @@ body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :
     #mm-task-card .tc-head, #mm-task-card .tc-body, #mm-task-card .tc-foot { padding-inline: 16px; }
     #mm-task-card .tc-foot { flex-wrap: wrap; }
     #mm-task-card .tc-foot button { flex: 1 1 auto; }
+}
+
+/* ---------- P1-6 feedback and destructive actions ---------- */
+
+.mt-toast {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: var(--mt-z-popover);
+    max-width: min(420px, 90vw);
+    padding: 10px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--mt-fs-body);
+    line-height: 1.5;
+}
+
+.mt-toast[hidden] { display: none; }
+.mt-toast-ok { border-color: var(--success); }
+.mt-toast-error { border-color: var(--danger); }
+.mt-toast-info { border-color: var(--accent); }
+
+.mt-confirm {
+    width: min(440px, 92vw);
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-dialog);
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+}
+
+.mt-confirm::backdrop { background: var(--bg-overlay); }
+.mt-confirm > h2 { margin: 0; padding: 20px 20px 0; color: var(--text); font-size: var(--mt-fs-title); }
+.mt-confirm > p { margin: 0; padding: 8px 20px 18px; color: var(--text-muted); line-height: 1.7; }
+
+.mt-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.mt-confirm-actions button {
+    min-height: var(--mt-control-h);
+    padding: 0 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-body) var(--ui-font);
+    cursor: pointer;
+}
+
+.mt-confirm-actions button:hover { background: var(--bg-subtle); color: var(--text); }
+
+.mt-confirm-actions #mt-confirm-ok.mt-confirm-ok-danger {
+    border-color: var(--danger);
+    background: var(--danger);
+    color: var(--text-on-accent);
+    font-weight: 600;
+}
+
+.mt-confirm-actions #mt-confirm-ok.mt-confirm-ok-danger:hover { opacity: .92; }
+
+.mt-field-error {
+    margin: 6px 0 0;
+    color: var(--danger);
+    font-size: var(--mt-fs-caption);
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: normal;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) :is(input,textarea,select)[aria-invalid="true"] {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 1px var(--danger);
+}
+
+body[data-model-room] :is(.delete-btn,.ch-delete-btn,.delete-inline-btn,.session-tmpl-delete,.job-msg-del-btn) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: transparent;
+}
+
+body[data-model-room] :is(.delete-btn,.ch-delete-btn,.delete-inline-btn,.session-tmpl-delete,.job-msg-del-btn):hover:not(:disabled) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+body[data-model-room] #clear-chat-btn.ghost-btn:not(.confirming) {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: transparent;
+}
+
+body[data-model-room] #clear-chat-btn.ghost-btn:not(.confirming):hover {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+body[data-model-room] #race-room .race-exit {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: transparent;
+}
+
+body[data-model-room] #race-room .race-exit:hover {
+    color: var(--danger);
+    border-color: var(--danger);
+    background: var(--danger-soft);
+}
+
+.mt-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 8px 0;
+    padding: 22px 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--mt-radius-card);
+    background: var(--bg-subtle);
+    color: var(--text-dim);
+    text-align: center;
+    cursor: default;
+    font-size: var(--mt-fs-hint);
+    line-height: 1.6;
+}
+
+.mt-empty p { margin: 0; }
+
+.mt-empty button {
+    min-height: var(--mt-control-h-sm);
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-control);
+    background: var(--bg);
+    color: var(--text-muted);
+    font: 500 var(--mt-fs-hint) var(--ui-font);
+    cursor: pointer;
+}
+
+.mt-empty button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
 }

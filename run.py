@@ -124,25 +124,25 @@ def main():
             html = html.replace("<body>", f'<body data-model-room="{data_dir.name}">')
             html = html.replace('<script src="/static/vendor/marked-17.0.6.js"></script>',
                 '<link rel="stylesheet" href="/static/mathlib/katex.min.css">'
-                '<link rel="stylesheet" href="/static/model.css?v=6">'
+            '<link rel="stylesheet" href="/static/model.css?v=8">'
                 '<script src="/static/vendor/marked-17.0.6.js"></script>'
                 '<script src="/static/mathlib/katex.min.js"></script>'
                 '<script>window.__MODEL_TEAM__='+json.dumps(team)+';</script>'
-                '<script src="/static/model.js?v=9"></script>'
-                '<script src="/static/model-board.js?v=17"></script>'
+            '<script src="/static/model.js?v=11"></script>'
+                '<script src="/static/model-board.js?v=18"></script>'
                 '<link rel="stylesheet" href="/static/cooperation.css?v=4">'
-                '<script src="/static/cooperation.js?v=4"></script>'
+                '<script src="/static/cooperation.js?v=5"></script>'
                 '<link rel="stylesheet" href="/static/contest.css?v=3">'
-                '<script src="/static/contest.js?v=2"></script>'
+            '<script src="/static/contest.js?v=4"></script>'
                 '<link rel="stylesheet" href="/static/programmer.css?v=8">'
                 '<link rel="stylesheet" href="/static/ide.css?v=2">'
                 '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
                 '<script src="/static/ide.js?v=2"></script>'
-                '<script src="/static/programmer.js?v=12"></script>'
+                '<script src="/static/programmer.js?v=15"></script>'
                 '<link rel="stylesheet" href="/static/modeler.css?v=6">'
-                '<script src="/static/modeler.js?v=5"></script>'
+            '<script src="/static/modeler.js?v=9"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=4">'
-                '<script src="/static/paper.js?v=4"></script>')
+                '<script src="/static/paper.js?v=7"></script>')
         injected = html.replace(
             "</head>",
             f'<script>window.__SESSION_TOKEN__="{session_token}";</script>\n</head>',
@@ -207,4 +207,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

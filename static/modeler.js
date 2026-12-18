@@ -2,14 +2,15 @@
     'use strict';
     const open=document.createElement('button');
     open.id='md-open';
-    open.textContent='建模手辅助';
+    open.textContent='建模手';
     document.getElementById('pg-open').before(open);
     const box=document.createElement('dialog');
     box.id='md-room';
     box.setAttribute('aria-labelledby','md-title');
     box.innerHTML=
-        '<header><strong id="md-title">建模手辅助</strong><select id="md-question" aria-label="小问"></select>'+
-        '<span id="md-version"></span><button id="md-close">返回聊天室</button></header>'+
+        '<header class="mt-dialog-head"><div class="mt-dialog-head-left"><strong id="md-title">建模手</strong><select id="md-question" aria-label="小问"></select></div>'+
+        '<div class="mt-dialog-head-right"><span id="md-version" class="mt-chip mt-chip-idle" role="status"></span>'+
+        '<button id="md-close" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>'+
         '<nav><button data-page="0">01　审题与数据</button><button data-page="1">02　选型与推导</button>'+
         '<button data-page="2">03　审查与交接</button><button data-page="3">04　多模型论证</button></nav>'+
         '<div id="md-body" hidden>'+
@@ -25,15 +26,15 @@
         '<h3>输入抽查</h3><div id="md-data"></div></aside></section>'+
         '<section hidden><div><h3>候选方案</h3><div id="md-rec"></div>'+
         '<label>问题类型<select id="md-family"></select></label><div id="md-options"></div>'+
-        '<div class="md-pair"><label>基线标识<input id="md-baseline" maxlength="20"></label>'+
-        '<label>候选标识 · 可留空<input id="md-candidate" maxlength="20"></label>'+
-        '<label>主指标<input id="md-metric" maxlength="20"></label><label>评价方向<select id="md-direction">'+
+        '<div class="md-pair"><label>基线标识<input id="md-baseline" maxlength="20" placeholder="例 last"></label>'+
+        '<label>候选标识 · 可留空<input id="md-candidate" maxlength="20" placeholder="例 trend"></label>'+
+        '<label>主指标<input id="md-metric" maxlength="20" placeholder="例 mae"></label><label>评价方向<select id="md-direction">'+
         '<option value="min">越小越好</option><option value="max">越大越好</option></select></label></div>'+
         '<small>标识用小写字母开头。留空候选时转为单方案求解。建议不代表已验证的优劣。</small>'+
-        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300"></textarea></label>'+
-        '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300"></textarea></label></div>'+
-        '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="写明假设、依据与反例"></textarea></label>'+
-        '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="直接写公式，无需美元符号"></textarea></label>'+
+        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300" placeholder="例 趋势与季节项互补"></textarea></label>'+
+        '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300" placeholder="例 固定 14 天滚动窗口"></textarea></label></div>'+
+        '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="例 日需求近似周期稳定"></textarea></label>'+
+        '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="例 y_t=y_{t-7}"></textarea></label>'+
         '<div id="md-preview"></div><div class="md-line"><button id="md-copy">复制 LaTeX</button><button id="md-add">＋ 添加符号</button></div>'+
         '<h3>符号表</h3><div id="md-symbols"></div><small>每问最多 40 项。无量纲填 1。渲染仅检查语法，量纲和推导需另行核对。</small></aside></section>'+
         '<section hidden><div><h3>深度审查</h3>'+
@@ -60,9 +61,35 @@
         '<button id="md-debate-stop" hidden>停止</button></div><div id="md-debate-plans"></div></div>'+
         '<aside><h3>编程实验</h3><div id="md-debate-run"></div><div class="md-line">'+
         '<button id="md-debate-verify" hidden>核验回执</button><button id="md-debate-retry" hidden>重派实验</button></div></aside></section></div>'+
-        '<footer><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
-        '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></footer>';
+        '<footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="md-back">返回聊天室</button>'+
+        '<button id="md-next-workspace">打开编程手</button></div>'+
+        '<div class="mt-dialog-foot-right"><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
+        '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></div></footer>';
     document.body.append(box);
+    function iconifyHints(root) {
+        let index = 0;
+        for (const small of Array.from(root.querySelectorAll('small'))) {
+            const text = small.textContent.trim();
+            if (!text) continue;
+            const wrap = document.createElement('span');
+            wrap.className = 'mt-info-wrap';
+            const info = document.createElement('button');
+            info.type = 'button';
+            info.className = 'mt-info';
+            info.textContent = '?';
+            info.title = text;
+            info.setAttribute('aria-label', '关于：' + text.split(/[，。；\n]/)[0].slice(0, 24));
+            const tip = document.createElement('span');
+            tip.className = 'mt-tip';
+            tip.id = 'mt-tip-md-' + (++index);
+            tip.hidden = true;
+            tip.textContent = text;
+            info.setAttribute('aria-describedby', tip.id);
+            wrap.append(info, tip);
+            small.replaceWith(wrap);
+        }
+    }
+    iconifyHints(box);
     const $=key=>document.getElementById('md-'+key);
     const all=selector=>Array.from(box.querySelectorAll(selector));
     const qs=()=> (window.channelList||[]).filter(q=>/^q[1-9]\d{0,2}$/.test(q));
@@ -146,11 +173,12 @@
         const row=add($('symbols'),'div','','md-symbol');
         keys.forEach((key,i)=>{
             const label=['LaTeX 符号','含义','单位','类别'][i];
+            const example=['如 y_t','如 第 t 天需求','件 / 元 / 1'][i];
             const node=add(row,i===3?'select':'input','');
             node.dataset.key=key;
             node.setAttribute('aria-label',label);
             if(i===3) for(const opt of ['观测量','决策变量','参数','派生量','索引']) add(node,'option',opt);
-            else {node.placeholder=label;node.maxLength=100;}
+            else {node.placeholder=example||label;node.maxLength=100;}
             node.value=r[key];
         });
         const remove=add(row,'button','×');
@@ -253,8 +281,77 @@
         drawDebate();
         $('body').hidden=false;
         controls();
+        applyFieldErrors(issues);
     }
     const fields={assumptions:'假设与依据',reason:'选型依据',validation:'验证方法',equation:'数学定义',symbols:'符号表'};
+    const fieldLabels={'题面':'problem','目标':'goal','约束与边界':'constraints','交付要求':'output','假设与依据':'assumptions','选型依据':'reason','验证方法':'validation','数学定义':'equation','基线':'baseline','候选':'candidate','指标':'metric'};
+    const fieldErrorEls={};
+    function fieldErrorTarget(key){
+        return key==='symbols'?$('symbols'):key==='files'?$('files'):$(key);
+    }
+    function clearFieldError(key){
+        const err=fieldErrorEls[key];if(!err)return;
+        err.hidden=true;err.textContent='';
+        if(key==='symbols')$('symbols').querySelectorAll('input').forEach(el=>el.removeAttribute('aria-invalid'));
+        else if(key==='files')$('formula')?.removeAttribute('aria-invalid');
+        else fieldErrorTarget(key)?.removeAttribute('aria-invalid');
+    }
+    function clearAllFieldErrors(){
+        for(const key of Object.keys(fieldErrorEls))clearFieldError(key);
+    }
+    function setFieldError(key,message){
+        const target=fieldErrorTarget(key);if(!target)return false;
+        let err=fieldErrorEls[key];
+        if(!err){
+            err=document.createElement('p');
+            err.className='mt-field-error';
+            err.setAttribute('role','alert');
+            err.dataset.field=key;
+            fieldErrorEls[key]=err;
+            target.insertAdjacentElement('afterend',err);
+        }
+        err.textContent=message;err.hidden=false;
+        if(key==='symbols'){
+            for(const el of $('symbols').querySelectorAll('input'))if(!el.value.trim())el.setAttribute('aria-invalid','true');
+        }else if(key==='files')$('formula')?.setAttribute('aria-invalid','true');
+        else target.setAttribute('aria-invalid','true');
+        return true;
+    }
+    function clearFieldErrorFor(target){
+        if(!target)return;
+        if(target===$('formula')){clearFieldError('files');return;}
+        for(const key of Object.keys(fieldErrorEls)){
+            const field=fieldErrorTarget(key);if(!field)continue;
+            if(key==='symbols'){
+                if(field.contains(target)){
+                    if(!Array.from(field.querySelectorAll('input')).some(el=>!el.value.trim()))clearFieldError(key);
+                    return;
+                }
+            }else if(field.contains(target)||field===target){clearFieldError(key);return;}
+        }
+    }
+    function applyFieldErrors(issues){
+        clearAllFieldErrors();
+        const targets=[];
+        for(const text of issues){
+            let keys=[];
+            const todo=text.match(/^待填 · (.+)$/);
+            if(todo)keys=[fieldLabels[todo[1]]];
+            else if(text.includes('补齐符号')||text.includes('重复符号')||text.includes('公式或符号未能渲染'))keys=text.includes('公式或符号未能渲染')?['symbols','equation']:['symbols'];
+            else if(text.startsWith('选择输入文件')||text.startsWith('附件')||text.startsWith('数据表'))keys=['files'];
+            else if(text.includes('方案和指标标识'))keys=['baseline','candidate','metric'];
+            else if(text.includes('候选与基线不能同名'))keys=['candidate'];
+            for(const key of keys)if(key&&setFieldError(key,text)&&!targets.includes(key))targets.push(key);
+        }
+        if(!targets.length)return;
+        const first=targets[0];
+        const targetPage=['problem','files','goal','constraints','output'].includes(first)?0:1;
+        if(page!==targetPage)go(targetPage);
+        setTimeout(()=>{
+            const target=fieldErrorTarget(first);
+            if(target&&typeof target.scrollIntoView==='function')target.scrollIntoView({block:'center',behavior:'smooth'});
+        },60);
+    }
     const describe=v=>Array.isArray(v)?v.map(x=>[x.name,x.meaning,x.unit,x.kind].join(' · ')).join('\n'):v;
     function reviewLines(d){
         const lines=[];
@@ -578,9 +675,12 @@
     window.openModelDebate=q=>start(q,3);
     $('question').onchange=()=>{if(discard())request('load');else $('question').value=state.question;};
     $('close').onclick=()=>{if(discard())box.close();};
+    $('back').onclick=$('close').onclick;
+    $('next-workspace').onclick=()=>{if(!discard())return;box.close();document.getElementById('pg-open')?.click();};
     box.oncancel=e=>{if(!discard())e.preventDefault();};
     $('body').oninput=e=>{
         const t=e.target;
+        clearFieldErrorFor(t);
         if(t===$('note')||t===$('file'))return;
         if(t===$('family'))options();
         if(t===$('problem'))$('parts').replaceChildren();

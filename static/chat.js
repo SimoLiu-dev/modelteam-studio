@@ -210,9 +210,9 @@ async function checkForUpdate() {
             return;
         }
 
-        const label = data.state === 'upstream_update' ? 'Upstream update available' : 'Update available';
+        const label = data.state === 'upstream_update' ? '有上游更新可用' : '有可用更新';
         pill.href = data.url || 'https://github.com/bcurts/agentchattr/releases';
-        pill.innerHTML = `<span>${label}</span><button class="update-dismiss" onclick="dismissUpdate(event, '${data.latest}')" title="Dismiss">&times;</button>`;
+        pill.innerHTML = `<span>${label}</span><button class="update-dismiss" onclick="dismissUpdate(event, '${data.latest}')" title="忽略">&times;</button>`;
         pill.classList.remove('hidden');
     } catch {
         // Silent fail -- version check should never block the UI
@@ -329,13 +329,13 @@ function linkifyPaths(html) {
     // Windows paths: E:\foo\bar or E:/foo/bar
     html = html.replace(/(?<!["=\/])([A-Z]):[\\\/][\w\-.\\ \/]+/g, (match) => {
         const escaped = match.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        return `<a class="file-link" href="#" title="Open in file manager">${match}</a>`;
+        return `<a class="file-link" href="#" title="在文件管理器中打开">${match}</a>`;
     });
     // Unix paths: /Users/..., /home/..., /tmp/..., /opt/..., /var/..., /etc/...
     if (serverPlatform !== 'win32') {
         html = html.replace(/(?<!["=\w])(\/(?:Users|home|tmp|opt|var|etc|usr)\/[\w\-.\/ ]+)/g, (match) => {
             const escaped = match.replace(/'/g, "\\'");
-            return `<a class="file-link" href="#" title="Open in file manager">${match}</a>`;
+            return `<a class="file-link" href="#" title="在文件管理器中打开">${match}</a>`;
         });
     }
     return html;
@@ -364,17 +364,17 @@ function addCodeCopyButtons(container) {
         if (pre.querySelector('.code-copy-btn')) continue;
         const btn = document.createElement('button');
         btn.className = 'code-copy-btn';
-        btn.textContent = 'copy';
+        btn.textContent = '复制';
         btn.onclick = async (e) => {
             e.stopPropagation();
             const code = pre.querySelector('code')?.textContent || pre.textContent;
             try {
                 await navigator.clipboard.writeText(code);
-                btn.textContent = 'copied!';
-                setTimeout(() => { btn.textContent = 'copy'; }, 1500);
+                btn.textContent = '已复制';
+                setTimeout(() => { btn.textContent = '复制'; }, 1500);
             } catch (err) {
-                btn.textContent = 'failed';
-                setTimeout(() => { btn.textContent = 'copy'; }, 1500);
+                btn.textContent = '复制失败';
+                setTimeout(() => { btn.textContent = '复制'; }, 1500);
             }
         };
         pre.style.position = 'relative';
@@ -534,7 +534,7 @@ function handleServerEvent(event) {
                 const choicesEl = existing.querySelector('.decision-choices');
                 const meta = updated.metadata || {};
                 if (choicesEl && meta.resolved) {
-                    choicesEl.innerHTML = `<div class="decision-resolved">You chose: <strong>${escapeHtml(meta.chosen || '')}</strong></div>`;
+                    choicesEl.innerHTML = `<div class="decision-resolved">你选择了：<strong>${escapeHtml(meta.chosen || '')}</strong></div>`;
                 }
             }
         }
@@ -830,10 +830,10 @@ function formatDateDivider(dateStr) {
     const yesterday = new Date(today);
     yesterday.setDate(yesterday.getDate() - 1);
 
-    if (date.toDateString() === today.toDateString()) return 'Today';
-    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    if (date.toDateString() === today.toDateString()) return '今天';
+    if (date.toDateString() === yesterday.toDateString()) return '昨天';
 
-    return date.toLocaleDateString('en-GB', {
+    return date.toLocaleDateString('zh-CN', {
         weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
     });
 }
@@ -940,11 +940,11 @@ function appendMessage(msg, options = {}) {
     if (msg.type === 'join' || msg.type === 'leave') {
         el.classList.add('join-msg');
         const color = getColor(msg.sender);
-        el.innerHTML = `<span class="join-dot" style="background: ${color}"></span><span class="join-text"><strong style="color: ${color}">${escapeHtml(msg.sender)}</strong> ${msg.type === 'join' ? 'joined' : 'left'}</span>`;
+        el.innerHTML = `<span class="join-dot" style="background: ${color}"></span><span class="join-text"><strong style="color: ${color}">${escapeHtml(msg.sender)}</strong> ${msg.type === 'join' ? '加入了' : '离开了'}</span>`;
     } else if (msg.type === 'summary') {
         el.classList.add('summary-msg');
         const color = getColor(msg.sender);
-        el.innerHTML = `<div class="summary-card"><span class="summary-pill">Summary</span><span class="summary-author" style="color: ${color}">${escapeHtml(msg.sender)}</span><div class="summary-text">${escapeHtml(msg.text)}</div></div>`;
+        el.innerHTML = `<div class="summary-card"><span class="summary-pill">摘要</span><span class="summary-author" style="color: ${color}">${escapeHtml(msg.sender)}</span><div class="summary-text">${escapeHtml(msg.text)}</div></div>`;
     } else if (msg.type === 'job_proposal') {
         el.classList.add('proposal-msg');
         const meta = msg.metadata || {};
@@ -959,22 +959,22 @@ function appendMessage(msg, options = {}) {
         el.innerHTML = `
             <div class="proposal-card ${isPending ? '' : 'proposal-resolved'}">
                 <div class="proposal-header">
-                    <span class="proposal-pill">Job Proposal</span>
+                    <span class="proposal-pill">任务提案</span>
                     <span class="proposal-author" style="color: ${color}">${escapeHtml(msg.sender)}</span>
                 </div>
                 <div class="proposal-title">${title}</div>
                 ${body ? `<div class="proposal-body">${body}</div>` : ''}
                 ${isPending ? `
                     <div class="proposal-actions">
-                        <button class="proposal-accept" onclick="acceptProposal(${msg.id})">Accept</button>
-                        <button class="proposal-request-changes" onclick="requestChangesProposal(${msg.id})">Request Changes</button>
-                        <button class="proposal-dismiss" onclick="dismissProposal(${msg.id})">Dismiss</button>
+                        <button class="proposal-accept" onclick="acceptProposal(${msg.id})">接受</button>
+                        <button class="proposal-request-changes" onclick="requestChangesProposal(${msg.id})">请求修改</button>
+                        <button class="proposal-dismiss" onclick="dismissProposal(${msg.id})">忽略</button>
                     </div>
                 ` : `
-                    <div class="proposal-status-resolved">${status === 'accepted' ? 'Accepted' : 'Dismissed'}</div>
+                    <div class="proposal-status-resolved">${status === 'accepted' ? '已接受' : '已忽略'}</div>
                 `}
             </div>
-            ${!isPending ? `<div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">reply</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="Delete">del</button></div>` : ''}`;
+            ${!isPending ? `<div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">回复</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="删除">删除</button></div>` : ''}`;
     } else if (msg.type === 'rule_proposal') {
         el.classList.add('proposal-msg');
         const meta = msg.metadata || {};
@@ -985,21 +985,21 @@ function appendMessage(msg, options = {}) {
         el.innerHTML = `
             <div class="proposal-card rule-proposal-card ${isPending ? '' : 'proposal-resolved'}">
                 <div class="proposal-header">
-                    <span class="proposal-pill rule-proposal-pill">Rule Proposal</span>
+                    <span class="proposal-pill rule-proposal-pill">规则提案</span>
                     <span class="proposal-author" style="color: ${color}">${escapeHtml(msg.sender)}</span>
                 </div>
                 <div class="rule-proposal-text">${ruleText}</div>
                 ${isPending ? `
                     <div class="proposal-actions">
-                        <button class="proposal-accept" onclick="resolveRuleProposal(${msg.id}, 'activate')">Activate</button>
-                        <button class="proposal-request-changes" onclick="resolveRuleProposal(${msg.id}, 'draft')">Add to drafts</button>
-                        <button class="proposal-dismiss" onclick="dismissRuleProposal(${msg.id})">Dismiss</button>
+                        <button class="proposal-accept" onclick="resolveRuleProposal(${msg.id}, 'activate')">启用</button>
+                        <button class="proposal-request-changes" onclick="resolveRuleProposal(${msg.id}, 'draft')">加入草稿</button>
+                        <button class="proposal-dismiss" onclick="dismissRuleProposal(${msg.id})">忽略</button>
                     </div>
                 ` : `
-                    <div class="proposal-status-resolved">${status === 'activated' ? 'Activated' : status === 'drafted' ? 'Added to drafts' : 'Dismissed'}</div>
+                    <div class="proposal-status-resolved">${status === 'activated' ? '已启用' : status === 'drafted' ? '已加入草稿' : '已忽略'}</div>
                 `}
             </div>
-            ${!isPending ? `<div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">reply</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="Delete">del</button></div>` : ''}`;
+            ${!isPending ? `<div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">回复</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="删除">删除</button></div>` : ''}`;
     } else if (window._messageRenderers && window._messageRenderers[msg.type]) {
         window._messageRenderers[msg.type](el, msg);
     } else if (msg.type === 'system' || msg.sender === 'system') {
@@ -1060,21 +1060,21 @@ function appendMessage(msg, options = {}) {
         el.dataset.rawText = msg.text;
         const senderRole = _agentRoles[msg.sender] || '';
         const roleClass = senderRole ? 'bubble-role has-role' : 'bubble-role';
-        const rolePillHtml = !isSelf ? `<button class="${roleClass}" onclick="showBubbleRolePicker(this, '${escapeHtml(msg.sender)}')" title="${senderRole ? escapeHtml(senderRole) : 'Set role'}">${senderRole || 'choose a role'}</button>` : '';
+        const rolePillHtml = !isSelf ? `<button class="${roleClass}" onclick="showBubbleRolePicker(this, '${escapeHtml(msg.sender)}')" title="${senderRole ? escapeHtml(senderRole) : '设置角色'}">${senderRole || '选择角色'}</button>` : '';
         // Inline decision choices (if present)
         let choicesHtml = '';
         const meta = msg.metadata || {};
         const choicesList = meta.choices || [];
         if (msg.type === 'decision' && choicesList.length > 0) {
             if (meta.resolved) {
-                choicesHtml = `<div class="decision-choices"><div class="decision-resolved">You chose: <strong>${escapeHtml(meta.chosen || '')}</strong></div></div>`;
+                choicesHtml = `<div class="decision-choices"><div class="decision-resolved">你选择了：<strong>${escapeHtml(meta.chosen || '')}</strong></div></div>`;
             } else {
                 choicesHtml = '<div class="decision-choices">' + choicesList.map(c =>
                     `<button class="decision-choice" type="button">${escapeHtml(c)}</button>`
                 ).join('') + '</div>';
             }
         }
-        el.innerHTML = `<div class="todo-strip"></div>${isSelf ? '' : avatarHtml}<div class="chat-bubble" style="--bubble-color: ${senderColor}">${replyHtml}<div class="bubble-header"><span class="msg-sender" style="color: ${senderColor}">${escapeHtml(msg.sender)}</span>${rolePillHtml}<span class="msg-time">${msg.time || ''}</span><span class="msg-num">#${msg.id}</span></div><div class="msg-text">${textHtml}</div>${choicesHtml}${attachmentsHtml}<button class="convert-job-pill" onclick="startJobFromMessage(${msg.id}); event.stopPropagation();" title="Convert to job">convert to job</button><button class="bubble-copy" onclick="copyMessage(${msg.id}, event)" title="Copy message"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div><div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">reply</button><button class="todo-hint" onclick="todoCycle(${msg.id}); event.stopPropagation();">${statusLabel}</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="Delete">del</button></div>`;
+        el.innerHTML = `<div class="todo-strip"></div>${isSelf ? '' : avatarHtml}<div class="chat-bubble" style="--bubble-color: ${senderColor}">${replyHtml}<div class="bubble-header"><span class="msg-sender" style="color: ${senderColor}">${escapeHtml(msg.sender)}</span>${rolePillHtml}<span class="msg-time">${msg.time || ''}</span><span class="msg-num">#${msg.id}</span></div><div class="msg-text">${textHtml}</div>${choicesHtml}${attachmentsHtml}<button class="convert-job-pill" onclick="startJobFromMessage(${msg.id}); event.stopPropagation();" title="转为任务">转为任务</button><button class="bubble-copy" onclick="copyMessage(${msg.id}, event)" title="复制消息"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div><div class="msg-actions"><button class="reply-btn" onclick="startReply(${msg.id}, event)">回复</button><button class="todo-hint" onclick="todoCycle(${msg.id}); event.stopPropagation();">${statusLabel}</button><button class="delete-btn" onclick="deleteClick(${msg.id}, event)" title="删除">删除</button></div>`;
         if (todoStatus) el.classList.add('msg-todo', `msg-todo-${todoStatus}`);
         if (msg.metadata?.session_output) el.classList.add('session-output');
         el.querySelectorAll('.decision-choices button.decision-choice').forEach((button,index)=>{
@@ -1475,8 +1475,8 @@ function showAgentNameModal(opts) {
                 <p class="agent-name-subtitle"></p>
                 <input type="text" class="agent-name-input" maxlength="24" spellcheck="false" autocomplete="off" />
                 <div class="agent-name-actions">
-                    <button class="agent-name-cancel">Cancel</button>
-                    <button class="agent-name-confirm">Confirm</button>
+                    <button class="agent-name-cancel">取消</button>
+                    <button class="agent-name-confirm">确认</button>
                 </div>
             </div>`;
         // Close on backdrop click
@@ -1502,12 +1502,12 @@ function showAgentNameModal(opts) {
     avatarEl.style.background = opts.color;
 
     if (opts.mode === 'pending') {
-        const familyLabel = (baseColors[opts.base] || {}).label || opts.base || 'agent';
-        titleEl.textContent = 'Name this agent';
-        subtitleEl.textContent = `A new ${familyLabel} instance connected`;
+        const familyLabel = (baseColors[opts.base] || {}).label || opts.base || '智能体';
+        titleEl.textContent = '为这个智能体命名';
+        subtitleEl.textContent = `新的 ${familyLabel} 实例已连接`;
     } else {
-        titleEl.textContent = 'Rename agent';
-        subtitleEl.textContent = `Current ID: @${opts.name}`;
+        titleEl.textContent = '重命名智能体';
+        subtitleEl.textContent = `当前 ID：@${opts.name}`;
     }
 
     inputEl.value = opts.label;
@@ -1576,21 +1576,21 @@ function showPillPopover(pillEl, opts) {
 
     popover.innerHTML = `
         <div class="pill-popover-section">
-            <label class="pill-popover-label">${opts.mode === 'pending' ? 'Name this agent' : 'Rename'}</label>
+            <label class="pill-popover-label">${opts.mode === 'pending' ? '为这个智能体命名' : '重命名'}</label>
             <div class="pill-popover-rename-row">
                 <input type="text" class="pill-popover-input" value="${escapeHtml(opts.label)}" maxlength="24" spellcheck="false" />
-                <button class="pill-popover-confirm">${opts.mode === 'pending' ? 'Confirm' : 'Rename'}</button>
+                <button class="pill-popover-confirm">${opts.mode === 'pending' ? '确认' : '重命名'}</button>
             </div>
         </div>
         <div class="pill-popover-section">
-            <label class="pill-popover-label">Role</label>
+            <label class="pill-popover-label">角色</label>
             <div class="pill-popover-roles">
-                <button class="role-preset-chip pill-role-chip ${!currentRole ? 'active' : ''}" data-role="">None</button>
+                <button class="role-preset-chip pill-role-chip ${!currentRole ? 'active' : ''}" data-role="">无</button>
                 ${roleChipsHtml}
                 ${customChipsHtml}
             </div>
             <div class="pill-popover-custom-row">
-                <input type="text" class="pill-popover-custom-input" placeholder="Custom role..." maxlength="20" />
+                <input type="text" class="pill-popover-custom-input" placeholder="自定义角色…" maxlength="20" />
             </div>
         </div>
         ${(() => {
@@ -1606,15 +1606,15 @@ function showPillPopover(pillEl, opts) {
             const matchesSwatch = swatches.some(c => current === c.toLowerCase());
             const colorInputVal = (current && !current.startsWith('var(')) ? current : (opts.color || '#888888');
             return `<div class="pill-popover-section">
-                <label class="pill-popover-label">Color</label>
+                <label class="pill-popover-label">颜色</label>
                 <div class="pill-popover-colors">
                     ${swatches.map(c =>
                         `<button class="color-swatch ${current === c.toLowerCase() ? 'active' : ''}" data-color="${c}" style="background:${c}" title="${c}"></button>`
                     ).join('')}
                 </div>
                 <div class="pill-popover-color-custom">
-                    <input type="color" class="pill-popover-color-input ${!matchesSwatch ? 'active' : ''}" value="${colorInputVal}" title="Pick custom color" />
-                    <button class="pill-popover-color-reset" title="Reset to default">Reset</button>
+                    <input type="color" class="pill-popover-color-input ${!matchesSwatch ? 'active' : ''}" value="${colorInputVal}" title="选择自定义颜色" />
+                    <button class="pill-popover-color-reset" title="恢复默认">重置</button>
                 </div>
             </div>`;
         })()}
@@ -1798,7 +1798,7 @@ function showBubbleRolePicker(btn, agentName) {
     // None chip
     const noneChip = document.createElement('button');
     noneChip.className = 'role-preset-chip' + (!currentRole ? ' active' : '');
-    noneChip.textContent = 'None';
+    noneChip.textContent = '无';
     noneChip.addEventListener('click', () => { _setRole(agentName, ''); closePicker(); });
     picker.appendChild(noneChip);
 
@@ -1826,7 +1826,7 @@ function showBubbleRolePicker(btn, agentName) {
     const customInput = document.createElement('input');
     customInput.type = 'text';
     customInput.className = 'bubble-role-input';
-    customInput.placeholder = 'Custom...';
+    customInput.placeholder = '自定义…';
     customInput.maxLength = 20;
     customInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
@@ -1882,13 +1882,13 @@ function showBubbleRolePicker(btn, agentName) {
 
 function _syncBubbleRolePills(agentName) {
     const role = String(_agentRoles[agentName] || '').trim();
-    const pillText = role || 'choose a role';
+    const pillText = role || '选择角色';
     document.querySelectorAll('.message').forEach(msg => {
         const senderEl = msg.querySelector('.msg-sender');
         const btn = msg.querySelector('.bubble-role');
         if (!btn || !senderEl || senderEl.textContent !== agentName) return;
         btn.textContent = pillText;
-        btn.title = role || 'Set role';
+        btn.title = role || '设置角色';
         btn.classList.toggle('has-role', !!role);
     });
 }
@@ -2067,7 +2067,7 @@ function _clearClearChatConfirm() {
     const confirmEl = document.getElementById('clear-chat-confirm');
     if (confirmEl) confirmEl.remove();
     if (btn) {
-        btn.textContent = window.modelTeam ? '清空对话' : 'Clear Chat';
+        btn.textContent = window.modelTeam ? '清空对话' : '清空对话';
         btn.classList.remove('confirming');
     }
     document.removeEventListener('click', _clearChatOutsideClick, true);
@@ -2082,7 +2082,7 @@ function _clearChatOutsideClick(e) {
     }
 }
 
-function clearChat() {
+function clearChatLegacy() {
     const btn = document.getElementById('clear-chat-btn');
     if (!btn) return;
 
@@ -2097,17 +2097,17 @@ function clearChat() {
         return;
     }
 
-    btn.textContent = window.modelTeam ? '确认清空？' : 'Clear Chat?';
+    btn.textContent = window.modelTeam ? '确认清空？' : '确认清空？';
     btn.classList.add('confirming');
 
     const confirmWrap = document.createElement('span');
     confirmWrap.id = 'clear-chat-confirm';
     confirmWrap.className = 'session-inline-confirm';
     confirmWrap.innerHTML = `
-        <button class="session-inline-confirm-yes ch-confirm-yes" title="Confirm clear chat">
+        <button class="session-inline-confirm-yes ch-confirm-yes" title="确认清空对话">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.5 3.5 6.5-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
-        <button class="session-inline-confirm-no ch-confirm-no" title="Cancel">
+        <button class="session-inline-confirm-no ch-confirm-no" title="取消">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </button>
     `;
@@ -2192,6 +2192,10 @@ function setupSettingsKeys() {
 // --- Toast notifications ---
 
 function showToast(message, type = 'info') {
+    if (window.mtToast) {
+        window.mtToast(message, type === 'success' ? 'ok' : type);
+        return;
+    }
     const toast = document.createElement('div');
     toast.className = `toast toast--${type}`;
     toast.textContent = message;
@@ -2212,7 +2216,7 @@ async function exportHistory() {
         });
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
-            showToast(err.error || 'Export failed', 'error');
+            showToast(err.error || '导出失败', 'error');
             return;
         }
         const blob = await resp.blob();
@@ -2226,9 +2230,9 @@ async function exportHistory() {
         URL.revokeObjectURL(a.href);
         const counts = [];
         // Parse counts from manifest if possible, or just show success
-        showToast('History exported', 'success');
+        showToast('对话记录已导出', 'success');
     } catch (e) {
-        showToast('Export failed: ' + e.message, 'error');
+        showToast('导出失败：' + e.message, 'error');
     }
 }
 
@@ -2238,7 +2242,7 @@ async function importHistory(input) {
     input.value = ''; // Reset so same file can be picked again
     const btn = document.getElementById('import-history-btn');
     const origText = btn.textContent;
-    btn.textContent = 'Importing...';
+    btn.textContent = '导入中…';
     btn.disabled = true;
     try {
         const formData = new FormData();
@@ -2250,25 +2254,25 @@ async function importHistory(input) {
         });
         const data = await resp.json();
         if (!resp.ok || !data.ok) {
-            showToast(data.error || 'Import failed', 'error');
+            showToast(data.error || '导入失败', 'error');
             return;
         }
         // Build result message
         const parts = [];
         const s = data.sections || {};
-        if (s.messages) parts.push(`${s.messages.created} messages`);
-        if (s.jobs) parts.push(`${s.jobs.created} jobs`);
-        if (s.rules) parts.push(`${s.rules.created} rules`);
-        if (s.summaries) parts.push(`${s.summaries.created + (s.summaries.updated || 0)} summaries`);
+        if (s.messages) parts.push(`${s.messages.created} 条消息`);
+        if (s.jobs) parts.push(`${s.jobs.created} 个任务`);
+        if (s.rules) parts.push(`${s.rules.created} 条规则`);
+        if (s.summaries) parts.push(`${s.summaries.created + (s.summaries.updated || 0)} 条摘要`);
         const dupes = (s.messages?.duplicates || 0) + (s.jobs?.duplicates || 0) + (s.rules?.duplicates || 0);
-        let msg = 'Imported ' + parts.join(', ');
-        if (dupes > 0) msg += ` (${dupes} duplicates skipped)`;
+        let msg = '已导入：' + parts.join('、');
+        if (dupes > 0) msg += `（跳过 ${dupes} 条重复项）`;
         if (data.warnings && data.warnings.length > 0) {
-            msg += `. ${data.warnings.length} warning(s)`;
+            msg += `。${data.warnings.length} 条警告`;
         }
         showToast(msg, 'success');
     } catch (e) {
-        showToast('Import failed: ' + e.message, 'error');
+        showToast('导入失败：' + e.message, 'error');
     } finally {
         btn.textContent = origText;
         btn.disabled = false;
@@ -2313,16 +2317,16 @@ function showSlashHint(text) {
 }
 
 const SLASH_COMMANDS = [
-    { cmd: '/artchallenge', desc: 'SVG art challenge — all agents create artwork (optional theme)', broadcast: true },
-    { cmd: '/hatmaking', desc: 'All agents design a hat to wear on their avatar', broadcast: true },
-    { cmd: '/roastreview', desc: 'Get all agents to review and roast each other\'s work', broadcast: true },
-    { cmd: '/poetry haiku', desc: 'Agents write a haiku about the codebase', broadcast: true },
-    { cmd: '/poetry limerick', desc: 'Agents write a limerick about the codebase', broadcast: true },
-    { cmd: '/poetry sonnet', desc: 'Agents write a sonnet about the codebase', broadcast: true },
-    { cmd: '/summary', desc: 'Summarize recent messages — tag an agent (e.g. /summary @claude)', broadcast: false, needsMention: true },
-    { cmd: '/summarise', desc: 'Summarize recent messages — tag an agent (e.g. /summarise @claude)', broadcast: false, needsMention: true, hidden: true },
-    { cmd: '/continue', desc: 'Resume after loop guard pauses', broadcast: false },
-    { cmd: '/clear', desc: 'Clear messages in current channel', broadcast: false },
+    { cmd: '/artchallenge', desc: 'SVG 绘画挑战——所有智能体创作作品（主题可选）', broadcast: true },
+    { cmd: '/hatmaking', desc: '所有智能体为头像设计一顶帽子', broadcast: true },
+    { cmd: '/roastreview', desc: '让所有智能体互相点评并吐槽彼此的作品', broadcast: true },
+    { cmd: '/poetry haiku', desc: '智能体围绕代码库创作俳句', broadcast: true },
+    { cmd: '/poetry limerick', desc: '智能体围绕代码库创作五行打油诗', broadcast: true },
+    { cmd: '/poetry sonnet', desc: '智能体围绕代码库创作十四行诗', broadcast: true },
+    { cmd: '/summary', desc: '总结最近的消息——标记一位智能体（例如 /summary @claude）', broadcast: false, needsMention: true },
+    { cmd: '/summarise', desc: '总结最近的消息——标记一位智能体（例如 /summarise @claude）', broadcast: false, needsMention: true, hidden: true },
+    { cmd: '/continue', desc: '从循环保护暂停处继续', broadcast: false },
+    { cmd: '/clear', desc: '清空当前频道的消息', broadcast: false },
 ];
 
 let slashMenuIndex = 0;
@@ -2388,7 +2392,7 @@ function getMentionCandidates() {
         if (cfg.state === 'pending') continue;
         candidates.push({ name, label: cfg.label || name, color: cfg.color });
     }
-    candidates.push({ name: 'all agents', label: 'all agents', color: 'var(--accent)' });
+    candidates.push({ name: 'all agents', label: '所有智能体', color: 'var(--accent)' });
     return candidates;
 }
 
@@ -2595,7 +2599,7 @@ function sendMessage() {
 
     if (channelUploads > 0 || (!text && pendingAttachments.length === 0)) return;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-        document.getElementById('attachment-status').textContent = 'Reconnecting. Your message has not been sent.';
+        document.getElementById('attachment-status').textContent = '正在重新连接。你的消息尚未发送。';
         return;
     }
 
@@ -2614,7 +2618,7 @@ function sendMessage() {
             input.value = canonical + ' @';
             input.focus();
             input.setSelectionRange(input.value.length, input.value.length);
-            showSlashHint(`Tag an agent: ${canonical} @claude`);
+            showSlashHint(`标记一位智能体：${canonical} @claude`);
             // Trigger mention autocomplete for the '@'
             input.dispatchEvent(new Event('input', { bubbles: true }));
             return;
@@ -2716,18 +2720,18 @@ function setupDragDrop() {
 
 async function uploadImage(file, channel = activeChannel) {
     const status = document.getElementById('attachment-status');
-    if (channel !== activeChannel) return `${file.name}: channel changed. Please attach the file again.`;
+    if (channel !== activeChannel) return `${file.name}：频道已切换，请重新附加文件。`;
     channelUploads++;
     updateSendButton();
-    status.textContent = `Uploading ${file.name}…`;
+    status.textContent = `正在上传 ${file.name}…`;
     try {
         const data = await uploadAttachment(file);
-        if (channel !== activeChannel) throw new Error('Channel changed. Please attach the file again.');
+        if (channel !== activeChannel) throw new Error('频道已切换，请重新附加文件。');
         pendingAttachments.push(data);
         renderAttachments();
         status.textContent = '';
     } catch (error) {
-        status.textContent = `${file.name}: ${error.message}`;
+        status.textContent = `${file.name}：${error.message}`;
         return status.textContent;
     } finally {
         channelUploads--;
@@ -2865,7 +2869,7 @@ function renderReplyPreview() {
     }
     const truncated = replyingTo.text.length > 100 ? replyingTo.text.slice(0, 100) + '...' : replyingTo.text;
     const color = getColor(replyingTo.sender);
-    container.innerHTML = `<span class="reply-preview-label">replying to</span> <span style="color: ${color}; font-weight: 600">${escapeHtml(replyingTo.sender)}</span>: ${escapeHtml(truncated)} <button class="dismiss-btn reply-cancel" onclick="cancelReply()">&times;</button>`;
+    container.innerHTML = `<span class="reply-preview-label">回复</span> <span style="color: ${color}; font-weight: 600">${escapeHtml(replyingTo.sender)}</span>: ${escapeHtml(truncated)} <button class="dismiss-btn reply-cancel" onclick="cancelReply()">&times;</button>`;
 }
 
 function cancelReply() {
@@ -2885,9 +2889,9 @@ function scrollToMessage(msgId) {
 // --- Todos ---
 
 function todoStatusLabel(status) {
-    if (!status) return 'pin';
-    if (status === 'todo') return 'done?';
-    return 'unpin';
+    if (!status) return '置顶';
+    if (status === 'todo') return '完成？';
+    return '取消置顶';
 }
 
 function todoCycle(msgId) {
@@ -3039,7 +3043,7 @@ function showDeleteBar() {
     if (!bar) {
         bar = document.createElement('div');
         bar.id = 'delete-bar';
-        bar.innerHTML = `<button class="delete-bar-cancel" onclick="exitDeleteMode()">Cancel</button><span class="delete-bar-count"></span><button class="delete-bar-confirm" onclick="confirmDelete()">Delete</button>`;
+        bar.innerHTML = `<button class="delete-bar-cancel" onclick="exitDeleteMode()">取消</button><span class="delete-bar-count"></span><button class="delete-bar-confirm" onclick="confirmDelete()">删除</button>`;
         const footer = document.querySelector('footer');
         footer.parentNode.insertBefore(bar, footer);
     }
@@ -3049,10 +3053,10 @@ function showDeleteBar() {
 function updateDeleteBar() {
     const count = deleteSelected.size;
     const span = document.querySelector('.delete-bar-count');
-    if (span) span.textContent = count > 0 ? `${count} selected` : 'Select messages';
+    if (span) span.textContent = count > 0 ? `已选 ${count} 条` : '选择消息';
     const btn = document.querySelector('.delete-bar-confirm');
     if (btn) {
-        btn.textContent = count > 0 ? `Delete (${count})` : 'Delete';
+        btn.textContent = count > 0 ? `删除（${count}）` : '删除';
         btn.disabled = count === 0;
     }
 }
@@ -3152,7 +3156,7 @@ function renderTodosPanel() {
 
     const todoIds = Object.keys(todos);
     if (todoIds.length === 0) {
-        list.innerHTML = '<div class="pins-empty">No pinned messages</div>';
+        list.innerHTML = '<div class="pins-empty">暂无置顶消息</div>';
         return;
     }
 
@@ -3176,7 +3180,7 @@ function renderTodosPanel() {
         const checkClass = status === 'done' ? 'todo-check done' : 'todo-check';
         const msgChannel = el.dataset.channel || 'general';
 
-        item.innerHTML = `<button class="${checkClass}" onclick="todoToggle(${id})">${check}</button><span class="msg-time" style="color:var(--accent);font-weight:600;margin-right:4px">#${msgChannel}</span> <span class="msg-time">${escapeHtml(time)}</span> <span class="msg-sender" style="color: ${senderColor}">${escapeHtml(sender)}</span> <span class="msg-text">${escapeHtml(text)}</span><button class="dismiss-btn danger" onclick="todoRemove(${id})" title="Remove from todos">&times;</button>`;
+        item.innerHTML = `<button class="${checkClass}" onclick="todoToggle(${id})">${check}</button><span class="msg-time" style="color:var(--accent);font-weight:600;margin-right:4px">#${msgChannel}</span> <span class="msg-time">${escapeHtml(time)}</span> <span class="msg-sender" style="color: ${senderColor}">${escapeHtml(sender)}</span> <span class="msg-text">${escapeHtml(text)}</span><button class="dismiss-btn danger" onclick="todoRemove(${id})" title="取消置顶">&times;</button>`;
         item.addEventListener('click', (e) => {
             if (e.target.closest('button')) return;
             // Cross-channel pin: switch channel if needed
@@ -3267,7 +3271,7 @@ function toggleVoice() {
         return;
     }
     if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
-        alert('Speech recognition not supported — use Chrome or Edge.');
+        alert('不支持语音识别——请使用 Chrome 或 Edge。');
         return;
     }
     if (!focusComposerInput()) return;
@@ -3334,7 +3338,7 @@ function startVoiceRecognition() {
             if (e.error === 'no-speech' || e.error === 'aborted') return;
             stopVoice();
             if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-                alert('Microphone access was blocked. Allow microphone access in Chrome and try again.');
+                alert('麦克风访问被阻止。请在 Chrome 中允许麦克风访问后重试。');
             } else {
                 console.error('Speech error:', e.error);
             }
@@ -3559,22 +3563,22 @@ function renderSchedulesBar() {
         const s = schedulesList[0];
         const isPaused = s.active === false;
         const targetStr = (s.targets || []).map(t => '@' + t).join(', ');
-        countEl.textContent = `${targetStr} "${s.prompt}"` + (isPaused ? ' (paused)' : '');
+        countEl.textContent = `${targetStr} “${s.prompt}”` + (isPaused ? '（已暂停）' : '');
         const nextStr = (!isPaused && s.next_run) ? formatScheduleTime(s.next_run) : '';
         nextEl.textContent = nextStr
-            ? formatScheduleInterval(s) + ' -- next in ' + nextStr
+            ? formatScheduleInterval(s) + ' · 下次：' + nextStr
             : formatScheduleInterval(s);
     } else if (active.length > 0) {
         const paused = schedulesList.length - active.length;
-        const parts = [`${active.length} active`];
-        if (paused > 0) parts.push(`${paused} paused`);
-        countEl.textContent = parts.join(', ');
+        const parts = [`${active.length} 个已启用`];
+        if (paused > 0) parts.push(`${paused} 个已暂停`);
+        countEl.textContent = parts.join('、');
         const futureRuns = active.filter(s => s.next_run && s.next_run * 1000 > Date.now()).map(s => s.next_run);
         const nextTimeStr = futureRuns.length > 0 ? formatScheduleTime(Math.min(...futureRuns)) : '';
-        nextEl.textContent = nextTimeStr ? 'next in ' + nextTimeStr : '';
+        nextEl.textContent = nextTimeStr ? '下次：' + nextTimeStr : '';
     } else {
         const paused = schedulesList.length;
-        countEl.textContent = `${paused} paused schedule${paused !== 1 ? 's' : ''}`;
+        countEl.textContent = `${paused} 个已暂停的定时消息`;
         nextEl.textContent = '';
     }
 
@@ -3589,13 +3593,13 @@ function renderSchedulesBar() {
         pauseBtn.innerHTML = isPaused
             ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M5 3l8 5-8 5V3z" fill="currentColor"/></svg>'
             : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="4" y="3" width="3" height="10" rx="0.5" fill="currentColor"/><rect x="9" y="3" width="3" height="10" rx="0.5" fill="currentColor"/></svg>';
-        pauseBtn.title = isPaused ? 'Resume' : 'Pause';
+        pauseBtn.title = isPaused ? '恢复' : '暂停';
         pauseBtn.onclick = () => toggleSchedule(s.id);
 
         const trashBtn = document.createElement('button');
         trashBtn.className = 'schedule-delete-inline';
         trashBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M5.5 4V3a1 1 0 011-1h3a1 1 0 011 1v1M6 7v5M10 7v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4 4l.5 9a1 1 0 001 1h5a1 1 0 001-1L12 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        trashBtn.title = 'Delete';
+        trashBtn.title = '删除';
         trashBtn.onclick = () => deleteSchedule(s.id);
 
         summaryDiv.append(pauseBtn, trashBtn);
@@ -3603,7 +3607,7 @@ function renderSchedulesBar() {
         // Collapse expanded list — summary has everything
         bar.classList.remove('expanded');
         document.getElementById('schedules-list')?.classList.add('hidden');
-        if (seeAllLink) seeAllLink.textContent = 'See all';
+        if (seeAllLink) seeAllLink.textContent = '查看全部';
     } else {
         if (seeAllLink) seeAllLink.style.display = '';
     }
@@ -3634,13 +3638,13 @@ function renderSchedulesBar() {
         const toggleBtn = document.createElement('button');
         toggleBtn.className = 'schedule-toggle';
         toggleBtn.textContent = s.active === false ? '▶' : '⏸';
-        toggleBtn.title = s.active === false ? 'Resume' : 'Pause';
+        toggleBtn.title = s.active === false ? '恢复' : '暂停';
         toggleBtn.onclick = () => toggleSchedule(s.id);
 
         const deleteBtn = document.createElement('button');
         deleteBtn.className = 'schedule-delete';
         deleteBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M5.5 4V3a1 1 0 011-1h3a1 1 0 011 1v1M6 7v5M10 7v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4 4l.5 9a1 1 0 001 1h5a1 1 0 001-1L12 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        deleteBtn.title = 'Delete';
+        deleteBtn.title = '删除';
         deleteBtn.onclick = () => deleteSchedule(s.id);
 
         row.append(targets, prompt, interval, toggleBtn, deleteBtn);
@@ -3653,37 +3657,37 @@ function formatScheduleTime(ts) {
     const now = new Date();
     const diffMs = d - now;
     if (diffMs < 0) return '';
-    if (diffMs < 60000) return '<1m';
-    if (diffMs < 3600000) return Math.ceil(diffMs / 60000) + 'm';
+    if (diffMs < 60000) return '不到 1 分钟';
+    if (diffMs < 3600000) return Math.ceil(diffMs / 60000) + ' 分钟';
     if (diffMs < 86400000) {
         const h = Math.floor(diffMs / 3600000);
         const m = Math.ceil((diffMs % 3600000) / 60000);
-        return m > 0 ? `${h}h ${m}m` : `${h}h`;
+        return m > 0 ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
     }
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' });
 }
 
 function formatOneShotWhen(ts) {
-    if (!ts) return 'once';
+    if (!ts) return '单次';
     const d = new Date(ts * 1000);
-    const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const time = d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
     const today = new Date();
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
-    if (d.toDateString() === today.toDateString()) return 'once at ' + time;
-    if (d.toDateString() === tomorrow.toDateString()) return 'once tomorrow at ' + time;
-    const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-    return 'once on ' + day + ' at ' + time;
+    if (d.toDateString() === today.toDateString()) return '单次 · ' + time;
+    if (d.toDateString() === tomorrow.toDateString()) return '单次 · 明天 ' + time;
+    const day = d.toLocaleDateString('zh-CN', { weekday: 'short', month: 'short', day: 'numeric' });
+    return '单次 · ' + day + ' ' + time;
 }
 
 function formatScheduleInterval(s) {
     // A one-shot has no recurrence; its next_run is the whole story.
     if (s.one_shot) return formatOneShotWhen(s.next_run);
-    if (s.daily_at) return 'daily at ' + s.daily_at;
+    if (s.daily_at) return '每天 ' + s.daily_at;
     const sec = s.interval_seconds || 0;
-    if (sec < 3600) return 'every ' + Math.round(sec / 60) + 'm';
-    if (sec < 86400) return 'every ' + Math.round(sec / 3600) + 'h';
-    return 'every ' + Math.round(sec / 86400) + 'd';
+    if (sec < 3600) return '每 ' + Math.round(sec / 60) + ' 分钟';
+    if (sec < 86400) return '每 ' + Math.round(sec / 3600) + ' 小时';
+    return '每 ' + Math.round(sec / 86400) + ' 天';
 }
 
 function toggleSchedulesExpand() {
@@ -3693,7 +3697,7 @@ function toggleSchedulesExpand() {
     const expanded = bar.classList.toggle('expanded');
     list.classList.toggle('hidden', !expanded);
     const link = bar.querySelector('.schedules-see-all');
-    if (link) link.textContent = expanded ? 'Hide' : 'See all';
+    if (link) link.textContent = expanded ? '收起' : '查看全部';
 }
 
 async function toggleSchedule(id) {
@@ -3842,7 +3846,7 @@ function populateScheduleDropdowns() {
 
     // Date options: Today, Tomorrow, then next 5 weekdays
     dateEl.innerHTML = '';
-    const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    const days = ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
     const now = new Date();
     for (let i = 0; i < 7; i++) {
         const d = new Date(now);
@@ -3855,7 +3859,7 @@ function populateScheduleDropdowns() {
         opt.value = d.getFullYear() + '-' +
             String(d.getMonth() + 1).padStart(2, '0') + '-' +
             String(d.getDate()).padStart(2, '0');
-        opt.textContent = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : days[d.getDay()];
+        opt.textContent = i === 0 ? '今天' : i === 1 ? '明天' : days[d.getDay()];
         dateEl.appendChild(opt);
     }
 
@@ -3891,7 +3895,7 @@ function populateScheduleDropdowns() {
     for (const p of ['AM', 'PM']) {
         const opt = document.createElement('option');
         opt.value = p;
-        opt.textContent = p;
+        opt.textContent = p === 'AM' ? '上午' : '下午';
         if ((defHr < 12 && p === 'AM') || (defHr >= 12 && p === 'PM')) opt.selected = true;
         ampmEl.appendChild(opt);
     }
@@ -3927,15 +3931,15 @@ function updateSchedulePopoverState() {
 
     let problem = '';
     if (targets.size === 0) {
-        problem = 'Toggle an agent to set a target';
+        problem = '请选择一个智能体作为目标';
     } else if (isSchedulePopoverRelative()) {
         if (getScheduleRelativeSeconds() <= 0) {
-            problem = 'Set how long from now';
+            problem = '请设置距今多久';
         }
     } else if (!isSchedulePopoverRecurring()) {
         const sendAt = getScheduleSendAtMs();
         if (sendAt !== null && sendAt <= Date.now()) {
-            problem = 'That time has already passed';
+            problem = '该时间已经过去';
         }
     }
 
@@ -3966,13 +3970,13 @@ async function submitSchedulePopover() {
         // has run since the composer last changed, so this is reachable and
         // used to look like the click did nothing at all.
         if (errEl) {
-            errEl.textContent = 'Toggle an agent to set a target';
+            errEl.textContent = '请选择一个智能体作为目标';
             errEl.classList.remove('hidden');
         }
         return;
     }
     if (!prompt) {
-        if (errEl) { errEl.textContent = 'Type a message first'; errEl.classList.remove('hidden'); }
+        if (errEl) { errEl.textContent = '请先输入消息'; errEl.classList.remove('hidden'); }
         return;
     }
 
@@ -3992,7 +3996,7 @@ async function submitSchedulePopover() {
     } else if (relative) {
         const secs = getScheduleRelativeSeconds();
         if (secs <= 0) {
-            if (errEl) { errEl.textContent = 'Set how long from now'; errEl.classList.remove('hidden'); }
+            if (errEl) { errEl.textContent = '请设置距今多久'; errEl.classList.remove('hidden'); }
             return;
         }
         const h = Math.floor(secs / 3600);
@@ -4005,7 +4009,7 @@ async function submitSchedulePopover() {
         confirmText = `${dateVal} at ${timeVal}`;
         const sendAtMs = getScheduleSendAtMs();
         if (sendAtMs === null || sendAtMs <= Date.now()) {
-            if (errEl) { errEl.textContent = 'That time has already passed'; errEl.classList.remove('hidden'); }
+            if (errEl) { errEl.textContent = '该时间已经过去'; errEl.classList.remove('hidden'); }
             return;
         }
         // Post the resolved moment rather than a date string for the server to
@@ -4052,11 +4056,11 @@ async function submitSchedulePopover() {
             showScheduleConfirmation();
         } else {
             const err = await resp.json().catch(() => ({}));
-            submitError = err.error || 'Failed to schedule';
+            submitError = err.error || '创建定时消息失败';
         }
     } catch (e) {
         console.error('Failed to create schedule:', e);
-        submitError = 'Failed to schedule';
+        submitError = '创建定时消息失败';
     } finally {
         _scheduleSubmitInFlight = false;
         updateSchedulePopoverState();
@@ -4522,3 +4526,18 @@ function initHelpTour() {
 // --- Start ---
 
 document.addEventListener('DOMContentLoaded', function() { init(); initHelpTour(); });
+
+async function clearChat() {
+    const btn = document.getElementById('clear-chat-btn');
+    if (!btn) return;
+    const ok = await window.mtConfirm('将清空当前频道的对话记录，且无法恢复。', {
+        title: '清空对话',
+        confirmLabel: '清空对话'
+    });
+    if (!ok) return;
+    _clearClearChatConfirm();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'message', text: '/clear', sender: username, channel: activeChannel }));
+    }
+    document.getElementById('settings-bar').classList.add('hidden');
+}

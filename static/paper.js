@@ -2,16 +2,15 @@
     'use strict';
     const open=document.createElement('button');
     open.id='pw-open';
-    open.textContent='论文手辅助';
+    open.textContent='论文手';
     document.getElementById('mm-open').before(open);
     const box=document.createElement('dialog');
     box.id='pw';
     box.setAttribute('aria-label','论文手工作台');
     box.innerHTML=`
-    <div class="pw-top"><b>论文手工作台</b><span id="pw-state" role="status"></span>
-      <button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
-      <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button>
-      <button id="pw-close" aria-label="退出论文手">×</button></div>
+    <header class="mt-dialog-head pw-top"><div class="mt-dialog-head-left"><b>论文手</b></div>
+      <div class="mt-dialog-head-right"><span id="pw-state" class="mt-chip mt-chip-idle" role="status"></span>
+        <button id="pw-close" class="mt-dialog-close" aria-label="关闭">✕</button></div></header>
     <div class="pw-body">
       <div class="pw-left"><strong>论文大纲</strong><div id="pw-count"></div><div id="pw-nav"></div></div>
       <div class="pw-center">
@@ -32,8 +31,8 @@
             <label>AI 使用情况<select id="pw-ai"><option value="undecided">待确认</option><option value="yes">已使用</option><option value="no">未使用</option></select></label>
             <a target="_blank" rel="noreferrer" href="https://contest.comap.com/undergraduate/contests/mcm/flyer/MCM-ICM_Summary.docx">COMAP 官方摘要页模板 ↗</a>
           </div>
-          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问"></label><button id="pw-refresh">更新证据</button>
-          <p>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</p>
+          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问" placeholder="例 q1 q2"></label><button id="pw-refresh">更新证据</button>
+          <span class="mt-info-wrap"><button type="button" class="mt-info" aria-label="关于：证据插入与实验指标" aria-describedby="pw-evidence-tip" title="点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。">?</button><span class="mt-tip" id="pw-evidence-tip" hidden>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</span></span>
           <div id="pw-items"></div>
         </div>
         <div id="pw-report" hidden><div id="pw-issues"></div>
@@ -55,7 +54,11 @@
           </div>
         </div>
       </div>
-    </div>`;
+    </div>
+    <footer class="mt-dialog-foot"><div class="mt-dialog-foot-left"><button id="pw-back">返回聊天室</button>
+      <button id="pw-next-workspace">打开建模手</button></div>
+      <div class="mt-dialog-foot-right"><button id="pw-backup">备份原稿</button><button id="pw-save">保存稿件</button>
+      <button id="pw-check">全文预检</button><button id="pw-word" class="pw-primary">导出 Word 草稿</button></div></footer>`;
     document.body.append(box);
     const $=id=>document.getElementById('pw-'+id);
     const input=$('input');
@@ -204,6 +207,8 @@
         if(!dirty)request('load');
     };
     $('close').onclick=()=>box.close();
+    $('back').onclick=$('close').onclick;
+    $('next-workspace').onclick=()=>{box.close();document.getElementById('md-open')?.click();};
     $('save').onclick=()=>request('save');
     $('log').onclick=()=>{
         if(!input.value.trim()){status('请先填写使用记录');return;}
