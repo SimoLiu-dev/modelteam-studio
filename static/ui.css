@@ -79,6 +79,38 @@ body[data-model-room] :is(#md-room, #pg, #pw, #co-room, #mm-board, #race-room) :
 .mt-chip-info    { color: var(--accent);  background: var(--accent-soft); }
 .mt-chip-idle    { color: var(--text-dim); background: var(--bg-subtle); }
 
+.mt-info-wrap {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    vertical-align: middle;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) .mt-info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    min-width: 16px;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--mt-radius-pill);
+    background: transparent;
+    color: var(--text-dim);
+    font: 600 var(--mt-fs-caption)/1 var(--ui-font);
+    cursor: help;
+}
+
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) .mt-info:hover,
+body[data-model-room] :is(#md-room,#pg,#pw,#co-room,#mm-board,#race-room) .mt-info:focus-visible {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+}
+
 /* Status chips inside the board, contest and dashboard panels. */
 
 #race-room .race-state.mt-chip {

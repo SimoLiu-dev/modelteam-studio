@@ -26,15 +26,15 @@
         '<h3>输入抽查</h3><div id="md-data"></div></aside></section>'+
         '<section hidden><div><h3>候选方案</h3><div id="md-rec"></div>'+
         '<label>问题类型<select id="md-family"></select></label><div id="md-options"></div>'+
-        '<div class="md-pair"><label>基线标识<input id="md-baseline" maxlength="20"></label>'+
-        '<label>候选标识 · 可留空<input id="md-candidate" maxlength="20"></label>'+
-        '<label>主指标<input id="md-metric" maxlength="20"></label><label>评价方向<select id="md-direction">'+
+        '<div class="md-pair"><label>基线标识<input id="md-baseline" maxlength="20" placeholder="例 last"></label>'+
+        '<label>候选标识 · 可留空<input id="md-candidate" maxlength="20" placeholder="例 trend"></label>'+
+        '<label>主指标<input id="md-metric" maxlength="20" placeholder="例 mae"></label><label>评价方向<select id="md-direction">'+
         '<option value="min">越小越好</option><option value="max">越大越好</option></select></label></div>'+
         '<small>标识用小写字母开头。留空候选时转为单方案求解。建议不代表已验证的优劣。</small>'+
-        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300"></textarea></label>'+
-        '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300"></textarea></label></div>'+
-        '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="写明假设、依据与反例"></textarea></label>'+
-        '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="直接写公式，无需美元符号"></textarea></label>'+
+        '<label>选型依据<textarea id="md-reason" rows="3" maxlength="300" placeholder="例 趋势与季节项互补"></textarea></label>'+
+        '<label>验证方法与失效条件<textarea id="md-validation" rows="3" maxlength="300" placeholder="例 固定 14 天滚动窗口"></textarea></label></div>'+
+        '<aside><label>假设与依据<textarea id="md-assumptions" rows="3" maxlength="300" placeholder="例 日需求近似周期稳定"></textarea></label>'+
+        '<label>数学定义 · LaTeX<textarea id="md-equation" rows="3" maxlength="600" placeholder="例 y_t=y_{t-7}"></textarea></label>'+
         '<div id="md-preview"></div><div class="md-line"><button id="md-copy">复制 LaTeX</button><button id="md-add">＋ 添加符号</button></div>'+
         '<h3>符号表</h3><div id="md-symbols"></div><small>每问最多 40 项。无量纲填 1。渲染仅检查语法，量纲和推导需另行核对。</small></aside></section>'+
         '<section hidden><div><h3>深度审查</h3>'+
@@ -66,6 +66,30 @@
         '<div class="mt-dialog-foot-right"><span id="md-status" role="status"></span><button id="md-draft">生成审题草稿</button>'+
         '<button id="md-save">保存本问</button><button id="md-next" class="md-accent">下一步 →</button></div></footer>';
     document.body.append(box);
+    function iconifyHints(root) {
+        let index = 0;
+        for (const small of Array.from(root.querySelectorAll('small'))) {
+            const text = small.textContent.trim();
+            if (!text) continue;
+            const wrap = document.createElement('span');
+            wrap.className = 'mt-info-wrap';
+            const info = document.createElement('button');
+            info.type = 'button';
+            info.className = 'mt-info';
+            info.textContent = '?';
+            info.title = text;
+            info.setAttribute('aria-label', '关于：' + text.split(/[，。；\n]/)[0].slice(0, 24));
+            const tip = document.createElement('span');
+            tip.className = 'mt-tip';
+            tip.id = 'mt-tip-md-' + (++index);
+            tip.hidden = true;
+            tip.textContent = text;
+            info.setAttribute('aria-describedby', tip.id);
+            wrap.append(info, tip);
+            small.replaceWith(wrap);
+        }
+    }
+    iconifyHints(box);
     const $=key=>document.getElementById('md-'+key);
     const all=selector=>Array.from(box.querySelectorAll(selector));
     const qs=()=> (window.channelList||[]).filter(q=>/^q[1-9]\d{0,2}$/.test(q));
@@ -149,11 +173,12 @@
         const row=add($('symbols'),'div','','md-symbol');
         keys.forEach((key,i)=>{
             const label=['LaTeX 符号','含义','单位','类别'][i];
+            const example=['如 y_t','如 第 t 天需求','件 / 元 / 1'][i];
             const node=add(row,i===3?'select':'input','');
             node.dataset.key=key;
             node.setAttribute('aria-label',label);
             if(i===3) for(const opt of ['观测量','决策变量','参数','派生量','索引']) add(node,'option',opt);
-            else {node.placeholder=label;node.maxLength=100;}
+            else {node.placeholder=example||label;node.maxLength=100;}
             node.value=r[key];
         });
         const remove=add(row,'button','×');

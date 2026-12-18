@@ -31,8 +31,8 @@
             <label>AI 使用情况<select id="pw-ai"><option value="undecided">待确认</option><option value="yes">已使用</option><option value="no">未使用</option></select></label>
             <a target="_blank" rel="noreferrer" href="https://contest.comap.com/undergraduate/contests/mcm/flyer/MCM-ICM_Summary.docx">COMAP 官方摘要页模板 ↗</a>
           </div>
-          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问"></label><button id="pw-refresh">更新证据</button>
-          <p>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</p>
+          <label>关联小问，空格分隔<input id="pw-qs" aria-label="关联小问" placeholder="例 q1 q2"></label><button id="pw-refresh">更新证据</button>
+          <span class="mt-info-wrap"><button type="button" class="mt-info" aria-label="关于：证据插入与实验指标" aria-describedby="pw-evidence-tip" title="点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。">?</button><span class="mt-tip" id="pw-evidence-tip" hidden>点击插入版本标记。全文预览和 Word 会显示实际内容。实验指标为均值 ± 样本标准差。</span></span>
           <div id="pw-items"></div>
         </div>
         <div id="pw-report" hidden><div id="pw-issues"></div>
