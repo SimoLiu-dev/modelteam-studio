@@ -85,7 +85,7 @@ def solver_instruction():
         "UTF-8、唯一表头、至少一行、无 NaN/Inf。随机过程读取环境变量 MODEL_SEED 并应用种子。"
         "check 脚本无参数，读取该 CSV 与原始数据独立重算，核对可行性、边界与误差容限，失败必须非零退出，不导入求解器。"
         "量化检查后，check 可写 results/qN_metrics.json，由工具读取并写入运行回执。"
-        "JSON 例 {\"max_abs_residual\":{\"value\":2e-12,\"unit\":\"m\",\"upper_bound\":1e-9}}。指标名明确缩放口径。"
+        "JSON 例 {\"max_abs_residual\":{\"value\":2e-12,\"unit\":\"m\",\"upper_bound\":1e-9}}。每项只填 value 和 unit，可选 lower_bound、upper_bound，边界可取等。指标名明确缩放口径。"
         "两个脚本都按项目根目录为 cwd 写相对路径。必须用本地编程手工具执行，PowerShell 例子："
         + invocation("q1",["inputs/data.csv"]) +
         " 。替换题号与文件名，每个输入单独 --input；无输入文件则去掉该参数及值。只把声明的输入及两脚本复制到临时目录。"

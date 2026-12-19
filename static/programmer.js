@@ -386,7 +386,7 @@
             add(run,'p','独立复跑　'+r.replay_seconds+' s · CSV 指纹一致','ok');
             add(run,'p',r.rows+' 行结果　种子 '+r.seed);
             for (const [key,v] of Object.entries(r.metrics)) {
-                add(run,'p',key+'　'+v.value+' '+v.unit+(v.upper_bound==null?'':'　上限 '+v.upper_bound));
+                add(run,'p',key+'　'+v.value+' '+v.unit+(v.lower_bound==null?'':'　下限 '+v.lower_bound)+(v.upper_bound==null?'':'　上限 '+v.upper_bound));
             }
             add(run,'code','SHA-256　'+r.result_sha256);
         } else if (r.phase && !r.ok) {

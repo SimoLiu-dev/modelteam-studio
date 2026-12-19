@@ -1039,7 +1039,7 @@ def main():
         assignment = messages[0].get("assignment")
         if assignment:
             team = assignment["team"]
-        crosscheck = assignment and assignment["phase"]=="交叉复核"
+        crosscheck = assignment and (assignment["phase"]=="交叉复核" or assignment.get("readonly"))
         trial = None
         if marker:
             import deep_review

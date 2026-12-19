@@ -69,9 +69,13 @@ class SeriesTests(unittest.TestCase):
         uid=b.series.data["tasks"][q]
         def send(who,text):
             key=b.engine.tasks[uid]["steps"][0]["key"]
-            self.assertIn("整题",b.engine.claim(who,key)["prompt"])
+            turn=b.engine.claim(who,key)
+            self.assertIn("整题",turn["prompt"])
+            if delivery.spec(b.engine.tasks[uid]).get("coder"):
+                self.assertEqual(turn["readonly"],who!=coder)
             b.engine.post(who,q,key,text)
-        send("codex-1","@codex-2 独立执行")
+        coder=b.engine.tasks[uid]["team"]["programmer"]
+        send("codex-1","@"+coder+" 独立执行")
         extra=delivery.spec(b.engine.tasks[uid])["extra"]
         source=extra[0] if extra else "inputs/value.csv"
         out=f"results/{q}_results.csv"
@@ -82,7 +86,7 @@ class SeriesTests(unittest.TestCase):
             f"from pathlib import Path\nassert Path('{out}').read_text().splitlines()[1]=='1,{expected}'\n"
             f"Path('results/{q}_metrics.json').write_text('"+json.dumps(dict(square=dict(value=expected,unit="units")))+"')")
         subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/"solver.py"),
-                        q,"--input",source],cwd=p,check=True)
+                        q,*[a for name in (extra or [source]) for a in ("--input",name)]],cwd=p,check=True)
         plot=f"src/{q}_plot.py"
         (p/plot).write_text("# chart fixture")
         prefix=f"figures/result_{q}_main"
@@ -98,7 +102,7 @@ class SeriesTests(unittest.TestCase):
                       outputs=hashes([f.relative_to(p).as_posix() for f in p.glob(prefix+"*")]),
                       verification=dict(source=out,keys=["id"],columns=["y"],rows=1))
         (p/(prefix+".json")).write_text(json.dumps(manifest))
-        send("codex-2","verified")
+        send(coder,"verified")
         with patch.object(delivery,"schedule",side_effect=delivery.finish):
             send("codex-1","".join("【"+k+"】"+q+" text" for k in delivery.HEADINGS))
         return self.client.get("/api/series").json()
@@ -225,6 +229,105 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/series/document",files={"file":("bad.exe",b"x")}).status_code,422)
         self.assertEqual(self.client.post("/api/series/preview",json=dict(text="\n".join(lines+["Task 3: x"]))).status_code,422)
         self.assertFalse(self.board.knowledge.documents())
+
+    def setup_parallel(self):
+        b=self.board
+        b.team=b.engine.team=team_roles.plan((3,0,0))[1]
+        b.contest.channels=lambda:["general","q1","q2","q3"]
+        (self.root/"programmer-q3.json").write_bytes((self.root/"programmer-q2.json").read_bytes())
+        (self.root/"programmer-q2.json").write_bytes((self.root/"programmer-q1.json").read_bytes())
+        self.plan.update(deep=True,parallel=2,questions=[
+            dict(channel="q1",title="上午",depends=[],plot=True),
+            dict(channel="q2",title="下午",depends=[],plot=True),
+            dict(channel="q3",title="全天",depends=["q1","q2"],plot=True)])
+
+    def deep_review(self,verdict):
+        b=self.board
+        uid=b.series.data["review"]
+        def respond(who,text):
+            name="codex-"+str(who)
+            key=next(s["key"] for s in b.engine.tasks[uid]["steps"] if s["agent"]==name)
+            job=b.engine.claim(name,key)
+            self.assertTrue(job["readonly"])
+            self.assertIn("numeric",job["prompt"])
+            b.engine.post(name,"general",key,text)
+        respond(1,"@codex-2 核对附件 @codex-3 核查依赖")
+        respond(2,"附件无缺失")
+        respond(3,"依赖明确")
+        respond(3,"复核通过")
+        respond(1,"【硬约束】人次【隐含假设】均衡【附件核查】无缺失【依赖判定】q1、q2 独立，q3 组合【验收方案】计数【判定】"+verdict)
+
+    def test_parallel_review_and_join(self):
+        self.setup_parallel()
+        self.plan["reviewPause"]=True
+        board=self.board
+        self.action("start")
+        self.assertEqual(len(board.engine.tasks),1)
+        self.deep_review("继续")
+        self.assertEqual(board.series.data["state"],"已暂停")
+        self.assertFalse(board.series.data["tasks"])
+        result=self.action("resume")
+        self.assertEqual({row["coder"] for row in result["rows"][:2]},{"codex-2","codex-3"})
+        self.assertFalse(board.series.task("q3"))
+        job=board.series.task("q1")
+        coder=job["team"]["programmer"]
+        with self.assertRaisesRegex(ValueError,"并行分组"):
+            board.engine._reserve(job,f"【写入 @{coder}】src/q2_solve.py",None)
+        self.assertEqual(board.engine._reserve(job,f"【写入 @{coder}】src/q1_solve.py",None),{"src/q1_solve.py":coder})
+        uid=board.series.task("q2")["uid"]
+        board.engine.control(uid,"pause")
+        board.engine.control(uid,"resume")
+        self.finish("q2",4)
+        self.assertFalse(board.series.task("q3"))
+        self.finish("q1",4)
+        task=board.series.task("q3")
+        self.assertEqual(len(delivery.spec(task)["extra"]),2)
+        self.assertIn("隐含假设",task["events"][0]["text"])
+        result=self.finish("q3",16)
+        self.assertEqual(result["state"],"待人工验收",result)
+        with zipfile.ZipFile(series_report.archive(board.series)) as z:
+            self.assertIn("验收方案",z.read("review/intake.txt").decode())
+            self.assertEqual(len(json.loads(z.read("review/timeline.json"))["turns"]),3)
+            self.assertEqual(len(json.loads(z.read("review/dependencies.json"))["edges"]),2)
+
+    def test_independent_followup_uses_freed_coder(self):
+        self.setup_parallel()
+        self.plan.update(deep=False)
+        self.plan["questions"][2]["depends"]=["q2"]
+        self.action("start")
+        series_run=self.board.series
+        slow=series_run.task("q1")
+        self.finish("q2",4)
+        self.assertEqual(series_run.task("q1")["uid"],slow["uid"])
+        self.assertNotEqual(series_run.task("q3")["team"]["programmer"],slow["team"]["programmer"])
+        self.assertEqual(series_run.task("q3")["team"],series_run.task("q2")["team"])
+        self.assertEqual(len(delivery.spec(series_run.task("q3"))["extra"]),1)
+        self.assertEqual(len(self.board.engine.tasks),3)
+
+    def test_check_all_inputs_before_first_parallel_launch(self):
+        self.setup_parallel()
+        self.plan["reviewPause"]=True
+        self.action("start")
+        self.deep_review("继续")
+        config=self.root/"programmer-q2.json"
+        config.write_text(json.dumps(dict(json.loads(config.read_bytes()),revision=2)))
+        with self.assertLogs(level="ERROR"):
+            result=self.action("resume")
+        self.assertEqual(result["state"],"需处理")
+        self.assertFalse(self.board.series.data["tasks"])
+
+    def test_review_veto_and_parallel_cap(self):
+        self.plan["parallel"]=2
+        self.action("start",409)
+        self.setup_parallel()
+        self.action("start")
+        with self.assertLogs(level="ERROR"):
+            self.deep_review("暂停")
+        self.assertFalse(self.board.series.data["tasks"])
+        self.assertEqual(self.board.series.data["state"],"需处理")
+        self.action("resume")
+        self.assertEqual(len(self.board.engine.tasks),2)
+        self.assertFalse(self.board.series.data["tasks"])
 
     def test_guards(self):
         self.plan["questions"][1]["depends"]=["q2"]

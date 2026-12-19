@@ -265,7 +265,8 @@
                 create(card,'div','结果 '+run.rows+' 行　种子 '+run.seed+'　确认时自动绑定 '+run.files.length+' 个文件');
                 create(card,'code',run.command);
                 for (const [name, metric] of Object.entries(run.metrics || {})) {
-                    const bound = metric.upper_bound === undefined ? '' : '，上限 '+metric.upper_bound;
+                    const bound = (metric.lower_bound === undefined ? '' : '，下限 '+metric.lower_bound)+
+                        (metric.upper_bound === undefined ? '' : '，上限 '+metric.upper_bound);
                     create(card,'p',name+' = '+metric.value+' '+metric.unit+bound,'mb-muted');
                 }
                 create(card,'p','这是运行记录与文件一致性检查，数学正确性仍需人工复核。','mb-muted');

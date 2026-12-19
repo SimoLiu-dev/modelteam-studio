@@ -151,9 +151,15 @@ def exercise(ws, url, out, project):
                     wait("!!document.querySelector('.race-setup')")
                     shot("contest","#race-room")
                     assert js("!!document.querySelector('#race-series')")
+                    assert js("document.querySelector('#race-parallel').options.length===2")
+                    click('#race-deep')
+                    assert js("!document.querySelector('.race-options label:nth-of-type(2) input').disabled")
+                    js("document.querySelector('#race-parallel').value='2';document.querySelector('#race-parallel').dispatchEvent(new Event('change'));document.querySelector('.race-options').scrollIntoView()")
+                    shot("parallel","#race-room")
                     fill('.race-setup [name=title]','两问交接')
                     click('#race-series')
                     wait("document.querySelector('#mt-confirm').open")
+                    assert js("document.querySelector('#mt-confirm-message').textContent.includes('2 问并行')")
                     click('#mt-confirm-cancel')
                     wait("!document.querySelector('#mt-confirm').open")
                     fill('.race-setup [name=title]', '')
@@ -451,7 +457,7 @@ def exercise(ws, url, out, project):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 46 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 50 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):
@@ -468,7 +474,7 @@ def main(out):
                 sock.bind(("127.0.0.1",0))
             port, http, sse = [str(sock.getsockname()[1]) for sock in sockets]
         env = dict(os.environ, AGENTCHATTR_MODEL_PROJECT=str(project), AGENTCHATTR_PROJECT_DIR=str(project),
-                   AGENTCHATTR_MODEL_TEAM=json.dumps(team_roles.plan((2,0,0))[1]))
+                   AGENTCHATTR_MODEL_TEAM=json.dumps(team_roles.plan((3,0,0))[1]))
         server = subprocess.Popen([sys.executable,"run.py","--port",port,"--mcp-http-port",http,
                                    "--mcp-sse-port",sse,"--data-dir",str(data),"--upload-dir",str(data/"uploads")],
                                   cwd=ROOT, env=env, stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

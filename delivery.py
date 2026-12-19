@@ -40,11 +40,14 @@ def configuration(board, q, revision, extra=()):
     return state
 
 
-def launch(board, q, revision, *, batch=None, extra=(), context=""):
+def launch(board, q, revision, *, batch=None, extra=(), context="", coder_slot=None):
     with board.lock, board.engine.lock:
         if board.contest and board.contest.plan and board.contest.includes(q,"求解"):
             raise ValueError("本问已加入竞赛计划，请按赛程完成阶段审查。")
         team = board.team
+        if coder_slot:
+            import series_review
+            team=series_review.pair(team,coder_slot)
         leader, coder = team["leader"], team["programmer"]
         if not team_roles.can_code(coder) or leader == coder:
             raise ValueError("请指定总控以外的 Codex 或 Claude 为编程手。")
@@ -58,6 +61,8 @@ def launch(board, q, revision, *, batch=None, extra=(), context=""):
                     refs=[[r["doc"],r["part"]] for r in refs])
         if batch:
             meta.update(batch=batch,extra=list(extra))
+            if coder_slot:
+                meta["coder"]=coder_slot
         names = "、".join(cfg["inputs"]) or "纯公式题"
         goal = cfg["goal"].replace("@","＠")
         text = (f"@{leader} 【{q} · 求解】【Python复现】【编程手·{state['task_id']}】【自动交付】\n"

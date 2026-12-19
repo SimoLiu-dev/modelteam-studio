@@ -53,6 +53,11 @@ def prompt(t, step):
             rules[phase] += "正式汇总须直接撰写论文，每个标题后写正文，依次为"+"".join("【"+h+"】" for h in HEADINGS)
         elif phase in ("执行","返工") and name == t["team"]["programmer"]:
             rules[phase] += "自动交付包括本轮先求解再绘图，两者均须执行。"
+    if (t.get("source") or {}).get("intake"):
+        from series_review import FORMAT
+        rules[phase]+="只读审题，不写文件，不运行代码。"
+        if phase=="汇总":
+            rules[phase]+="明确逐个写出所有 q 编号，严格依次使用标题 "+FORMAT+"，判定段仅写继续或暂停。"
     if step.get("reason"):
         rules[phase] += "上次未完成的原因：" + step["reason"]
     if phase in ("交叉复核", "汇总") and t.get("reworks", 0) < t["limits"].get("reworks", 0):
@@ -157,8 +162,10 @@ class Engine:
             if any(t["channel"]==channel and t["state"] not in TERMINAL for t in self.tasks.values()):
                 raise ValueError("本频道已有协作任务，请在项目驾驶舱继续或终止后再发送。")
             series = getattr(self.board, "series", None)
-            if series and series.reserved(channel) and (source or {}).get("delivery",{}).get("batch") != series.data["id"]:
-                raise ValueError("本问已由整题交付安排，请先停止自动推进。")
+            if series and series.reserved(channel):
+                batch=(source or {}).get("delivery",{}).get("batch")
+                if (source or {}).get("intake",batch)!=series.data["id"]:
+                    raise ValueError("本问已由整题交付安排，请先停止自动推进。")
             race = self.board.contest
             if race and race.plan and not (source or {}).get("contest"):
                 text, binding = race.bind(channel, match[2], text)
@@ -174,7 +181,12 @@ class Engine:
                     if conflicts and task["state"] not in TERMINAL:
                         raise ValueError("交接证据正在其他任务中写入：" + "、".join(sorted(conflicts)))
             uid = fresh()
-            plan = dict(team=self.team, limits=self.limits, stage=match[2], source=source)
+            task_team=self.team
+            if (source or {}).get("delivery",{}).get("coder"):
+                import series_review
+                task_team=series_review.pair(self.team,source["delivery"]["coder"])
+                source["room_team"]=self.team
+            plan = dict(team=task_team, limits=self.limits, stage=match[2], source=source)
             msg = self.board.store.add(sender, text, channel=channel, uid=uid,
                                        metadata={"cooperation": uid, "plan": plan}, **kwargs)
             task = initial_task(msg)
@@ -248,10 +260,14 @@ class Engine:
                 if problems:
                     message += ("\n本机文件核验发现异常，优先处理以下问题，有返工预算时请指定原责任人修正，"
                                 "否则在结论中说明阻塞。\n" + "\n".join(problems))
-            s.update(status="执行中",reason="")
+            s.update(status="执行中",reason="",claimed=time.time())
             t["used"]+=1
             self._save(t)
-            return dict(prompt=message,reference_query=t["events"][0]["text"],stage=t["stage"],team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
+            source=t.get("source") or {}
+            coder=source.get("delivery",{}).get("coder")
+            readonly=bool(source.get("intake") or coder and (name!=coder or t["phase"] not in ("执行","返工")))
+            return dict(prompt=message,readonly=readonly,reference_query=t["events"][0]["text"],
+                        stage=t["stage"],team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
                         phase=t["phase"],channel=t["channel"],
                         seconds=max(1,int(t["deadline"]-time.time())))
 
@@ -287,7 +303,16 @@ class Engine:
                     continue
                 occupied[path] = other["channel"] + " / " + owner
         members = [target] if target else task["team"]["members"]
-        return quality.write_plan(text, members, occupied)
+        owners=quality.write_plan(text, members, occupied)
+        coder=(task.get("source") or {}).get("delivery",{}).get("coder")
+        if coder:
+            q=task["channel"]
+            for path,owner in owners.items():
+                if owner!=coder or not re.fullmatch(
+                        rf"src/{q}_(solve|check|plot)\.py|results/{q}_(metrics|run|manifest)\.json|"
+                        rf"results/{q}_results\.csv|figures/result_{q}_main(_grayscale)?(_preview)?\.(csv|json|pdf|svg|png)",path):
+                    raise ValueError(f"并行分组仅允许 {coder} 声明 {q} 的标准交付文件。")
+        return owners
 
     def post(self,name,channel,key,text,**kwargs):
         text = text.strip()
@@ -318,7 +343,7 @@ class Engine:
                 raise ValueError("尚未进入汇总阶段，请按当前任务回复")
             if not text or text=="<<WAIT>>" or text.startswith(("【深审·","【论证·","【协作·")):
                 raise ValueError("请提交当前任务的有效正文")
-            meta = dict(cooperation=t["uid"], turn_id=key, phase=t["phase"])
+            meta = dict(cooperation=t["uid"], turn_id=key, phase=t["phase"],claimed=s.get("claimed"))
             if receipts:
                 meta["receipts"] = receipts
             if target:
@@ -331,6 +356,8 @@ class Engine:
             if t["phase"] == "派工" or target:
                 try:
                     meta["owners"] = self._reserve(t, text, target)
+                    if (t.get("source") or {}).get("intake") and meta["owners"]:
+                        raise ValueError("整题审题不允许分配写入任务。")
                 except ValueError as exc:
                     meta["conflict"] = str(exc)
             if t["phase"] == "汇总" and not target:
@@ -341,6 +368,8 @@ class Engine:
         if (t.get("source") or {}).get("delivery"):
             from delivery import schedule
             schedule(self.board,t)
+        elif (t.get("source") or {}).get("intake") and t["state"]=="待复核":
+            self.board.series.advance(t)
         return msg
 
     def _accept(self,t,s,msg,replay=False):
@@ -408,7 +437,7 @@ class Engine:
                 t["state"]="已终止"
                 self._save(t)
                 return
-            if t["team"]!=self.team:
+            if (t.get("source") or {}).get("room_team",t["team"])!=self.team:
                 raise ValueError("请恢复原队伍与分工，或终止后重新启动任务")
             if action=="pause" and t["state"]!="已暂停":
                 self._pause(t,"已暂停，继续时只重派尚未回报的席位")
@@ -418,7 +447,7 @@ class Engine:
                 self._save(t)
                 return
             if action == "takeover" and t["phase"] == "汇总" and t["state"] != "已暂停":
-                if agent not in self.team["members"] or agent == t.get("acting", self.team["leader"]):
+                if agent not in t["team"]["members"] or agent == t.get("acting", self.team["leader"]):
                     raise ValueError("请指定另一位队员接管本轮汇总")
                 if t["used"] >= t["limits"]["turns"]:
                     raise ValueError("唤醒预算已耗尽")
@@ -453,7 +482,7 @@ class Engine:
                 self._expired(t)
                 row={k:t[k] for k in ("uid","channel","stage","started","updated","deadline",
                                       "limits","used","state","phase","reason")}
-                row.update(leader=t.get("acting",t["team"]["leader"]),crosscheck=len(t["team"]["members"])>2,
+                row.update(leader=t.get("acting",t["team"]["leader"]),members=t["team"]["members"],crosscheck=len(t["team"]["members"])>2,
                            request=t["events"][0]["text"][:180],
                            steps=[{k:v for k,v in s.items() if k!="key"} for s in t["steps"]],
                            reports=[m["sender"] for m in t["events"] if m["metadata"].get("phase")=="执行"],

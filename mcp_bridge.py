@@ -180,7 +180,8 @@ def summary_text(board, channel, message):
         facts.append(f"结果表 {record['rows']} 行，复跑 SHA-256 一致。"
                      f" 来源 results/{channel}_run.json。")
         for name, metric in record["metrics"].items():
-            bound = f"，上限 {metric['upper_bound']}" if "upper_bound" in metric else ""
+            bound = f"，下限 {metric['lower_bound']}" if "lower_bound" in metric else ""
+            bound += f"，上限 {metric['upper_bound']}" if "upper_bound" in metric else ""
             facts.append(f"- {name} = {metric['value']} {metric['unit']}{bound}")
         if not record["metrics"]:
             facts.append("运行回执未记录结构化数值指标。")

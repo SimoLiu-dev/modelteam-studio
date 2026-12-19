@@ -29,6 +29,17 @@ class SolverTest(unittest.TestCase):
         self.board=Board(self.p,self.p.parent,self.store)
         self.request()
 
+    def test_metric_lower_and_upper_limits(self):
+        from solver import validate_metrics
+        metric=dict(value=387,unit="对",lower_bound=368,upper_bound=403)
+        for value in (368,387,403):
+            validate_metrics({"coverage":dict(metric,value=value)})
+        validate_metrics({"coverage":dict(value=0,unit="对",lower_bound=0)})
+        for update in (dict(value=367),dict(value=404),dict(lower_bound=404),
+                       dict(lower_bound=float("nan")),dict(lower_bound=True),dict(typo=0)):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                validate_metrics({"coverage":dict(metric,**update)})
+
     def request(self):
         self.uid=self.store.add("user","@claude 【第 1 问 · 求解】【Python复现】",channel="q1")["uid"]
         self.summary=self.store.add("claude","【阶段汇总】值为 4",channel="q1")["uid"]

@@ -266,7 +266,7 @@
                     const select=add(line,'select','');
                     select.dataset.uid=t.uid;
                     select.setAttribute('aria-label','本轮汇总接管人');
-                    for(const n of team.members.filter(n=>n!==t.leader)){
+                    for(const n of (t.members||team.members).filter(n=>n!==t.leader)){
                         const opt=add(select,'option',n+(seats[n]?.online?'':'（离线）'));
                         opt.value=n;
                         if(choices.get(t.uid)===n) opt.selected=true;

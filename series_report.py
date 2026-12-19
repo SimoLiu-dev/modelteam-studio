@@ -61,11 +61,41 @@ def archive(series):
     return series.board.path.parent / ("series-"+uid+".zip")
 
 
+def timeline(series):
+    """Evidence of overlapping worker turns, not an estimate of CPU time."""
+    data=series.data
+    runs=[]
+    for q in data["order"]:
+        task=series.task(q)
+        coder=task["team"]["programmer"]
+        for event in task["events"]:
+            meta=event["metadata"]
+            if (event["sender"]==coder and meta.get("phase") in ("执行","返工")
+                    and meta.get("claimed") and meta["claimed"]<=event["timestamp"]):
+                runs.append(dict(question=q,agent=coder,phase=meta["phase"],
+                                 claimed=meta["claimed"],reported=event["timestamp"]))
+    overlaps=[]
+    for i,left in enumerate(runs):
+        for right in runs[i+1:]:
+            if left["agent"]==right["agent"] or left["question"]==right["question"]:
+                continue
+            seconds=min(left["reported"],right["reported"])-max(left["claimed"],right["claimed"])
+            if seconds>0:
+                overlaps.append(dict(questions=[left["question"],right["question"]],seconds=round(seconds,3)))
+    return dict(limit=data.get("parallel",1),turns=runs,overlaps=overlaps)
+
+
 def merge(series):
     data = series.data
     board = series.board
     parts = {q:series.check(q) for q in data["order"]}
     draft = combine(data,parts)
+    if data.get("analysis"):
+        review=board.engine.tasks[data["review"]]
+        audit=["整题深审 · "+e["sender"]+" · "+e["metadata"]["phase"] for e in review["events"][1:]]
+        draft["log"]="\n".join([*audit,draft["log"]])
+        if len(draft["log"])>80000:
+            raise ValueError("整题使用记录过长，请精简后重试。")
     items,_ = paper.collect(board,data["order"])
     compiled = paper.compile_text(draft,items,library=board.knowledge)
     if compiled["errors"]:
@@ -92,6 +122,9 @@ def merge(series):
             z.writestr("paper/draft.json",json.dumps(draft,ensure_ascii=False,indent=2))
             z.writestr("review/dependencies.json",json.dumps(manifest,ensure_ascii=False,indent=2))
             z.writestr("review/AI.txt",draft["log"])
+            z.writestr("review/timeline.json",json.dumps(timeline(series),ensure_ascii=False,indent=2))
+            if data.get("analysis"):
+                z.writestr("review/intake.txt",data["analysis"])
             for q in data["order"]:
                 response = report.result(board,series.task(q),True)
                 if tmp.stat().st_size+len(response.body)>256*1024*1024:

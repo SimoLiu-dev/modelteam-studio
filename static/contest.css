@@ -97,3 +97,9 @@
 #race-room .race-imported .race-warning {color:var(--text);border-left:2px solid var(--accent);padding-left:9px}
 #race-room .race-imported textarea:read-only {background:var(--bg-subtle)}
 #race-room .race-imported details .race-deps {max-height:160px;overflow:auto}
+
+#race-room .race-options,#race-room .race-review {margin:16px 0;padding:14px 16px;background:var(--bg-subtle);border-radius:12px}
+#race-room .race-options select {font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border-strong);padding:5px 9px;border-radius:8px}
+#race-room .race-options p {margin-top:10px}
+#race-room .race-review div {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;margin-top:10px}
+#race-room .race-batch-flow b {font-size:13px;font-weight:500}

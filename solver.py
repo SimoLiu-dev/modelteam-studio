@@ -127,17 +127,19 @@ def validate_metrics(data):
     for name, metric in data.items():
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,59}", name):
             raise ValueError("核验指标名称不合法")
-        if not isinstance(metric, dict) or set(metric) not in (
-            {"value", "unit"}, {"value", "unit", "upper_bound"}
+        if not isinstance(metric, dict) or not (
+            {"value","unit"} <= metric.keys() <= {"value","unit","lower_bound","upper_bound"}
         ):
-            raise ValueError("核验指标须有 value 和 unit，可选 upper_bound")
+            raise ValueError("核验指标须有 value 和 unit，可选 lower_bound、upper_bound")
         unit = metric["unit"]
         if not isinstance(unit, str) or not re.fullmatch(r"[\w /.*^%°−-]{1,30}", unit):
             raise ValueError("核验指标单位不合法")
-        for field in ("value", "upper_bound"):
+        for field in ("value", "lower_bound", "upper_bound"):
             if field in metric and (type(metric[field]) not in (int, float)
                                     or not math.isfinite(metric[field])):
                 raise ValueError("核验指标必须是有限数值")
+        if "lower_bound" in metric and metric["value"] < metric["lower_bound"]:
+            raise ValueError("核验指标低于下限：" + name)
         if "upper_bound" in metric and metric["value"] > metric["upper_bound"]:
             raise ValueError("核验指标超过上限：" + name)
     return data
