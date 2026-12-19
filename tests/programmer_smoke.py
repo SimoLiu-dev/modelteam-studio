@@ -26,6 +26,7 @@ from solver import ENV, digest
 def review_scenario(page,http,data,project=None,tokens=None,team=None):
     """Live local room, actual queue files and MCP/REST transports, scripted model outputs."""
     import asyncio
+    from concurrent.futures import ThreadPoolExecutor
     import deep_review
     import room_io
     import experiments
@@ -64,7 +65,9 @@ def review_scenario(page,http,data,project=None,tokens=None,team=None):
         while not stop.wait(4):
             heartbeat()
     heartbeat()
-    ui=subprocess.Popen(["node","tests/modeler_ui.cjs",page+"#modeler","debate" if project else "review"],cwd=ROOT)
+    parallel=bool(project and len(members)>=3)
+    mode="parallel" if parallel else "debate" if project else "review"
+    ui=subprocess.Popen(["node","tests/modeler_ui.cjs",page+"#modeler",mode],cwd=ROOT)
     presence=threading.Thread(target=maintain_presence,daemon=True)
     presence.start()
     try:
@@ -72,6 +75,9 @@ def review_scenario(page,http,data,project=None,tokens=None,team=None):
         count=len(members)
         issue_at=len(review_team)-2
         turns=members*2+[team["programmer"]] if project else review_team+[roster["reviser"],*review_team]
+        if parallel:
+            routes=[n for n in members if team_roles.can_code(n) and n!=team["programmer"]][:2]
+            turns.extend([*routes,team["programmer"]])
         methods=dict(zip(members,["seasonal","moving","trend","ridge"]))
         for i,name in enumerate(turns):
             queue=data/(name+"_queue.jsonl")
@@ -87,7 +93,7 @@ def review_scenario(page,http,data,project=None,tokens=None,team=None):
             event=json.loads(lines[0])
             marker=event["review_key"]
             prompt=deep_review.task(data,question,name,marker)
-            assert prompt and ("history.csv" not in prompt or project and i==2*count) and "库存" not in prompt
+            assert prompt and ("history.csv" not in prompt or project and i>=2*count) and "库存" not in prompt
             if project:
                 debate=room_io.read_snapshot(data/"modeler-q1.json")["debate"]
                 if i<count:
@@ -95,18 +101,38 @@ def review_scenario(page,http,data,project=None,tokens=None,team=None):
                              approach=f"建模路线 {i+1}",assumption="历史预测条件一致",
                              validation="固定滚动窗口",risk="趋势变化会影响外推")
                 elif i<2*count:
-                    obj={"ratings":{k:dict(scores=[5 if author==members[0] else 2]*5,
+                    obj={"ratings":{k:dict(scores=[5 if author==members[0] else 4 if author==members[1] else 2]*5,
                                       reason="使用统一滚动窗口与误差指标",veto=False)
                                     for k,author in debate["authors"].items() if author!=name}}
                 else:
                     job=debate["job"]
                     root=model_debate.execution_dir(data,question,name,marker,project)
-                    assert job["config"]["experiment"]["methods"]==["last","seasonal"]
-                    for script in experiments.scripts(question,job["config"]["experiment"]):
-                        shutil.copyfile(project/script,root/script)
-                    subprocess.run([ENV,"-X","utf8",ROOT/"experiments.py",*experiments.arguments(question,job["config"])],
-                                   cwd=root,check=True,timeout=120,
-                                   env=dict(os.environ,MPLCONFIGDIR=str(ROOT/".venv/mpl")))
+                    methods_expected=["last","seasonal","moving"] if parallel else ["last","seasonal"]
+                    assert job["config"]["experiment"]["methods"]==methods_expected
+                    if parallel and job["stage"]!="paired":
+                        def solve(seat):
+                            run=next(r for r in job["runs"] if r["seat"]==seat and r["state"]=="待回报")
+                            work=model_debate.execution_dir(data,question,seat,debate["pending"][seat],project)
+                            if job["stage"]=="baseline":
+                                shutil.copyfile(project/"src/q1_score.py",work/"src/q1_check.py")
+                            shutil.copyfile(project/f"src/q1_algo_{run['method']}.py",work/"src/q1_solve.py")
+                            subprocess.run([ENV,ROOT/"solver.py","q1","--input","inputs/history.csv"],
+                                           cwd=work,check=True,timeout=60)
+                        if job["stage"]=="baseline":
+                            solve(name)
+                        elif name==routes[0]:
+                            assert set(debate["pending"])==set(routes)
+                            with ThreadPoolExecutor(max_workers=2) as pool:
+                                list(pool.map(solve,routes))
+                        else:
+                            assert (root/"results/q1_run.json").is_file()
+                    else:
+                        if not parallel:
+                            for script in experiments.scripts(question,job["config"]["experiment"]):
+                                shutil.copyfile(project/script,root/script)
+                        subprocess.run([ENV,"-X","utf8",ROOT/"experiments.py",*experiments.arguments(question,job["config"])],
+                                       cwd=root,check=True,timeout=120,
+                                       env=dict(os.environ,MPLCONFIGDIR=str(ROOT/".venv/mpl")))
                     obj=dict(status="done",note="配对实验已运行，查看实际指标与复跑记录")
             elif i==len(review_team):
                 assert "首窗" in prompt

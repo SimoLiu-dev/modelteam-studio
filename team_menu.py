@@ -84,7 +84,7 @@ def start_team(project, counts, automatic=True, test=False, modeling=False, prog
                     if f'data-model-room="{run.name}"' in page:
                         if team is not None and (previous.get("team") != team or "window.__MODEL_TEAM__" not in page):
                             raise RuntimeError("该项目已开启其他队伍配置。请先关闭当前房间及其智能体终端，稿件和历史会保留。")
-                        if "knowledge.js?v=3" not in page or "contest.js?v=8" not in page or "contest.css?v=6" not in page or "programmer.js?v=21" not in page or "modeler.js?v=12" not in page or "paper.js?v=12" not in page:
+                        if "knowledge.js?v=3" not in page or "contest.js?v=8" not in page or "contest.css?v=6" not in page or "programmer.js?v=22" not in page or "modeler.js?v=13" not in page or "paper.js?v=12" not in page:
                             raise RuntimeError("项目仍在运行旧版服务，请结束该房间及对应终端后重新启动。")
                         if not webbrowser.open(old + fragment):
                             raise RuntimeError(f"请打开 {old + fragment}")

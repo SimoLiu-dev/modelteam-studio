@@ -1,4 +1,4 @@
-"""Four independent proposals, leave-one-out scoring and an isolated programmer trial."""
+"""Independent proposals, leave-one-out scoring and isolated solver trials."""
 import json
 from pathlib import Path
 import re
@@ -11,6 +11,8 @@ from fastapi import HTTPException
 
 import deep_review as review
 import experiments
+import parallel_trial
+from parallel_trial import workspace
 import programmer
 import room_io
 import solver
@@ -101,21 +103,6 @@ def ranking(d):
                                          -row["sums"][2], -row["sums"][3], row["method"]))
 
 
-def workspace(project, q, job, create=False):
-    project = Path(project).resolve()
-    if not re.fullmatch(r"q[1-9][0-9]{0,2}", q) or not re.fullmatch("review/debate-" + q + "-[a-f0-9]{16}", job["folder"]):
-        raise ValueError("实验目录不合法")
-    root = project / job["folder"]
-    for path in (root.parent, root, *(root / name for name in ("inputs", "src", "results", "figures"))):
-        if path.is_symlink() or path.is_junction() or path.resolve() != path:
-            raise ValueError("实验目录不能使用链接")
-        if create:
-            path.mkdir(exist_ok=path == root.parent)
-        if not path.is_dir():
-            raise ValueError("实验目录缺失")
-    return root
-
-
 def execution_dir(data, q, name, marker, project):
     """A write-enabled Codex turn requires a matching live ticket and both input snapshots."""
     if not project or not re.fullmatch(r"q[1-9][0-9]{0,2}", q):
@@ -124,11 +111,16 @@ def execution_dir(data, q, name, marker, project):
     if path.is_symlink():
         raise ValueError("论证档案不可读")
     d = room_io.read_snapshot(path)["debate"]
-    if name != programmer_seat(d) or not marker or d["pending"].get(name) != marker or d["phase"] != EXEC:
+    if not marker or d["pending"].get(name) != marker or d["phase"] != EXEC:
         raise ValueError("实验任务已失效")
     job = d["job"]
     project = Path(project).resolve()
-    root = workspace(project, q, job)
+    if d.get("parallel"):
+        root = parallel_trial.execution_root(project, q, job, name, programmer_seat(d))
+    else:
+        if name != programmer_seat(d):
+            raise ValueError("实验席位不匹配")
+        root = workspace(project, q, job)
     for k in programmer.validate(job["config"])["inputs"]:
         for base in (project, root):
             if solver.digest(solver.checked_file(base, k)) != job["hashes"][k]:
@@ -141,6 +133,9 @@ def prepare(board, q, record):
     d = record["debate"]
     c = record["config"]
     winners = [r for r in d["ranking"] if not r["veto"]][:d["top"]]
+    if d.get("parallel") and len(winners) < 2:
+        d.update(phase="候选不足", reason="可行方案不足两案，未启动并行实验。请检查否决依据后重新论证。")
+        return []
     if not winners:
         d["phase"] = "无可行方案"
         return []
@@ -165,6 +160,9 @@ def prepare(board, q, record):
     d.update(job=job, phase=EXEC)
     d.pop("reason", None)
     seat = programmer_seat(d)
+    if d.get("parallel"):
+        job["stage"] = "baseline"
+        job["runs"] = [parallel_trial.make_run(board.project, q, job, methods[0], seat)]
     if not team_roles.can_code(seat):
         d["reason"] = "当前队伍没有本地执行席位。请在独立目录准备脚本、运行命令后核验回执。"
         return []
@@ -185,12 +183,18 @@ def verify(board, q, job):
     from model_board import Board
     try:
         root = workspace(board.project, q, job)
+        if job.get("stage", "paired") != "paired":
+            return dict(ok=False, reason="独立求解尚未完成")
         trial = Board(root, board.path.parent, board.store)
         result = experiments.inspect(trial, q, trial.files(), job["id"], job["started"], True)
         if result["ok"] and result["plan"] != job["config"]["experiment"]:
             return dict(ok=False, reason="实验参数不一致")
+        if result["ok"] and job.get("stage") == "paired":
+            parallel_trial.verify_pair(root, q, job, result)
         return result
-    except (OSError, ValueError, KeyError, TypeError):
+    except ValueError as exc:
+        return dict(ok=False, reason=str(exc)[:240])
+    except (OSError, KeyError, TypeError):
         return dict(ok=False, reason="实验目录或回执不可核验")
 
 
@@ -235,6 +239,8 @@ def task(q, name, d):
                        "只有明确违反硬约束、必需数据不可得、实质重复或不可验证才否决，须说明理由。"
                        '仅返回 JSON {"ratings":{"方案编号":{"scores":[3,4,2,5,3],"reason":"8–240字","veto":false}}}，'
                        "使用给出的实际编号，勿遗漏。")
+    elif d.get("parallel"):
+        instruction = parallel_trial.instruction(q, name, d, packet)
     else:
         job = d["job"]
         config = job["config"]
@@ -282,6 +288,8 @@ def advance(board, q, record, name, raw):
     elif d["phase"] == EXEC:
         if set(obj) != {"status","note"} or obj["status"] not in ("done","blocked") or not review.valid_text(obj["note"]):
             raise ValueError("需提供 status（done/blocked）和 8–600 字 note")
+        if d.get("parallel") and d["job"]["stage"] != "paired":
+            return parallel_trial.receive(board, q, d, name, obj)
         d["job"]["note"] = obj["note"]
         if obj["status"] == "blocked":
             d.update(phase="实验受阻", reason=obj["note"])
@@ -311,6 +319,11 @@ def command(board, q, path, record, state, body):
             top, repeats = body.get("top",1), body.get("repeats",3)
             if type(top) is not int or top not in (1,2) or type(repeats) is not int or not 2 <= repeats <= 10:
                 raise ValueError("请选择前 1 或 2 案，重复 2–10 轮")
+            parallel = body.get("parallel", False)
+            if type(parallel) is not bool or (parallel and top != 2):
+                raise ValueError("同题并行实验需要选择前两案")
+            if parallel and (len(parallel_trial.coders(board.team)) < 2 or not team_roles.can_code(board.team["programmer"])):
+                raise HTTPException(409, "同题并行需要至少两个 Codex 或 Claude 席位，且编程手须具备执行能力")
             names = list(board.team["members"])
             if len(names) < 2:
                 raise HTTPException(409,"交叉论证至少需要两个席位，可由同一模型启动。")
@@ -326,7 +339,7 @@ def command(board, q, path, record, state, body):
                       for p in state["profiles"].values()]
             ordered = list(dict.fromkeys(board.team[key] for key in team_roles.LABELS))
             ordered.extend(name for name in names if name not in ordered)
-            record["debate"] = dict(members=names, programmer=board.team["programmer"],
+            record["debate"] = dict(parallel=parallel, members=names, programmer=board.team["programmer"],
                                     angles=dict(zip(ordered,ANGLES.values())),
                                     phase="独立提案", pending={}, errors={}, plans={}, ballots={}, sample=sample,
                                     top=top, repeats=repeats, fingerprint=fp, seed=runtime.get("seed",42),
@@ -339,6 +352,17 @@ def command(board, q, path, record, state, body):
             finish(board,q,d)
             d.update(pending={},errors={})
             names = []
+        elif d.get("parallel") and body.get("target") is not None and d["phase"] in (EXEC, "实验受阻"):
+            target = body["target"]
+            job = d["job"]
+            run = parallel_trial.assigned(job, target)
+            if not run or target not in online or job["stage"] == "paired":
+                raise HTTPException(409, "请选择仍待回复或受阻的在线路线")
+            job["runs"][job["runs"].index(run)] = parallel_trial.make_run(board.project, q, job, run["method"], target)
+            d.update(phase=EXEC)
+            d.pop("reason", None)
+            d["errors"].pop(target, None)
+            names = [target]
         elif d["phase"] in ("交接受阻","实验受阻",EXEC):
             seat = programmer_seat(d)
             if team_roles.can_code(seat) and seat not in online:

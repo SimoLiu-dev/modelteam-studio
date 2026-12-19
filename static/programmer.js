@@ -321,6 +321,10 @@
         panel.hidden=!debate?.job;
         if(debate?.job){
             add(panel,'p','建模手论证实验 · '+debate.phase+' · '+debate.job.config.experiment.methods.join(' / '));
+            if(debate.result?.leaders?.length){
+                const names=debate.result.leaders;
+                add(panel,'strong',(names.length>1?'主指标并列':'主指标领先')+' · '+names.join(' / '));
+            }
             add(panel,'code',debate.job.folder);
             add(panel,'button','查看论证与实验').onclick=async ()=>{
                 if(!await discard())return;

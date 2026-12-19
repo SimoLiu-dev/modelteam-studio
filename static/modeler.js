@@ -57,6 +57,8 @@
         '<div id="md-debate-status" aria-live="polite"></div><div class="md-pair">'+
         '<label>入选候选数<select id="md-top"><option value="1">前 1 案</option><option value="2">前 2 案</option></select></label>'+
         '<label>每方案重复轮数<input id="md-repeats" type="number" min="2" max="10" step="1" value="3" placeholder="例 3" required></label></div>'+
+        '<label><input type="checkbox" id="md-parallel" aria-describedby="md-parallel-help"> 同题并行求解'+
+        '<small id="md-parallel-help"></small></label>'+
         '<div class="md-line"><button id="md-debate-start" class="md-accent">启动论证与实验</button>'+
         '<button id="md-debate-stop" hidden>停止</button></div><div id="md-debate-plans"></div></div>'+
         '<aside><h3>编程实验</h3><div id="md-debate-run"></div><div class="md-line">'+
@@ -118,6 +120,15 @@
     }
     // Missing draft content is expected during setup. Keep data and syntax failures visible.
     const draftGap=issue=>issue.startsWith('待填 · ') || issue.startsWith('选择输入文件') || issue.startsWith('请补齐符号');
+    const canCode=name=>/^(codex|claude)(-|$)/.test(name);
+    const parallelAvailable=canCode(window.modelTeam.programmer)&&window.modelTeam.members.filter(canCode).length>=2;
+    $('parallel-help').textContent=parallelAvailable
+        ?'两席分别实现前两案。先验证基线，再用同一评分器复评三种方法。会增加模型调用和本地运行次数。'
+        :'需两个可编程席位，编程手须为 Codex 或 Claude。';
+    $('parallel').onchange=()=>{
+        if($('parallel').checked)$('top').value='2';
+        drawDebate();controls();
+    };
     function controls(){
         box.setAttribute('aria-busy',String(busy));
         $('body').inert=busy;
@@ -160,11 +171,16 @@
         const debate=state?.debate;
         const pending=Object.keys(debate?.pending||{}).length>0;
         const canRun=debate&&['实验验证','实验受阻','交接受阻'].includes(debate.phase);
+        $('parallel').disabled=pending||!parallelAvailable;
+        $('top').disabled=pending||$('parallel').checked;
+        $('repeats').disabled=pending;
+        for(const b of all('[data-route-retry]'))b.disabled=locked;
         $('debate-start').hidden=pending;
         $('debate-start').disabled=locked||!!state?.debate_issues?.length||window.modelTeam.members.length<2;
         $('debate-stop').hidden=!pending;
         $('debate-stop').disabled=dirty;
-        $('debate-verify').hidden=!canRun||!debate.job;
+        $('debate-verify').hidden=!canRun||!debate.job||(debate.parallel&&debate.job.stage!=='paired');
+        $('debate-retry').textContent=debate?.parallel?'重派整轮实验':'重派实验';
         $('debate-retry').hidden=!canRun;
         $('debate-verify').disabled=$('debate-retry').disabled=locked;
         for(const b of all('[data-debate-seat]'))b.disabled=locked||!debate.seats[b.dataset.debateSeat]?.online;
@@ -538,6 +554,10 @@
                 :'每个席位独立提案并评价其他方案。入选方案与基线使用同一指标做配对实验。');
             if(!state.revision)add(progress,'small','先填写并保存本问，即可查看论证条件。');
             else for(const issue of state.debate_issues||[])add(progress,'small',issue,'md-warning');
+            if($('parallel').checked){
+                add(run,'p','① 编程手验证基线与评分器　② 两席独立求解　③ 统一复评与排名');
+                return;
+            }
             add(run,'p',window.modelTeam.programmer.startsWith('deepseek')
                 ?'完成评分后生成独立目录和本地实验命令。'
                 :'完成评分后由 '+window.modelTeam.programmer+' 在独立目录执行。');
@@ -580,7 +600,40 @@
                 }
             }
         }
+        if(d.result?.leaders?.length){
+            const winners=d.result.leaders;
+            const baseline=d.result.plan.methods[0];
+            const label=winners.length>1?'主指标并列，暂不择优':winners[0]===baseline?'基线领先，保留基线':'主指标领先';
+            add(run,'strong',label+' · '+winners.join(' / '));
+            add(run,'small',d.result.plan.metric+' 按各轮均值'+(d.result.plan.direction==='min'?'从低到高':'从高到低')+'排序，耗时为中位数。');
+        }
         if(d.reason)add(run,'p',d.reason,'md-warning');
+        if(d.job?.runs){
+            const stages={baseline:'1 / 3　验证基线',routes:'2 / 3　独立求解',paired:'3 / 3　统一复评'};
+            const card=add(run,'div','','md-card');
+            add(card,'strong',stages[d.job.stage]);
+            for(const r of d.job.runs){
+                const line=add(card,'div','','md-line');
+                line.dataset.route=r.method;
+                add(line,'span',r.method+' · '+r.seat);
+                const chip=add(line,'span',r.state);
+                window.mtStatus(chip,r.state==='已核验'?'ok':r.state==='受阻'?'risk':'wait');
+                if(['实验受阻','实验验证'].includes(d.phase)&&r.state!=='已核验'){
+                    const retry=add(line,'button','单独重派');
+                    retry.dataset.routeRetry=r.seat;
+                    retry.onclick=async()=>{
+                        if(await window.mtConfirm('仅为 '+r.method+' 新建目录并重新求解，保留其他路线。继续？'))request('debate_retry',r.seat);
+                    };
+                }
+                if(r.reason)add(card,'small',r.reason,'md-warning');
+            }
+            const details=add(card,'details','');
+            add(details,'summary','独立运行记录');
+            for(const r of d.job.runs){
+                add(details,'small',r.method+' · '+(r.value!=null?'首轮 '+Number(r.value.toPrecision(6))+' '+r.unit+' · ':'')+(r.note||r.state));
+                add(details,'code',r.folder);
+            }
+        }
         if(d.job){
             const plan=d.job.config.experiment;
             add(run,'p',plan.methods.join(' / ')+' · '+plan.metric+' · '+plan.repeats+' 轮');
@@ -597,6 +650,10 @@
             add(run,'p',d.result.reason);
             debateTable(run,['排名','方案','均值','标准差'],d.result.scores.map(r=>[
                 r.rank,r.method,Number(r.mean.toPrecision(6))+' '+d.result.unit,Number(r.sd.toPrecision(5))
+            ]));
+            if(d.result.leaders)debateTable(run,['方案','胜基线','最差值','耗时 / 秒'],d.result.scores.map(r=>[
+                r.method,r.method===d.result.plan.methods[0]?'—':r.wins+'/'+d.result.plan.repeats,
+                Number(r.worst.toPrecision(5)),Number(r.seconds.toPrecision(4))
             ]));
             const files=add(run,'details','');
             add(files,'summary','实验文件');
@@ -667,7 +724,7 @@
             Object.assign(body,{fingerprint:state.fingerprint,pending:state.debate?.pending,target:decision});
             if(action==='debate_start'){
                 if(!$('repeats').reportValidity())return false;
-                Object.assign(body,{top:Number($('top').value),repeats:Number($('repeats').value)});
+                Object.assign(body,{parallel:$('parallel').checked,top:Number($('top').value),repeats:Number($('repeats').value)});
             }
         }
         if(action==='review') Object.assign(body,{decision,note:$('note').value,fingerprint:state.fingerprint});
@@ -682,6 +739,11 @@
             if(!res.ok||data.question!==q)throw Error(data.detail||'分题不一致');
             if(action!=='analyze')dirty=false;
             if(action==='load'||action==='review'||action==='deep_adopt'||action==='deep_start')$('note').value='';
+            if(action==='load'){
+                $('parallel').checked=!!data.debate?.parallel&&(parallelAvailable||!!Object.keys(data.debate.pending).length);
+                $('top').value=String(data.debate?.top||1);
+                $('repeats').value=String(data.debate?.repeats||3);
+            }
             show(data,action==='save');
             if(action==='load')go(0);
             else if(page===2)go(2);
@@ -738,7 +800,7 @@
     $('body').oninput=e=>{
         const t=e.target;
         clearFieldErrorFor(t);
-        if(t===$('note')||t===$('file'))return;
+        if(t===$('note')||t===$('file')||$('debate').contains(t))return;
         if(t===$('family'))options();
         if(t===$('problem'))$('parts').replaceChildren();
         if(t===$('formula')&&t.checked)all('#md-files input').forEach(i=>i.checked=false);
@@ -774,7 +836,8 @@
     $('analyze').onclick=()=>request('analyze');
     $('save').onclick=()=>request('save');
     $('debate-start').onclick=async ()=>{
-        if(await window.mtConfirm('各席位会收到本问任务定义和抽样统计，并进行交叉评分。具备运行工具的编程手会在独立目录执行实验。确认材料已脱敏并启动？'))request('debate_start');
+        const mode=$('parallel').checked?'两席将在各自目录读取输入副本并执行候选算法，编程手负责基线与统一复评。':'具备运行工具的编程手会在独立目录执行实验。';
+        if(await window.mtConfirm('各席位会收到本问任务定义和抽样统计，并进行交叉评分。'+mode+'确认材料已脱敏、允许本机运行生成的代码并启动？'))request('debate_start');
     };
     $('debate-stop').onclick=async ()=>{
         if(await window.mtConfirm('停止后续派工并忽略迟到回执。正在执行的任务可能继续。确认停止？'))request('debate_stop');

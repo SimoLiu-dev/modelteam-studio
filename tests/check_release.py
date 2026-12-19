@@ -21,7 +21,7 @@ with zipfile.ZipFile(archive) as z:
     files={n.removeprefix(release+"/") for n in z.namelist() if not n.endswith("/")}
     assert files<=set(paths),files-set(paths)
     for name in ["bootstrap.py","一键安装.bat","windows/bootstrap.bat","windows/menu.bat",
-                 "modeler.py","deep_review.py","model_debate.py","static/modeler.js","static/modeler.css","启动建模手模式.bat","docs/guides/建模手使用指南.md",
+                 "modeler.py","deep_review.py","model_debate.py","parallel_trial.py","static/modeler.js","static/modeler.css","启动建模手模式.bat","docs/guides/建模手使用指南.md",
                  "static/index.html","static/studio.svg","cooperation.py","quality.py","contest.py","contest_schedule.py","static/contest.js","static/contest.css","static/cooperation.js","static/cooperation.css","static/model.css","static/model.js","docs/assets/modeler.png",
                  "model_plot.py","study.py","team_menu.py","solver.py",
                  "series.py","series_review.py","series_report.py","contest_intake.py","delivery.py","delivery_report.py","knowledge.py","knowledge_vectors.py","static/knowledge.js","static/knowledge.css","paper_workspace.py","mcm_report.py","team_roles.py","启动论文手模式.bat","static/paper.js","static/paper.css",

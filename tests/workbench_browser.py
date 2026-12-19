@@ -136,6 +136,14 @@ def exercise(ws, url, out, project):
                     wait(f"!!document.querySelector('{box} header .mt-chip-idle:not(:empty)')")
                     assert js(f"!document.querySelector('{box} [aria-invalid=true]')")
                 shot(name, box)
+                if name == "model":
+                    click('#md-room [data-page="3"]')
+                    wait("!!document.querySelector('#md-parallel').offsetHeight")
+                    assert js("!document.querySelector('#md-parallel').checked")
+                    click('#md-parallel')
+                    assert js("document.querySelector('#md-top').disabled && document.querySelector('#md-top').value==='2'")
+                    assert js("document.querySelector('#md-version').textContent!=='未保存'")
+                    shot('routes',box)
                 if name == "paper":
                     wait("!document.querySelector('.pw-body').inert")
                     click('#pw-focus')
@@ -457,7 +465,7 @@ def exercise(ws, url, out, project):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 50 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 54 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):

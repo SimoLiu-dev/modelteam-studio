@@ -31,7 +31,8 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
         };
         await wait();
         assert.ok(get('room').open);
-        if(process.argv[3]==='debate'){
+        const parallel=process.argv[3]==='parallel';
+        if(parallel||process.argv[3]==='debate'){
             get('question').value='q1';
             get('question').dispatchEvent(new w.Event('change'));await wait();
             get('files').querySelector('input').click();
@@ -40,6 +41,11 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
             get('save').click();await wait();
             d.querySelector('[data-page="3"]').click();await wait();
             get('repeats').value='2';
+            if(parallel){
+                assert.ok(get('parallel')&&!get('parallel').disabled,'Missing parallel solver choice');
+                get('parallel').click();
+                assert.equal(get('top').value,'2');
+            }
             get('debate-start').click();await wait();
             assert.match(get('debate-status').textContent,/独立提案|交叉评估/);
             for(let i=0;i<4500&&!get('debate-status').textContent.includes('已验证');i++)await tick();
@@ -47,11 +53,17 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
             assert.ok(get('debate-plans').textContent.includes('总分 / '+(w.modelTeam.members.length-1)*25));
             assert.match(get('debate-run').textContent,/seasonal/);
             assert.match(get('debate-run').textContent,/复跑、复评一致/);
+            if(parallel){
+                assert.match(get('debate-run').textContent,/主指标领先.*seasonal/);
+                assert.match(get('debate-run').textContent,/moving/);
+                assert.equal(get('debate-run').querySelectorAll('[data-route]').length,3);
+            }
             get('close').click();await tick();
             w.activeChannel='q1';
             d.getElementById('pg-open').click();
             for(let i=0;i<250&&d.getElementById('pg-debate').hidden;i++)await tick();
             assert.match(d.getElementById('pg-debate').textContent,/已验证/);
+            if(parallel)assert.match(d.getElementById('pg-debate').textContent,/主指标领先.*seasonal/);
             d.querySelector('#pg-debate button').click();await wait();
             assert.ok(!get('debate').hidden);
             console.log('OK: Model debate screen, verified metrics and programmer link');

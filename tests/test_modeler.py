@@ -124,6 +124,131 @@ class Modeling(unittest.TestCase):
         return {"ratings":{k:dict(scores=[5-i]*5,reason="滚动评估具备可比性，需要检查周期失效",veto=block)
                 for i,(k,n) in enumerate(d["authors"].items()) if n!=name}}
 
+    def start_race(self):
+        self.begin_debate(top=2,parallel=True,repeats=2).raise_for_status()
+        self.proposals()
+        for seat in deep_review.TEAM:
+            self.submit(seat,self.scores(seat))
+        d=self.debate()
+        self.assertEqual(d["job"].get("stage"),"baseline")
+        self.assertEqual(list(d["pending"]),["codex-2"])
+        return d
+
+    def workdir(self,seat):
+        import model_debate
+        key=self.debate()["pending"][seat]
+        return model_debate.execution_dir(self.board.path.parent,"q1",seat,key,self.board.project)
+
+    def solve_route(self,seat,offset,wrong=False):
+        import subprocess, solver
+        root=self.workdir(seat)
+        if not (root/"src/q1_check.py").exists():
+            (root/"src/q1_check.py").write_text(
+                "import json,csv\nr=next(csv.DictReader(open('results/q1_results.csv')))\n"
+                "json.dump({'mae':{'value':abs(float(r['pred'])-5),'unit':'u'}},open('results/q1_metrics.json','w'))\n")
+        key="bad" if wrong else "3"
+        (root/"src/q1_solve.py").write_text(
+            f"open('results/q1_results.csv','w').write('day,pred\\n{key},{offset}\\n')\n")
+        subprocess.run([solver.ENV,solver.ROOT/"solver.py","q1","--input","inputs/history.csv"],
+                       cwd=root,check=True,capture_output=True,timeout=30)
+        self.submit(seat,dict(status="done",note="按统一评估规则完成独立复跑。"))
+        return root
+
+    def test_parallel_requires_two_coding_seats(self):
+        _, self.board.team=team_roles.plan((1,0,1))
+        self.board.review_online=lambda:set(self.board.team["members"])
+        self.assertEqual(self.begin_debate(top=2,parallel=True).status_code,409)
+        self.assertIsNone(self.debate())
+
+    def test_race_cannot_advance_without_baseline_evidence(self):
+        self.start_race()
+        self.submit("codex-2",dict(status="done",note="没有实际执行就提交完成状态"))
+        d=self.debate()
+        self.assertEqual(d["phase"],"实验受阻")
+        self.assertFalse(d["pending"])
+        self.assertEqual(self.post("debate_verify",revision=2,fingerprint=self.ticket,pending={}).status_code,409)
+
+    def test_route_retry_preserves_other_result_and_excludes_stale_reply(self):
+        self.start_race()
+        base=self.solve_route("codex-2",4)
+        d=self.debate()
+        self.assertEqual(d["job"]["stage"],"routes")
+        a,b=d["pending"]
+        self.assertNotIn("codex-2",(a,b))
+        self.assertEqual(len({base,self.workdir(a),self.workdir(b)}),3)
+        old=d["pending"][a]
+        self.solve_route(a,6,wrong=True)
+        self.assertEqual(list(self.debate()["pending"]),[b])
+        self.solve_route(b,7)
+        d=self.debate()
+        self.assertEqual(d["phase"],"实验受阻")
+        self.assertIn("样本",d["reason"])
+        self.assertFalse(d.get("result"))
+        self.post("debate_retry",target=a,revision=2,pending={},fingerprint=self.ticket).raise_for_status()
+        self.assertEqual(list(self.debate()["pending"]),[a])
+        self.submit(a,dict(status="blocked",note="过期回复不应影响新任务"),old)
+        self.assertEqual(list(self.debate()["pending"]),[a])
+        self.solve_route(a,5)
+        d=self.debate()
+        self.assertEqual(d["job"]["stage"],"paired")
+        self.assertEqual(list(d["pending"]),["codex-2"])
+        final=self.workdir("codex-2")
+        self.assertEqual(len(list((final/"src").glob("q1_algo_*.py"))),3)
+        self.assertEqual((final/"src/q1_score.py").read_bytes(),(base/"src/q1_check.py").read_bytes())
+        (final/"src/q1_score.py").write_text("raise SystemExit")
+        with self.assertRaises(ValueError):
+            self.workdir("codex-2")
+        self.submit("codex-2",dict(status="done",note="评分器被修改，不可采用"))
+        self.assertEqual(self.debate()["phase"],"实验受阻")
+
+    def test_changed_scorer_blocks_parallel_collection(self):
+        self.start_race()
+        self.solve_route("codex-2",4)
+        a,b=self.debate()["pending"]
+        self.solve_route(a,5)
+        path=self.workdir(b)/"src/q1_check.py"
+        path.write_text(path.read_text()+"\n# changed")
+        with self.assertRaises(ValueError):
+            self.workdir(b)
+        self.submit(b,dict(status="done",note="评分器已改动不应允许通过"))
+        self.assertEqual(self.debate()["phase"],"实验受阻")
+        self.assertFalse(self.debate().get("result"))
+
+    def test_two_coders_can_reuse_programmer_and_recheck_independent_artifacts(self):
+        _, self.board.team=team_roles.plan((2,0,0))
+        self.board.review_online=lambda:set(self.board.team["members"])
+        self.begin_debate(top=2,parallel=True).raise_for_status()
+        for i,name in enumerate(self.board.team["members"]):
+            self.submit(name,self.proposal(i))
+        for name in self.board.team["members"]:
+            self.submit(name,self.scores(name))
+        self.solve_route("codex-2",4)
+        d=self.debate()
+        self.assertEqual(set(d["pending"]),{"codex-1","codex-2"})
+        for name,key in d["pending"].items():
+            prompt=deep_review.task(self.board.path.parent,"q1",name,key)
+            self.assertEqual(sum(m in prompt for m in ["seasonal","moving"]),1)
+        path=self.solve_route("codex-2",6)
+        self.solve_route("codex-1",5)
+        self.assertEqual(list(self.debate()["pending"]),["codex-2"])
+        self.workdir("codex-2")
+        (path/"results/q1_results.csv").write_text("tampered")
+        with self.assertRaises(ValueError):
+            self.workdir("codex-2")
+
+    def test_race_skips_vetoed_alternatives(self):
+        self.begin_debate(top=2,parallel=True).raise_for_status()
+        self.proposals()
+        for seat in deep_review.TEAM:
+            ratings=self.scores(seat)
+            for label,row in ratings["ratings"].items():
+                row["veto"]=label!="A"
+            self.submit(seat,ratings)
+        d=self.debate()
+        self.assertFalse(d["pending"])
+        self.assertNotIn("job",d)
+        self.assertIn("不足",d["reason"])
+
     def test_debate_independence_and_no_self_vote(self):
         self.begin_debate().raise_for_status()
         d=self.debate()
