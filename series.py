@@ -8,6 +8,7 @@ import uuid
 from fastapi import HTTPException
 
 import contest
+import contest_intake
 import delivery
 import delivery_report as report
 import room_io
@@ -62,7 +63,7 @@ class Series:
         uid = self.data["tasks"].get(q)
         return self.board.engine.tasks.get(uid)
 
-    def start(self, raw):
+    def validate(self, raw):
         b = self.board
         if self.active() or b.contest.plan:
             raise ValueError("请先结束当前流程。")
@@ -72,6 +73,14 @@ class Series:
             raise ValueError("请选择 2–20 问，启用 Python 复现和每问主图。")
         if b.contest._busy().intersection(questions):
             raise ValueError("所选频道仍有未结束的任务。")
+        return plan
+
+    def start(self, raw):
+        b = self.board
+        plan = self.validate(raw)
+        questions = {v["channel"]:v for v in plan["questions"]}
+        if "drafts" in raw:
+            contest_intake.prepare(b,plan,raw["drafts"])
         order = list(TopologicalSorter({q:v["depends"] for q,v in questions.items()}).static_order())
         configs = {}
         for q in order:
@@ -214,6 +223,7 @@ class Series:
 
 def install(app, series):
     b=series.board
+    contest_intake.install(app,series)
 
     @app.get("/api/series")
     def view():
@@ -228,6 +238,10 @@ def install(app, series):
                 if body.get("revision")!=(d and d["revision"]):
                     raise ValueError("进度已更新，请刷新。")
                 action=body.get("action")
+                if action=="prepare":
+                    raw=body.get("plan")
+                    plan=series.validate(raw)
+                    return {"revisions":contest_intake.prepare(b,plan,raw.get("drafts"))}
                 if action=="start":
                     series.start(body.get("plan"))
                 elif series.active() and action=="stop":
@@ -240,7 +254,9 @@ def install(app, series):
                 else:
                     raise ValueError("操作无效")
                 return series.view()
-            except (OSError,ValueError) as exc:
+            except (OSError,KeyError,TypeError) as exc:
+                raise HTTPException(409,"无法读写本地配置，请检查文件后重试。") from exc
+            except ValueError as exc:
                 raise HTTPException(409,str(exc)) from exc
 
     @app.get("/api/series/package")

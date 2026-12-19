@@ -149,6 +149,83 @@ class SeriesTests(unittest.TestCase):
         self.assertIn("q1",state["reason"])
         self.assertEqual(len(self.board.engine.tasks),1)
 
+    def test_local_document_preview_and_saved_configuration(self):
+        doc="平方模型\n问题一：读 value.csv，计算平方。\n问题二：对上一问结果再求平方。"
+        uploaded=self.client.post("/api/series/document",files={"file":("题目.md",doc.encode())})
+        self.assertEqual(uploaded.json(),{"text":doc})
+        self.assertFalse(self.board.knowledge.documents())
+        key=self.board.knowledge.ingest("题目.md",doc.encode())["id"]
+        read=self.client.post("/api/series/preview",json={"document":key})
+        self.assertEqual(read.json(),{"text":doc})
+        self.assertFalse(self.board.knowledge.enabled())
+        existing=self.root/"programmer-q1.json"
+        previous=existing.read_bytes()
+        new=self.root/"programmer-q2.json"
+        new.unlink()
+        outline=self.client.post("/api/series/preview",json=read.json()).json()
+        q1,q2=outline["questions"]
+        self.assertEqual(q1["saved"]["revision"],1)
+        self.assertEqual(q1["inputs"],["inputs/value.csv"])
+        self.assertEqual(q2["depends"],["q1"])
+        self.assertFalse(new.exists())
+        self.plan["drafts"]={"q1":{"revision":1},"q2":dict(revision=0,goal=q2["goal"],inputs=[],formula=True)}
+        self.assertEqual(self.action("prepare")["revisions"],{"q1":1,"q2":1})
+        self.assertFalse(self.board.engine.tasks)
+        self.assertEqual(json.loads(new.read_bytes())["config"]["goal"],q2["goal"])
+        self.action("prepare",409)
+        self.assertEqual(previous,existing.read_bytes())
+
+    def test_preview_to_delivery_and_preflight(self):
+        for q in ("q1","q2"):
+            (self.root/f"programmer-{q}.json").unlink()
+        text="平方模型\n问题一：读取 value.csv 求平方。\n问题二：把第1问结果再平方。"
+        draft=self.client.post("/api/series/preview",json=dict(text=text)).json()
+        self.plan["questions"]=[dict(item,plot=True) for item in draft["questions"]]
+        drafts=self.plan["drafts"]={item["channel"]:dict(revision=0,goal=item["goal"],
+            inputs=item["inputs"],formula=False) for item in draft["questions"]}
+        self.action("start",409)
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        drafts["q2"]["inputs"]=["inputs/../bad.csv"]
+        self.action("prepare",409)
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        drafts["q2"].update(inputs=[],formula=True)
+        self.action("start")
+        self.assertEqual(self.finish("q1",4)["rows"][0]["state"],"已核验")
+        self.assertEqual(self.finish("q2",16)["state"],"待人工验收")
+
+    def test_document_readers_and_channel_limit(self):
+        from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+        doc=Document()
+        lines=["Task 1: Estimate demand.","Task 2: Apply Task 1 results."]
+        for line in lines:
+            doc.add_paragraph(line)
+        stream=io.BytesIO()
+        doc.save(stream)
+        writer=PdfWriter()
+        for line in lines:
+            page=writer.add_blank_page(612,792)
+            font=DictionaryObject({NameObject("/Type"):NameObject("/Font"),
+                                   NameObject("/Subtype"):NameObject("/Type1"),
+                                   NameObject("/BaseFont"):NameObject("/Helvetica")})
+            page[NameObject("/Resources")]=DictionaryObject({
+                NameObject("/Font"):DictionaryObject({NameObject("/F1"):font})})
+            content=DecodedStreamObject()
+            content.set_data(f"BT /F1 12 Tf 10 100 Td ({line}) Tj ET".encode())
+            page[NameObject("/Contents")]=content
+        pdf=io.BytesIO()
+        writer.write(pdf)
+        for name,data in [("example.docx",stream),("example.pdf",pdf)]:
+            with self.subTest(name=name):
+                response=self.client.post("/api/series/document",files={"file":(name,data.getvalue())})
+                self.assertEqual(response.status_code,200,response.text)
+                result=self.client.post("/api/series/preview",json=response.json())
+                self.assertEqual(result.json()["questions"][1]["depends"],["q1"])
+        self.assertEqual(self.client.post("/api/series/document",files={"file":("bad.exe",b"x")}).status_code,422)
+        self.assertEqual(self.client.post("/api/series/preview",json=dict(text="\n".join(lines+["Task 3: x"]))).status_code,422)
+        self.assertFalse(self.board.knowledge.documents())
+
     def test_guards(self):
         self.plan["questions"][1]["depends"]=["q2"]
         self.action("start",409)

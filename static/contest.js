@@ -64,6 +64,7 @@
                 setTimeout(()=>URL.revokeObjectURL(link.href),30000);return;
             }
             const result=await response.json();
+            if(action==='prepare'){notice.textContent='';return result;}
             if(action==='edit'){
                 if(await window.openDeliveryDraft(result.questions.join(' '),result.draft)){
                     modal.close();cockpit.close();
@@ -121,6 +122,161 @@
             });
             add(content,'p','由同一支团队按依赖顺序执行。查看回报或处理掉线，请返回驾驶舱。');
         }
+    }
+    function intake(form,fields,name,rows,sync){
+        const panel=add(form,'details','','race-intake');
+        fields.after(panel);
+        add(panel,'summary','智能拆题　·　从文件、知识库或原文开始');
+        add(panel,'p','在本机识别编号、前置关系和 inputs 里的附件。预览不保存、不调用模型。');
+        const sources=add(panel,'div','','race-sources');
+        const file=add(sources,'input');
+        file.type='file';file.accept='.md,.txt,.pdf,.docx';file.hidden=true;
+        button(sources,'选择赛题文件',()=>file.click());
+        const docs=add(sources,'select');
+        docs.setAttribute('aria-label','选择知识库赛题');
+        add(docs,'option','从本地知识库选择').value='';
+        const text=add(panel,'textarea');
+        text.id='race-text';text.rows=5;text.maxLength=80000;
+        text.placeholder='共享单车调度\n问题一：用附件 1 估计各站点的需求。\n问题二：根据上一问结果优化调度方案。';
+        text.setAttribute('aria-label','赛题原文');
+        const controls=add(panel,'div','','race-sources');
+        const run=button(controls,'预览拆题',()=>operate(run,async()=>{
+            const draft=await api('series/preview',{text:text.value});
+            if((active||rows.some(row=>row.title.value||row.options.some(([,box])=>box.checked))) &&
+               !await window.mtConfirm('替换表单里的小问、依赖与未保存的拆题修改？已保存的编程手配置会保留。'))return;
+            apply(draft);
+        }));
+        run.id='race-preview';
+        const status=add(controls,'span');
+        status.setAttribute('role','status');
+        let active=false,loaded=false,busy=false,original="";
+        const hint=add(form,'p','','race-hint');
+        hint.hidden=true;
+        form.querySelector('h3').after(hint);
+        async function api(path,body){
+            const headers={'X-Session-Token':window.__SESSION_TOKEN__};
+            if(body && !(body instanceof FormData)){
+                headers['Content-Type']='application/json';body=JSON.stringify(body);
+            }
+            const response=await fetch('/api/'+path,{headers,method:body?'POST':'GET',body,cache:'no-store'});
+            const data=await response.json();
+            if(!response.ok)throw Error(data.detail||'读取失败，请重试。');
+            return data;
+        }
+        async function operate(btn,fn){
+            if(busy)return;
+            busy=true;
+            const old=btn.textContent;
+            btn.textContent='读取中…';
+            panel.setAttribute('aria-busy','true');
+            panel.querySelectorAll('button,textarea,select').forEach(el=>el.disabled=true);
+            status.textContent='';status.className='';
+            try{await fn();}
+            catch(e){status.textContent=e.message;status.className='danger';}
+            finally{
+                busy=false;btn.textContent=old;
+                panel.removeAttribute('aria-busy');
+                panel.querySelectorAll('button,textarea,select').forEach(el=>el.disabled=false);
+            }
+        }
+        panel.ontoggle=async()=>{
+            if(!panel.open||loaded)return;
+            loaded=true;
+            try{
+                for(const doc of await api('knowledge'))add(docs,'option',doc.name).value=doc.id;
+            }catch{loaded=false;status.textContent='知识库暂时不可用，可以直接粘贴。';}
+        };
+        function changed(){
+            status.className='';
+            status.textContent=active?'下方仍是上次预览，请重新拆题以应用原文修改。':'';
+        }
+        text.oninput=changed;
+        async function replace(btn,path,body){
+            await operate(btn,async()=>{
+                if(text.value.trim()&&!await window.mtConfirm('用所选文件替换上方的赛题原文？'))return;
+                const result=await api(path,body);
+                text.value=result.text;changed();
+                if(!active)status.textContent='已读取正文，请核对后预览。';
+            });
+        }
+        file.onchange=async()=>{
+            if(!file.files.length)return;
+            const data=new FormData();
+            data.append('file',file.files[0]);file.value='';
+            await replace(sources.querySelector('button'),'series/document',data);
+        };
+        docs.onchange=async()=>{
+            if(docs.value)await replace(run,'series/preview',{document:Number(docs.value)});
+            docs.value='';
+        };
+        function apply(draft){
+            active=true;original=text.value;notice.textContent="";
+            if(!name.value.trim())name.value=draft.name;
+            for(const row of rows){
+                row.group.querySelector('.race-imported')?.remove();
+                const item=draft.questions.find(x=>x.channel===row.ch);
+                row.chosen.checked=!!item;
+                row.title.value=item?.title||'';
+                row.plot.checked=true;
+                row.readDraft=null;
+                for(const [other,box] of row.options)box.checked=!!item?.depends.includes(other);
+                if(!item)continue;
+                const area=add(row.group,'div','','race-imported');
+                const label=add(area,'label','第 '+item.line+' 行起 · 编程手求解目标');
+                const goal=add(label,'textarea');
+                goal.value=item.saved?.goal??item.goal;goal.rows=3;
+                if(item.saved){
+                    goal.readOnly=true;
+                    add(area,'p','保留已有配置 · '+(item.saved.inputs.join('、')||'无直接附件')+
+                        (item.saved.experiment?'。请先在编程手切换为单方案。':'。修改请前往编程手。'));
+                    row.readDraft=()=>({revision:item.saved.revision});
+                }else{
+                    const line=add(area,'div','','race-deps');
+                    const none=check(line,'无直接附件（纯公式或只读前问）',false);
+                    const extra=add(area,'details');
+                    const summary=add(extra,'summary');
+                    const list=add(extra,'div','','race-deps');
+                    const choices=draft.files.map(f=>[f,check(list,f.slice(7),item.inputs.includes(f))]);
+                    const selected=()=>choices.filter(([,box])=>box.checked).map(([f])=>f);
+                    function update(){
+                        const names=selected().map(f=>f.slice(7));
+                        summary.textContent=names.length?'输入附件 · '+names.join('、'):
+                            draft.files.length?'选择 inputs 中的附件':'inputs 中暂无可选附件';
+                    }
+                    none.onchange=()=>{if(none.checked)choices.forEach(([,box])=>box.checked=false);update();};
+                    list.onchange=()=>{none.checked=false;update();};
+                    update();
+                    row.readDraft=()=>({revision:0,goal:goal.value,inputs:selected(),formula:none.checked});
+                }
+                for(const warning of item.warnings)add(area,'p',warning,'race-warning');
+            }
+            sync();
+            const kept=draft.questions.filter(x=>x.saved).length;
+            const edges=draft.questions.reduce((n,item)=>n+item.depends.length,0);
+            hint.hidden=false;
+            hint.textContent='识别 '+draft.questions.length+' 问 · '+edges+' 条前置关系 · 保留 '+kept+
+                ' 份已有配置。请逐问核对目标、附件和依赖。启动时，所选题目与目标将发送给团队。';
+            status.textContent='已填入下方表单，尚未保存。';
+            panel.open=false;
+            form.querySelector('#race-prepare').hidden=kept===draft.questions.length;
+            form.querySelector('h3').scrollIntoView({block:'start'});
+        }
+        return selected=>{
+            if(busy)throw Error('请等待读取完成。');
+            if(!active)return;
+            if(text.value!==original)throw Error('赛题原文已变化，请重新预览拆题。');
+            const drafts={};
+            for(const row of selected){
+                if(!row.readDraft)throw Error(channelName(row.ch)+'未包含在拆题预览中，请重新拆题。');
+                const d=row.readDraft();
+                if(!d.revision){
+                    if(!d.goal.trim()||d.goal.length>1600)throw Error(channelName(row.ch)+'请填写 1–1600 字求解目标。');
+                    if(!d.formula&&!d.inputs.length)throw Error(channelName(row.ch)+'请选择输入附件，或确认无直接附件。');
+                }
+                drafts[row.ch]=d;
+            }
+            return drafts;
+        };
     }
     function setup(data){
         editing=true;
@@ -197,11 +353,13 @@
                     options.push([other,check(deps,channelName(other),q?.depends.includes(other)||false)]);
                 }
             }
-            rows.push({ch,chosen,title,plot,difficulty,options});
+            rows.push({ch,group,chosen,title,plot,difficulty,options});
         }
         function sync(){
             const enabled=new Set(rows.filter(r=>r.chosen.checked).map(r=>r.ch));
             for(const row of rows){
+                const imported=row.group.querySelector('.race-imported');
+                if(imported)imported.hidden=!row.chosen.checked;
                 row.difficulty.disabled=!row.chosen.checked;
                 row.title.disabled=row.plot.disabled=!!data.started||!row.chosen.checked;
                 for(const [other,box] of row.options){
@@ -222,19 +380,50 @@
         save.disabled=!channels.length;
         if(plan) button(tools,'取消',()=>draw(data));
         if(!plan){
-            const start=button(tools,'整题自动交付',async()=>{
-                if(!form.reportValidity())return;
-                const questions=rows.filter(r=>r.chosen.checked).map(r=>({
+            const readDrafts=intake(form,fields,name,rows,sync);
+            async function submitSeries(onlySave){
+                if(!form.reportValidity()||working)return;
+                const selected=rows.filter(r=>r.chosen.checked);
+                const questions=selected.map(r=>({
                     channel:r.ch,title:r.title.value,plot:r.plot.checked,
                     depends:r.options.filter(([,el])=>el.checked).map(([other])=>other)
                 }));
+                let drafts;
+                try{drafts=readDrafts(selected);}
+                catch(error){notice.textContent=error.message;return;}
+                notice.textContent='';
                 const config={name:name.value,deadline:Math.floor(new Date(end.value).getTime()/1000),
-                              questions,auto:false,python:python.checked};
-                if(await window.mtConfirm('将按依赖顺序连续调用团队，执行代码并覆盖同名分题产物。前问结果会复制到 inputs 供后问使用。整稿独立保存，需人工验收。请确认项目可信且已备份。',{title:'启动 '+questions.length+' 问自动交付',confirmLabel:'启动整题'}))
-                    seriesRequest('start',config);
-            });
+                              questions,auto:false,python:python.checked,drafts};
+                const count=Object.values(drafts||{}).filter(d=>!d.revision).length;
+                const action=onlySave?'prepare':'start';
+                const message=(count?'将在编程手新建 '+count+' 份配置，保留已有配置。':'')+
+                    (onlySave?'仅保存所选小问的目标和附件，不派工。':
+                     '所选目标与题目会发送给模型。按依赖连续调用团队、执行代码并覆盖同名产物，复制前问结果到 inputs。请确认内容可分享且项目可信、已备份。');
+                if(!await window.mtConfirm(message,{title:onlySave?'保存分题配置':'启动 '+questions.length+' 问自动交付',
+                    confirmLabel:onlySave?'保存配置':'启动整题'}))return;
+                const btn=onlySave?prepare:start;
+                const label=btn.textContent;
+                btn.textContent=onlySave?'保存中…':'启动中…';
+                form.inert=true;
+                let result;
+                try{result=await seriesRequest(action,config);}
+                finally{form.inert=false;btn.textContent=label;}
+                if(result?.revisions){
+                    for(const row of selected){
+                        const revision=result.revisions[row.ch];
+                        row.readDraft=()=>({revision});
+                        row.group.querySelectorAll('.race-imported input,.race-imported textarea').forEach(el=>el.disabled=true);
+                    }
+                    prepare.hidden=!rows.some(r=>r.readDraft&&!r.readDraft().revision);
+                    form.querySelector('.race-hint').textContent='已保存所选小问配置。可在编程手检查，也可以直接启动整题。';
+                    window.mtToast('已保存编程手配置，未启动任务。');
+                }
+            }
+            const prepare=button(tools,'保存分题配置',()=>submitSeries(true));
+            prepare.id='race-prepare';prepare.hidden=true;
+            const start=button(tools,'整题自动交付',()=>submitSeries(false));
             start.id='race-series';
-            add(form,'p','整题自动交付使用编程手已保存的单方案配置。请选择 2–20 问，启用 Python 和每问主图。按依赖逐问执行，自动合稿，无需逐阶段确认。');
+            add(form,'p','普通计划只记录标题和依赖。整题自动交付使用已保存的单方案配置，或按拆题预览新建配置。请选择 2–20 问，启用 Python 和每问主图。按依赖逐问执行，自动合稿，无需逐阶段确认。');
             if(batch.state)button(tools,'返回交付进度',showSeries);
         }
         form.onsubmit=event=>{

@@ -39,7 +39,7 @@ def stop(process):
     process.wait(timeout=12)
 
 
-def exercise(ws, url, out):
+def exercise(ws, url, out, project):
     errors = []
     failures = []
 
@@ -156,6 +156,26 @@ def exercise(ws, url, out):
                     wait("document.querySelector('#mt-confirm').open")
                     click('#mt-confirm-cancel')
                     wait("!document.querySelector('#mt-confirm').open")
+                    fill('.race-setup [name=title]', '')
+                    sample=project/"inputs/附件1.csv"
+                    sample.write_text("id,y\n1,3\n")
+                    click(".race-intake summary")
+                    fill("#race-text","共享单车调度\n问题一：用附件 1 估算各站需求。\n问题二：根据第一问结果优化调度。")
+                    click("#race-preview")
+                    wait("document.querySelectorAll('.race-imported').length===2")
+                    assert js("document.querySelector('.race-setup [name=title]').value==='共享单车调度'")
+                    assert js("document.querySelector('.race-imported summary').textContent.includes('附件1.csv')")
+                    assert js("document.querySelectorAll('.race-setup fieldset')[1].querySelector('.race-deps input').checked")
+                    click('#race-prepare')
+                    wait("document.querySelector('.race-notice').textContent.includes('无直接附件')")
+                    click('.race-setup fieldset:nth-of-type(2) .race-imported input')
+                    click('#race-prepare')
+                    wait("document.querySelector('#mt-confirm').open")
+                    click('#mt-confirm-cancel')
+                    wait("!document.querySelector('#mt-confirm').open")
+                    assert js("!document.querySelector('.race-notice').textContent")
+                    shot('intake','#race-room')
+                    sample.unlink()
                     js("document.getElementById('race-room').close()")
                 js(f"document.querySelector('{box}').close()")
     # Reload the same isolated profile. Theme, zoom and onboarding must persist.
@@ -268,6 +288,26 @@ def exercise(ws, url, out):
     wait("!!document.querySelector('.race-entry')")
     click('.race-entry')
     wait("!!document.querySelector('.race-setup input[name=title]')")
+    click(".race-intake summary")
+    js("""(() => {
+        const picker=document.querySelector('.race-intake input[type=file]'), dt=new DataTransfer();
+        const lines=['平方模型','Task 1: Square 2.','Task 2: Use the result of Task 1.'];
+        dt.items.add(new File([lines.join(String.fromCharCode(10))],'题面.md'));
+        picker.files=dt.files;
+        picker.dispatchEvent(new Event('change'));
+    })()""")
+    wait("document.querySelector('#race-text').value.includes('Square 2') && !document.querySelector('#race-preview').disabled")
+    click("#race-preview")
+    wait("document.querySelectorAll('.race-imported').length===2")
+    for n in (1,2):
+        click(f".race-setup fieldset:nth-of-type({n}) .race-imported input")
+    click('#race-prepare')
+    wait("document.querySelector('#mt-confirm').open")
+    click('#mt-confirm-ok')
+    wait("document.querySelector('.race-hint').textContent.includes('已保存所选小问配置')")
+    assert js("document.querySelector('#race-prepare').hidden")
+    assert js("document.querySelector('.race-imported textarea').disabled")
+    assert js("document.querySelector('.race-setup [name=title]').value==='平方模型'")
     fill('.race-setup input[name=title]', '协作回归测试')
     click('.race-setup .primary')
     wait("!!document.querySelector('.race-hero .mt-chip')")
@@ -411,7 +451,7 @@ def exercise(ws, url, out):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 42 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 46 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):
@@ -444,7 +484,7 @@ def main(out):
         pages = json.load(urllib.request.urlopen(f"http://127.0.0.1:{debug}/json", timeout=5))
         with connect(next(p["webSocketDebuggerUrl"] for p in pages if p["type"]=="page"),
                      proxy=None, max_size=10000000) as ws:
-            exercise(ws,url,out)
+            exercise(ws,url,out,project)
 
 
 if __name__ == "__main__":

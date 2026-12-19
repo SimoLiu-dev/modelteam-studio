@@ -83,3 +83,17 @@
 }
 #race-room .race-batch-flow {display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;padding:12px 18px}
 #race-room .race-batch-flow p {font-variant-numeric:tabular-nums}
+#race-room .race-intake {margin:16px 0;background:var(--bg-subtle);padding:12px 16px;border-radius:12px}
+#race-room .race-intake summary {font-weight:600}
+#race-room .race-sources {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+#race-room .race-sources select {background:var(--bg);color:var(--text);padding:8px 10px;border:1px solid var(--border);border-radius:8px;max-width:100%;font:inherit}
+#race-room .race-sources span {font-size:13px;color:var(--text-dim);overflow-wrap:anywhere}
+#race-room .race-sources .danger {color:var(--danger)}
+#race-room textarea {display:block;box-sizing:border-box;width:100%;resize:vertical;color:var(--text);font:14px/1.6 var(--ui-font);background:var(--bg);border:1px solid var(--border-strong);border-radius:8px;padding:9px 12px;margin-top:7px}
+#race-room .race-imported {margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-size:13px;overflow-wrap:anywhere}
+#race-room .race-imported details {margin:8px 0}
+#race-room .race-imported .race-deps {gap:6px 14px}
+#race-room .race-imported input {flex:none}
+#race-room .race-imported .race-warning {color:var(--text);border-left:2px solid var(--accent);padding-left:9px}
+#race-room .race-imported textarea:read-only {background:var(--bg-subtle)}
+#race-room .race-imported details .race-deps {max-height:160px;overflow:auto}
