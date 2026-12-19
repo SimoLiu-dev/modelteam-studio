@@ -215,6 +215,11 @@ def prepare(board, plan, drafts):
 def install(app,series):
     b=series.board
 
+    @app.get("/api/series/inputs")
+    def available_inputs():
+        with b.lock:
+            return candidates(b)
+
     @app.post("/api/series/document")
     def document(file:UploadFile):
         ext=Path(file.filename or "").suffix.lower()

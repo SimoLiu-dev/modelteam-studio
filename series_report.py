@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import HTTPException, Response
 
 import delivery_report as report
+import delivery_paths
 import paper_workspace as paper
 
 
@@ -18,6 +19,7 @@ def combine(data, parts):
     fields["title"] = data["name"]
     citations = {}
     keywords = {}
+    appendices = []
     for q in data["order"]:
         question = data["questions"][q]
         draft = parts[q]["draft"]
@@ -30,6 +32,8 @@ def combine(data, parts):
             if word.strip():
                 keywords.setdefault(word.strip().casefold(),word.strip())
         label = "第 "+q[1:]+" 问"
+        if "[[" in draft.get("appendix",""):
+            appendices.append(label+"详细图\n"+draft["appendix"].strip())
         for field in ("abstract","problem","analysis","assumptions","symbols","methods",
                       "validation","discussion","conclusion","log"):
             heading = label
@@ -48,7 +52,10 @@ def combine(data, parts):
     if bridges:
         fields["analysis"] = "跨问数据关系\n"+"\n".join(bridges)+"\n\n"+fields["analysis"]
     fields["keywords"] = "；".join(keywords.values())
-    fields["appendix"] = "各问复现脚本、图表与核验清单见分题压缩包。跨问交接关系见 review/dependencies.json。"
+    fields["appendix"] = ("各问复现脚本、图表与核验清单见 questions/。跨问交接关系见 review/dependencies.json。"
+                          "\n"+delivery_paths.REPLAY_NOTE)
+    if appendices:
+        fields["appendix"] += "\n\n"+"\n\n".join(appendices)
     if any(len(v)>80000 for v in fields.values()):
         raise ValueError("合稿章节超过论文手 8 万字符限制。")
     return {k:v.strip() for k,v in fields.items()}
@@ -90,19 +97,26 @@ def merge(series):
     board = series.board
     parts = {q:series.check(q) for q in data["order"]}
     draft = combine(data,parts)
+    if data.get("outline"):
+        draft["log"]+="\n自主拆题 · "+data["team"]["leader"]+(" · 计划经人工修订" if data.get("edited") else "")
+    for r in data.get("judgments",[]):
+        draft["log"]+="\n独立模拟评审 · "+r["seat"]+" · "+r["decision"]
     if data.get("analysis"):
         review=board.engine.tasks[data["review"]]
         audit=["整题深审 · "+e["sender"]+" · "+e["metadata"]["phase"] for e in review["events"][1:]]
         draft["log"]="\n".join([*audit,draft["log"]])
         if len(draft["log"])>80000:
             raise ValueError("整题使用记录过长，请精简后重试。")
+    draft = {key:delivery_paths.clean_text(value,board.project) for key,value in draft.items()}
     items,_ = paper.collect(board,data["order"])
     compiled = paper.compile_text(draft,items,library=board.knowledge)
     if compiled["errors"]:
         raise ValueError(compiled["errors"][0])
-    if len(compiled["figures"])!=len(parts):
-        raise ValueError("合稿主图数量与分题数不符。")
+    if (compiled["review"]["body_figures"]!=len(parts) or
+            compiled["review"]["appendix_figures"]!=sum(bool(item["report"].get("summary")) for item in parts.values())):
+        raise ValueError("合稿正文或附录图数量与分题核验记录不符。")
     word = paper.word(board,compiled,items)
+    delivery_paths.check_document(word,"paper/manuscript.docx")
     edges = []
     for q in data["order"]:
         extra = report.spec(series.task(q)).get("extra",[])
@@ -112,23 +126,40 @@ def merge(series):
             if parts[q]["report"]["sha256"].get(path)!=expected:
                 raise ValueError(q+" 的交接表与上游结果不一致。")
             edges.append(dict(parent=parent,child=q,source=source,input=path,sha256=expected))
-    manifest = dict(order=data["order"],edges=edges,word_sha256=report.digest(word),
-                    checks=compiled["issues"],packages={q:r["checksum"] for q,r in parts.items()})
+    handoffs = {(edge["child"],edge["input"]) for edge in edges}
+    external_inputs = {q:{name:parts[q]["report"]["sha256"][name]
+                          for name in parts[q]["report"]["inputs"] if (q,name) not in handoffs}
+                       for q in data["order"]}
+    external_inputs = {q:files for q,files in external_inputs.items() if files}
+    manifest = dict(order=data["order"],edges=edges,external_inputs=external_inputs,
+                    word_sha256=report.digest(word),
+                    checks=compiled["issues"],paper_review=compiled["review"],
+                    packages={q:r["checksum"] for q,r in parts.items()})
+    if "originalDeadline" in data:
+        manifest.update(original_deadline=data["originalDeadline"],deadline=data["deadline"])
     path = archive(series)
     with tempfile.TemporaryDirectory(dir=path.parent) as folder:
         tmp=Path(folder)/"combined.zip"
         with zipfile.ZipFile(tmp,"w") as z:
+            manifest["replay_tools"] = delivery_paths.add_tools(z)
+            z.writestr("开始复现.txt","复现工具在 replay/，步骤见 review/复现说明.txt。\n")
+            z.writestr("review/复现说明.txt",delivery_paths.instructions(bool(external_inputs)))
             z.writestr("paper/manuscript.docx",word)
             z.writestr("paper/draft.json",json.dumps(draft,ensure_ascii=False,indent=2))
             z.writestr("review/dependencies.json",json.dumps(manifest,ensure_ascii=False,indent=2))
             z.writestr("review/AI.txt",draft["log"])
             z.writestr("review/timeline.json",json.dumps(timeline(series),ensure_ascii=False,indent=2))
+            if data.get("outline"):
+                z.writestr("review/plan.json",json.dumps(delivery_paths.clean_tree(data["outline"],board.project),ensure_ascii=False,indent=2))
+            if data.get("judgments"):
+                z.writestr("review/judge.json",json.dumps(delivery_paths.clean_tree(data["judgments"],board.project),ensure_ascii=False,indent=2))
             if data.get("analysis"):
-                z.writestr("review/intake.txt",data["analysis"])
+                z.writestr("review/intake.txt",delivery_paths.clean_text(data["analysis"],board.project))
             for q in data["order"]:
                 response = report.result(board,series.task(q),True)
                 if tmp.stat().st_size+len(response.body)>256*1024*1024:
                     raise ValueError("总包超过 256 MiB，请精简产物。")
+                delivery_paths.check_question(response.body,q)
                 z.writestr("questions/"+q+".zip",response.body)
         checksum = report.digest(tmp.read_bytes())
         os.replace(tmp,path)

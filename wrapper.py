@@ -1090,7 +1090,9 @@ def main():
             prompt = model_room.instruction(agent, registration["slot"],team) + " " + prompt
         if assignment:
             tag = "【协作·"+messages[0]["turn_id"]+"】"
-            prompt = (model_room.instruction(agent, registration["slot"],team) + "\n" + wake + "\n" +
+            role = (f"你是 {name}，只读独立任务，仅向 agentchattr 发送本轮答复。" if assignment.get("solo")
+                    else model_room.instruction(agent, registration["slot"],team))
+            prompt = (role + "\n" + wake + "\n" +
                       assignment["prompt"] + "\n本次回执协议优先：仅用 agentchattr MCP chat_send 发送一次，"
                       f"sender='{name}', channel='{channel}', choices=[]。message 的第一个字符起必须原样写 "
                       + tag + "，再接正文。汇总时将【阶段汇总】放在此标识之后。不要只输出到终端。")

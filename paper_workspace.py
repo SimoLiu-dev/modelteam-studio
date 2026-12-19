@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request, Response
 import experiments
 import mcm_report as mcm
 import modeler
+import paper_math
 import room_io
 
 SECTIONS = [
@@ -98,6 +99,8 @@ def compile_text(draft, items, profile=None, library=None):
     profile = profile or mcm.DEFAULT
     english = profile["style"] == "mcm"
     issues, errors, refs, cited, figures = [], [], {}, [], []
+    labels, placements, appendix_figures = {}, {}, []
+    formula_count = 0
     for line in draft["references"].splitlines():
         if not line.strip():
             continue
@@ -119,6 +122,7 @@ def compile_text(draft, items, profile=None, library=None):
             errors.append("知识库原文已移除，请复核并更新文献键 · "+key)
 
     def resolve(match):
+        nonlocal extra_lines
         token, key = match.groups()
         if key and key in refs:
             if key not in cited:
@@ -127,12 +131,20 @@ def compile_text(draft, items, profile=None, library=None):
         if token in items:
             item = items[token]
             if not item["image"]:
+                extra_lines += item["text"].count("\n")
                 return item["text"]
             if field in ("title","abstract","keywords"):
                 errors.append(title+" · 图片请放到正文")
-            if token not in figures:
+            if token not in labels:
                 figures.append(token)
-            return ("Figure " if english else "图 ")+str(figures.index(token)+1)
+                placements[token] = (field,raw.count("\n",0,match.start())+extra_lines)
+                if field == "appendix":
+                    appendix_figures.append(token)
+                    index = "A"+str(len(appendix_figures))
+                else:
+                    index = str(len(figures)-len(appendix_figures))
+                labels[token] = ("Figure " if english else ("附图 " if field=="appendix" else "图 "))+index
+            return labels[token]
         errors.append(title+" · 引用缺失或已变更 "+match[0][:90])
         return match[0]
 
@@ -143,11 +155,27 @@ def compile_text(draft, items, profile=None, library=None):
         if english:
             title = ENGLISH[field]
         raw = draft[field].strip()
+        extra_lines = 0
         if not raw and not (english and field == "appendix"):
             issues.append("待补 · "+title)
         text = TOKEN.sub(resolve, raw)
+        try:
+            for line in text.splitlines():
+                parts = list(paper_math.pieces(line))
+                if any(delimiter=="$$" for _,delimiter in parts) and len(parts)!=1:
+                    raise ValueError("独立公式须单独占一行")
+                for value, delimiter in parts:
+                    if delimiter:
+                        paper_math.convert(value)
+                        formula_count += 1
+                    elif paper_math.RAW_TEX.search(value):
+                        raise ValueError("发现未放入公式定界符的 LaTeX 命令")
+        except ValueError as exc:
+            errors.append(title+" · "+str(exc))
         if "[[" in text or "[@" in text or "]]" in text:
             errors.append(title+" · 请检查引用标记")
+        if re.search(r"(?<![\w\[])\[\d{1,4}\](?!\])",raw):
+            issues.append(title+" · 检查手写文献编号，建议使用 [@文献键]")
         if re.search(r"待填|待补|TODO|XXX", text, re.I):
             issues.append(title+" · 有占位文字")
         if re.search(r"大学|学院|学号|指导教师|参赛队号|赛区|[\w.-]+@[\w.-]+[.]\w+", text):
@@ -168,7 +196,10 @@ def compile_text(draft, items, profile=None, library=None):
             issues.append("图注含中文，请在 Word 中翻译并检查图内文字")
     if not any("[[" in draft[k] for k in ("methods","validation","conclusion")):
         issues.append("求解、检验和结论尚未关联项目证据")
-    return dict(text=rendered, figures=figures, issues=issues, errors=list(dict.fromkeys(errors)))
+    return dict(text=rendered, figures=figures, figure_labels=labels, figure_placements=placements, issues=issues,
+                review=dict(equations=formula_count,references=len(refs),cited=len(cited),
+                            body_figures=len(figures)-len(appendix_figures),appendix_figures=len(appendix_figures)),
+                errors=list(dict.fromkeys(errors)))
 
 
 def word(board, compiled, items, profile=None, log=""):
@@ -176,9 +207,9 @@ def word(board, compiled, items, profile=None, log=""):
     from docx.shared import Cm, Inches, Pt
     from docx.oxml import OxmlElement as xml
     from docx.oxml.ns import qn
+    from docx.opc.constants import RELATIONSHIP_TYPE
     profile = profile or mcm.DEFAULT
     english = profile["style"] == "mcm"
-    figure = "Figure" if english else "图"
     doc = Document()
     doc.core_properties.author = ""
     doc.core_properties.last_modified_by = ""
@@ -217,27 +248,57 @@ def word(board, compiled, items, profile=None, log=""):
                                        "Team Control Number\n"+(profile["team"] or "[Control Number]"))):
             cell.text = label
             cell.paragraphs[0].alignment = 1
-    doc.add_heading(text["title"], 0).alignment = 1
+    def add_paragraph(line, style=None):
+        paragraph = doc.add_paragraph(style=style)
+        for value, delimiter in paper_math.pieces(line):
+            if delimiter:
+                paper_math.append(paragraph,value,delimiter)
+            else:
+                paragraph.add_run(value)
+        return paragraph
+
+    def add_reference(line):
+        paragraph = doc.add_paragraph()
+        for part in re.split(r"(https?://[^\s<>，。；]+)",line):
+            if not part.startswith(("https://","http://")):
+                paragraph.add_run(part)
+                continue
+            target = part.rstrip(".,);]")
+            link = xml("w:hyperlink")
+            link.set(qn("r:id"),paragraph.part.relate_to(target,RELATIONSHIP_TYPE.HYPERLINK,is_external=True))
+            run = paragraph.add_run(target)
+            run.font.underline = True
+            link.append(run._r)
+            paragraph._p.append(link)
+            paragraph.add_run(part[len(target):])
+
+    add_paragraph(text["title"],"Title").alignment = 1
     doc.add_heading("Summary" if english else "摘要",1).alignment = 1
-    doc.add_paragraph(text["abstract"])
-    doc.add_paragraph(("Keywords: " if english else "关键词　")+text["keywords"])
+    for line in text["abstract"].splitlines():
+        add_paragraph(line)
+    add_paragraph(("Keywords: " if english else "关键词　")+text["keywords"])
     doc.add_page_break()
     paths = board.files()
-    remaining = list(enumerate(compiled["figures"],1))
+    remaining = list(compiled["figures"])
     total = 0
     for i,(field,title,_) in enumerate(SECTIONS[3:-1],1):
         if english:
             title = ENGLISH[field]
             if field == "appendix" and not text[field]:
                 continue
+        heading = doc.add_heading((f"{i}　" if field not in ("references","appendix") else "")+title,1)
         if field == "appendix":
-            doc.add_page_break()
-        doc.add_heading((f"{i}　" if field not in ("references","appendix") else "")+title,1)
-        for line in text[field].splitlines():
-            doc.add_paragraph(line)
-            for n,key in remaining.copy():
-                if not re.search(fr"{figure} {n}(?!\d)",line):
-                    continue
+            heading.paragraph_format.page_break_before = True
+        for line_number,line in enumerate(text[field].splitlines()):
+            attached = [key for key in remaining if compiled["figure_placements"][key]==(field,line_number)]
+            if field=="references":
+                add_reference(line)
+            elif not (len(attached)==1 and line.strip()==compiled["figure_labels"][attached[0]]):
+                paragraph = add_paragraph(line)
+                if attached:
+                    paragraph.paragraph_format.keep_with_next = True
+            for key in attached:
+                label = compiled["figure_labels"][key]
                 item = items[key]
                 path = paths[item["image"]]
                 total += path.stat().st_size
@@ -252,8 +313,9 @@ def word(board, compiled, items, profile=None, log=""):
                     shape.width = int(shape.width * Cm(19) / shape.height)
                     shape.height = Cm(19)
                 doc.paragraphs[-1].alignment = 1
-                doc.add_paragraph(f"{figure} {n}　"+item["text"]).alignment = 1
-                remaining.remove((n,key))
+                doc.paragraphs[-1].paragraph_format.keep_with_next = True
+                doc.add_paragraph(label+"　"+item["text"],style="Caption").alignment = 1
+                remaining.remove(key)
     if remaining:
         raise ValueError("图片请在正文段落中首次引用")
     if english and profile["ai"] == "yes":

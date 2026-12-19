@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parent
 CHAT=ROOT/".venv"
 SOLVER=CHAT/"solver"
 CHECKS={
-    CHAT:("requirements.txt","import fastapi,uvicorn,mcp.server.fastmcp,win32api,websockets,docx,pypdf"),
+    CHAT:("requirements.txt","import fastapi,uvicorn,mcp.server.fastmcp,win32api,websockets,docx,pypdf,latex2mathml,mathml2omml"),
     SOLVER:("solver-requirements.txt","import numpy,pandas,scipy,openpyxl,model_plot; model_plot.style()"),
 }
 

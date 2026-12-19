@@ -119,6 +119,14 @@ def check_chart(chart, paths, q, current):
     if not current:
         return "wait", "先核实本问求解回执"
     try:
+        if v.get("kind") == "paired_binary":
+            from summary_chart import check
+            if chart["name"]!=f"result_{q}_summary" or v["source"] not in chart["files"]:
+                raise ValueError("摘要图必须绑定本问求解表")
+            count = check(paths[v["source"]],paths[f"figures/{chart['name']}.csv"],v["plan"])
+            if count!=v["rows"]:
+                raise ValueError("摘要图行数与清单不符")
+            return "ok", f"按相同配对场景独立汇总 {count} 个分组与系列"
         keys, columns = v["keys"], v["columns"]
         if (not isinstance(keys, list) or not isinstance(columns, list) or not keys or not columns
                 or len(keys+columns) > 64 or not all(isinstance(k,str) for k in keys+columns)

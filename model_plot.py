@@ -38,6 +38,8 @@ def audit_layout(fig):
     renderer=fig.canvas.get_renderer()
     issues=[]
     texts=list(fig.texts)
+    for legend in fig.legends:
+        texts.extend(legend.get_texts())
     for ax in fig.axes:
         if not ax.get_visible() or not ax.axison:
             continue
@@ -69,7 +71,8 @@ def export_figure(fig,prefix,*,dpi,tight=False,grayscale_preview=True):
     files=[]
     for ext in ("svg","pdf","png"):
         dest=Path(prefix+"."+ext)
-        fig.savefig(dest,dpi=dpi,bbox_inches="tight" if tight else None,facecolor="white")
+        metadata = {"CreationDate":None} if ext=="pdf" else {}
+        fig.savefig(dest,dpi=dpi,bbox_inches="tight" if tight else None,facecolor="white",metadata=metadata)
         files.append(dest)
     if grayscale_preview:
         gray=Path(prefix+"_grayscale.png")
@@ -123,7 +126,7 @@ def compare_result(data, source, keys, columns):
     return dict(keys=keys,columns=columns,rows=len(joined),rtol=1e-10,atol=1e-12)
 
 
-def publish(fig, name, *, claim, note, sources, data, dpi=400, match=None):
+def publish(fig, name, *, claim, note, sources, data, dpi=400, match=None, summary=None):
     """data is a pandas DataFrame of plotted values, sources are project-relative paths."""
     if not re.fullmatch(r"(raw|process|result)_q[1-9]\d{0,2}_[a-z0-9_]{1,48}",name):
         raise ValueError("图名示例 result_q1_capacity")
@@ -141,6 +144,8 @@ def publish(fig, name, *, claim, note, sources, data, dpi=400, match=None):
         raise ValueError("数据来源须为本项目中的实际文件")
     hashes={p.relative_to(base).as_posix():fingerprint(p) for p in paths}
     verification=None
+    if match is not None and summary is not None:
+        raise ValueError("逐行图和摘要图须分别发布")
     if match is not None:
         source=Path(match["source"]).resolve()
         if source not in paths or source.suffix.lower()!=".csv":
@@ -156,6 +161,14 @@ def publish(fig, name, *, claim, note, sources, data, dpi=400, match=None):
         if len(files)!=4:
             raise ValueError("导出格式不全")
         data.to_csv(str(prefix)+".csv",index=False,encoding="utf-8-sig")
+        if summary is not None:
+            from summary_chart import check
+            source = Path(summary["source"]).resolve()
+            if source not in paths or source.suffix.lower()!=".csv":
+                raise ValueError("摘要图必须绑定 sources 中的求解表")
+            count = check(source,prefix.with_suffix(".csv"),summary["plan"])
+            verification = dict(kind="paired_binary",source=source.relative_to(base).as_posix(),
+                                plan=summary["plan"],rows=count)
         for suffix in ("","_grayscale"):
             with Image.open(str(prefix)+suffix+".png") as im:
                 im.thumbnail((1160,960))

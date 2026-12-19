@@ -41,6 +41,10 @@ w.fetch=async(url,opts)=>{
     room.querySelector('[data-action="takeover"]').click();await tick();
     assert.equal(action.action,'takeover');
     assert.equal(action.agent,'codex-2');
+    task.members=['codex-1'];
+    d.getElementById('co-refresh').click();await tick();
+    assert.equal(room.querySelector('[data-action="takeover"]'),null);
+    delete task.members;
     Object.assign(task,{state:'待复核',summary:'复算通过',reworks:1,owners:{'src/solve.py':'codex-2'},
         corrections:['【返工】@codex-2 改正分母'],quality:{score:60,checks:{'人工验收通过':false},issues:[]}});
     d.getElementById('co-refresh').click();await tick();

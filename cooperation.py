@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 
 import quality
 import room_io
+import team_roles
 
 TERMINAL = {"已终止", "待复核"}
 MARK = re.compile(r"^【协作·([0-9a-f]{32})】")
@@ -30,6 +31,9 @@ def new_step(agent):
 
 
 def prompt(t, step):
+    if (t.get("source") or {}).get("solo"):
+        return (t["events"][0]["text"]+"\n仅执行本次只读任务，不读聊天历史，不提及其他席位。"
+                "消息正文以【阶段汇总】开头，后面紧接要求的 JSON，不要代码围栏。")
     leader = t.get("acting", t["team"]["leader"])
     peers = [n for n in t["team"]["members"] if n != leader]
     name, phase = step["agent"], t["phase"]
@@ -85,8 +89,9 @@ def prompt(t, step):
 def initial_task(msg):
     plan = msg["metadata"]["plan"]
     team, limits = plan["team"], plan["limits"]
+    solo=(plan.get("source") or {}).get("solo")
     return dict(uid=msg["uid"], source=plan.get("source"), channel=msg["channel"], stage=plan["stage"],
-                team=team, started=msg["timestamp"], state="运行中", phase="派工",
+                team=team, started=msg["timestamp"], state="运行中", phase="汇总" if solo else "派工",
                 reason="", used=0, limits=limits, deadline=msg["timestamp"] + limits["minutes"] * 60,
                 steps=[new_step(team["leader"])], events=[msg])
 
@@ -148,7 +153,8 @@ class Engine:
         match = START.match(text[:160])
         if not match:
             return None
-        if match[1].lower()!=self.team["leader"] or len(self.team["members"])<2:
+        expected=source["seat"] if (source or {}).get("solo") else self.team["leader"]
+        if match[1].lower()!=expected or len(self.team["members"])<2:
             with self.board.lock:
                 if self.board.contest and self.board.contest.includes(channel, match[2]):
                     raise ValueError("请将竞赛阶段任务发给当前总控")
@@ -164,7 +170,7 @@ class Engine:
             series = getattr(self.board, "series", None)
             if series and series.reserved(channel):
                 batch=(source or {}).get("delivery",{}).get("batch")
-                if (source or {}).get("intake",batch)!=series.data["id"]:
+                if (source or {}).get("seriesId",(source or {}).get("intake",batch))!=series.data["id"]:
                     raise ValueError("本问已由整题交付安排，请先停止自动推进。")
             race = self.board.contest
             if race and race.plan and not (source or {}).get("contest"):
@@ -185,6 +191,19 @@ class Engine:
             if (source or {}).get("delivery",{}).get("coder"):
                 import series_review
                 task_team=series_review.pair(self.team,source["delivery"]["coder"])
+                source["room_team"]=self.team
+            if (source or {}).get("solo"):
+                seat=source["seat"]
+                if seat not in self.team["members"]:
+                    raise ValueError("独立席位无效")
+                task_team=dict.fromkeys(team_roles.LABELS,seat)
+                task_team.update(members=[seat])
+                source["room_team"]=self.team
+            elif (source or {}).get("exclude"):
+                banned=source["exclude"]
+                names=[n for n in self.team["members"] if n!=banned]
+                task_team={k:v if v!=banned else names[-1] for k,v in self.team.items()}
+                task_team["members"]=names
                 source["room_team"]=self.team
             plan = dict(team=task_team, limits=self.limits, stage=match[2], source=source)
             msg = self.board.store.add(sender, text, channel=channel, uid=uid,
@@ -265,8 +284,8 @@ class Engine:
             self._save(t)
             source=t.get("source") or {}
             coder=source.get("delivery",{}).get("coder")
-            readonly=bool(source.get("intake") or coder and (name!=coder or t["phase"] not in ("执行","返工")))
-            return dict(prompt=message,readonly=readonly,reference_query=t["events"][0]["text"],
+            readonly=bool(source.get("solo") or source.get("intake") or coder and (name!=coder or t["phase"] not in ("执行","返工")))
+            return dict(prompt=message,readonly=readonly,solo=source.get("solo"),reference_query=t["events"][0]["text"],
                         stage=t["stage"],team=dict(t["team"], leader=t.get("acting", t["team"]["leader"])),
                         phase=t["phase"],channel=t["channel"],
                         seconds=max(1,int(t["deadline"]-time.time())))
@@ -277,6 +296,16 @@ class Engine:
             if not s or s["status"]!="执行中":
                 return
             if retryable and s["retries"]<t["limits"]["retries"] and t["used"]<t["limits"]["turns"]:
+                # A silent cross-check gets a different peer within the same retry budget.
+                # The reserved judge is never a member of this scoped review team.
+                if (t["phase"]=="交叉复核" and (t.get("source") or {}).get("intake")
+                        and reason=="未提交有效回报" and not t.get("reworks")):
+                    peers=[n for n in t["team"]["members"] if n not in (name,t["team"]["leader"])]
+                    online=self.board.review_online() if peers else ()
+                    alternate=next((n for n in peers if n in online),None)
+                    if alternate:
+                        s.update(agent=alternate)
+                        reason=name+" 未回报，请独立交叉复核并提交"
                 s.update(key=fresh(),status="排队中",retries=s["retries"]+1,reason=reason[:150])
                 self._schedule(t)
             else:
@@ -330,7 +359,7 @@ class Engine:
             receipts = quality.capture_outputs(self.board, t, name)
         if text.startswith("【返工】") and not target:
             text = "【阻塞】返工未派发，请人工核查。" + text
-        if final and not target and text not in ("","<<WAIT>>"):
+        if final and not target and text not in ("","<<WAIT>>") and not (t.get("source") or {}).get("solo"):
             from mcp_bridge import summary_text
             text = summary_text(self.board,channel,text)
         with self.lock:
@@ -368,7 +397,7 @@ class Engine:
         if (t.get("source") or {}).get("delivery"):
             from delivery import schedule
             schedule(self.board,t)
-        elif (t.get("source") or {}).get("intake") and t["state"]=="待复核":
+        elif ((t.get("source") or {}).get("intake") or (t.get("source") or {}).get("solo")) and t["state"]=="待复核":
             self.board.series.advance(t)
         return msg
 

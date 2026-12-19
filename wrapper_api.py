@@ -368,7 +368,8 @@ def main():
     def managed_reply(job, event):
         name=get_name()
         slot=int(name.rsplit("-",1)[-1]) if "-" in name else 1
-        rules=model_room.instruction(agent,slot,job["team"])
+        rules=(f"你是 {name}，只读评审或规划。仅按本轮材料答复，不读取文件、不执行代码、不派工。"
+               if job.get("solo") else model_room.instruction(agent,slot,job["team"]))
         set_working(True)
         try:
             result=call_model([{"role":"system","content":rules},

@@ -71,17 +71,63 @@
                 }
                 return;
             }
-            const currentReview=content.querySelector('.race-review[open]');
-            if(!action&&!editing&&currentReview&&JSON.stringify(batch)===JSON.stringify(result))return;
+            const opened=selector=>!!content.querySelector(selector+'[open]');
+            const expanded={plan:opened('.race-plan'),judge:opened('.race-judge'),deep:opened('.race-deep')};
+            if(!action&&!editing&&batch.state&&content.querySelector('.race-hero')&&JSON.stringify(batch)===JSON.stringify(result))return;
             batch=result;
-            if(batch.state)showSeries(!!currentReview);
+            if(batch.state)showSeries(expanded);
             else setup(current);
         }catch(e){notice.textContent=e.message;}
         finally{working=false;}
     }
+    function editOutline(panel){
+        const draft=batch.planning;
+        panel.replaceChildren();
+        add(panel,'summary','调整分题计划');
+        panel.open=true;
+        const fields=draft.questions.map((q,index)=>{
+            const block=add(panel,'section','','race-plan-edit');
+            add(block,'b',channelName(q.channel));
+            const values={};
+            for(const [key,label,max] of [['title','标题',100],['goal','求解目标与约束',900],['output','结果与主图',300],['acceptance','验收标准',300]]){
+                const el=add(add(block,'label',label),'textarea');
+                el.dataset.field=key;
+                el.rows=key==='goal'?5:key==='title'?1:2;
+                el.value=q[key];el.maxLength=max;el.required=true;
+                values[key]=el;
+            }
+            const list=(title,options,selected)=>{
+                const area=add(block,'div','','race-deps');
+                if(options.length)add(area,'span',title);
+                const boxes=options.map(k=>[k,check(area,k,selected.includes(k))]);
+                return ()=>boxes.filter(([,el])=>el.checked).map(([k])=>k);
+            };
+            const dependencies=list('前置题目',draft.questions.slice(0,index).map(s=>s.channel),q.depends);
+            const files=list('可用附件',draft.files,q.inputs);
+            return ()=>({channel:q.channel,depends:dependencies(),inputs:files(),
+                ...Object.fromEntries(Object.entries(values).map(([k,el])=>[k,el.value.trim()]))});
+        });
+        for(const el of content.querySelectorAll('.race-actions button'))el.disabled=true;
+        refresh.disabled=true;
+        panel.addEventListener('toggle',()=>{if(!panel.open&&panel.isConnected)panel.open=true;});
+        const line=add(panel,'div','','race-sources');
+        const message=add(panel,'p');
+        const save=button(line,'保存修订',async()=>{
+            const invalid=Array.from(panel.querySelectorAll('textarea')).find(el=>!el.value.trim());
+            if(invalid){invalid.focus();message.textContent='请填写每问的标题、目标、输出和验收标准。';return;}
+            panel.inert=true;
+            try{
+                await seriesRequest('revise',{questions:fields.map(read=>read())});
+                if(panel.isConnected)message.textContent=notice.textContent;
+            }finally{panel.inert=false;}
+        },'primary');
+        save.id='race-save-plan';
+        button(line,'取消',()=>showSeries({plan:true}));
+    }
     function showSeries(keepReview=false){
         editing=false;
         refresh.hidden=false;
+        refresh.disabled=false;
         notice.textContent='';
         content.replaceChildren();
         const hero=add(content,'div','','race-hero');
@@ -90,9 +136,45 @@
         add(heading,'p','整题自动交付 · '+batch.state+' · '+localDate(batch.deadline*1000).replace('T',' ')+' 截止');
         const progress=add(hero,'div','','race-progress');
         const count=batch.rows.filter(r=>r.state==='已核验').length;
-        add(progress,'b','已核验 '+count+' / '+batch.rows.length+' 问');
+        add(progress,'b',batch.rows.length?'已核验 '+count+' / '+batch.rows.length+' 问':'等待分题配置');
         const meter=add(progress,'progress');
-        meter.max=batch.rows.length;meter.value=count;
+        meter.max=batch.rows.length||1;meter.value=count;
+        if(!batch.rows.length)meter.hidden=true;
+        if(batch.planning){
+            const plan=add(content,'details','','race-review race-plan');
+            const questions=batch.planning.questions;
+            add(plan,'summary','自主拆题 · '+batch.planning.seat+' · '+(questions.length?questions.length+' 问':'等待回报'));
+            plan.open=!!keepReview?.plan||(!batch.rows.length&&!!questions.length);
+            if(!batch.rows.length&&questions.length&&batch.state==='已暂停'){
+                const revise=button(plan,'调整计划',()=>editOutline(plan));
+                revise.id='race-revise';
+                if(batch.planning.edited)add(plan,'small','　已人工修订');
+            }
+            for(const q of questions){
+                add(plan,'div',channelName(q.channel)+'　'+q.title,'race-plan-name');
+                add(plan,'p',q.depends.length?'依赖 '+q.depends.map(channelName).join('、'):'独立求解');
+                if(q.inputs.length)add(plan,'p','输入　'+q.inputs.join('、'));
+                add(plan,'div',q.goal);
+                add(plan,'div','输出　'+q.output);
+                add(plan,'div','验收　'+q.acceptance);
+            }
+        }
+        if(batch.judge){
+            const j=batch.judge,last=j.rounds.at(-1);
+            const report=add(content,'details','','race-review race-judge');
+            const state=batch.reason.startsWith('独立评审')?'评审中':last?last.decision+' · '+last.total+' / 20':'等待送审';
+            add(report,'summary','独立评委 · '+j.seat+' · '+state);
+            report.open=!!keepReview?.judge||!!last&&batch.state==='需处理';
+            add(report,'p','评委不参与求解。每项满分 5 分，自动返工最多一轮。模拟评分仅供人工复核。');
+            j.rounds.forEach((v,i)=>{
+                add(report,'div','第 '+(i+1)+' 轮 · '+v.decision+' · '+v.total+' / 20','race-plan-name');
+                const list=add(report,'div','','race-deps');
+                j.axes.forEach((axis,k)=>add(list,'span',axis+' '+v.scores[k],'mt-chip mt-chip-'+(v.scores[k]<3?'wait':'info')));
+                for(const [q,msg] of Object.entries(v.evidence))add(report,'div',channelName(q)+'　'+msg);
+                for(const [q,msg] of Object.entries(v.fixes))add(report,'div',channelName(q)+' 返工要求　'+msg);
+                if(v.rerun)add(report,'p','重新派发　'+v.rerun.map(channelName).join('、'));
+            });
+        }
         if(batch.reason)add(content,'p',batch.reason,'race-hint');
         if(batch.overlaps?.length){
             const longest=batch.overlaps.reduce((a,b)=>a.seconds>=b.seconds?a:b);
@@ -100,12 +182,12 @@
                 longest.questions.map(channelName).join(' 与 ')+' · 从领取任务到提交回报');
         }
         if(batch.review){
-            const review=add(content,'details','','race-review');
+            const review=add(content,'details','','race-review race-deep');
             const phase=batch.review.state==='运行中'?batch.review.phase:batch.review.state;
             add(review,'summary','智能体深度审题 · '+(batch.review.text?'查看审题报告':phase));
             if(batch.review.text){
                 add(review,'div',batch.review.text.replace(/^【阶段汇总】/,'').replace(/【/g,'\n【').trim());
-                review.open=keepReview===true||batch.state==='需处理'||batch.state==='已暂停';
+                review.open=!!keepReview?.deep||batch.state==='需处理'||batch.state==='已暂停';
             }else add(review,'p','团队核对硬约束、隐含假设、附件字段和前置关系。通过后才能派发求解。');
         }
         const table=add(content,'div','','race-route');
@@ -130,9 +212,19 @@
         if(['已停止','待人工验收'].includes(batch.state)){
             button(actions,'新建计划',()=>setup(current));
         }else{
+            if(['已暂停','需处理'].includes(batch.state)&&!batch.judge?.halted){
+                const when=input(add(actions,'label','调整截止时间　'),'datetime-local',localDate(batch.deadline*1000));
+                when.required=true;
+                button(actions,'保存时间',async()=>{
+                    const deadline=Math.floor(new Date(when.value).getTime()/1000);
+                    if(!when.reportValidity()||!Number.isFinite(deadline))return;
+                    if(deadline<=Date.now()/1000){notice.textContent='请设置将来的截止时间。';return;}
+                    await seriesRequest('deadline',{deadline});
+                });
+            }
             if(batch.state==='推进中')button(actions,'暂停后续派发',()=>seriesRequest('pause'));
-            else button(actions,'继续推进',async()=>{
-                if(await window.mtConfirm('继续后可能重新审题或重派失败的小问，消耗模型额度并覆盖本问产物。'))seriesRequest('resume');
+            else if(!batch.judge?.halted)button(actions,'继续推进',async()=>{
+                if(await window.mtConfirm('继续可能保存分题配置、重新审题或重派小问，消耗模型额度、执行代码并覆盖本问产物。请确认项目可信且已备份。'))seriesRequest('resume');
             });
             button(actions,'停止后续派发',async()=>{
                 if(await window.mtConfirm('停止后续派发？当前任务可在驾驶舱单独终止。'))seriesRequest('stop');
@@ -157,6 +249,17 @@
         text.placeholder='共享单车调度\n问题一：用附件 1 估计各站点的需求。\n问题二：根据上一问结果优化调度方案。';
         text.setAttribute('aria-label','赛题原文');
         const controls=add(panel,'div','','race-sources');
+        const planArea=add(panel,'div','','race-planner');
+        const limits=add(planArea,'div','','race-sources');
+        const cap=add(add(limits,'label','自主拆题上限　'),'select');
+        cap.id='race-cap';
+        for(let n=2;n<=8;n++)add(cap,'option',n+' 问').value=n;
+        cap.value=String(Math.min(3,Math.max(2,rows.length)));
+        const planHold=check(limits,'拆题后等我确认',true);
+        planHold.id='race-plan-hold';
+        const files=add(planArea,'div','','race-deps');
+        files.id='race-plan-files';
+        add(planArea,'p','由总控从原文生成目标、关联附件、前置关系、结果表和验收标准。仅使用从 q1 开始的空闲新配置，规划会调用模型。');
         const run=button(controls,'预览拆题',()=>operate(run,async()=>{
             const draft=await api('series/preview',{text:text.value});
             if((active||rows.some(row=>row.title.value||row.options.some(([,box])=>box.checked))) &&
@@ -200,6 +303,11 @@
             if(!panel.open||loaded)return;
             loaded=true;
             try{
+                const names=await api('series/inputs');
+                files.replaceChildren();
+                if(names.length)add(files,'span','可供规划使用的附件');
+                for(const path of names)check(files,path.slice(7),false).value=path;
+                docs.length=1;
                 for(const doc of await api('knowledge'))add(docs,'option',doc.name).value=doc.id;
             }catch{loaded=false;status.textContent='知识库暂时不可用，可以直接粘贴。';}
         };
@@ -409,6 +517,10 @@
             deep.onchange=()=>{hold.disabled=!deep.checked;if(!deep.checked)hold.checked=false;};
             const team=window.__MODEL_TEAM__;
             const available=(team?.members||[]).filter(n=>n!==team.leader && /^(codex|claude)(-|$)/.test(n));
+            const reserved=[team?.reviewer,...(team?.members||[]).slice().reverse()].find(n=>
+                n&&n!==team.leader&&available.some(worker=>worker!==n));
+            const judge=check(switches,'独立评委'+(reserved?' · '+reserved:'（需至少三席）'),false);
+            judge.id='race-judge';judge.disabled=!reserved;
             const concurrent=add(add(switches,'label','同时求解　'),'select');
             concurrent.id='race-parallel';
             add(concurrent,'option','逐问执行').value=1;
@@ -416,10 +528,34 @@
             concurrent.disabled=available.length<2;
             const explanation=add(box,'p');
             function describe(){
-                explanation.textContent=(deep.checked?'审题会把分题目标、文件名和 CSV / TSV 抽样列统计发给全队，另占一轮协作预算。':'')+
-                    (available.length<2?'并行需要总控以外至少两位 Codex 或 Claude。':
-                    concurrent.value==='1'?'逐问模式保留全队分工。':'并行模式由总控逐问派工、复核，每问仅一名编程席位写入文件。');
+                const capacity=available.filter(n=>!judge.checked||n!==reserved).length;
+                for(const o of concurrent.options)o.disabled=Number(o.value)>Math.max(capacity,1);
+                if(Number(concurrent.value)>capacity)concurrent.value=String(Math.max(1,capacity));
+                concurrent.disabled=capacity<2;
+                explanation.textContent=(deep.checked?'审题将共享分题目标、文件名和表格抽样统计。':'')+
+                    (judge.checked?'评委独立阅读题面、论文摘录与实测证据，最多自动返工一轮。':'')+
+                    (capacity<2?'当前可逐问执行。':concurrent.value==='1'?'当前逐问执行。':'总控逐问派工、复核，每问一名编程席位写入文件。');
             }
+            judge.onchange=describe;
+            const autonomous=button(form.querySelector('.race-planner .race-sources'),'自主拆题并规划',async()=>{
+                if(working||!form.reportValidity())return;
+                const text=form.querySelector('#race-text').value.trim();
+                if(text.length<10||text.length>24000){notice.textContent='请提供 10–24000 字的完整赛题。';return;}
+                const inputs=Array.from(form.querySelectorAll('#race-plan-files input:checked'),el=>el.value);
+                const planPause=form.querySelector('#race-plan-hold').checked;
+                const config={text,inputs,name:name.value,deadline:Math.floor(new Date(end.value).getTime()/1000),
+                    maxQuestions:Number(form.querySelector('#race-cap').value),parallel:Number(concurrent.value),
+                    planPause,deep:deep.checked,reviewPause:hold.checked,judge:judge.checked};
+                const msg='将向模型发送完整题面和 '+inputs.length+' 个已选附件名，按原文重新规划，不采用手动分题。'+
+                    (planPause?'生成计划后暂停，确认前不保存编程配置。':'将自动保存配置、执行代码、覆盖同名产物并合稿。')+
+                    (judge.checked?'独立评委可要求重跑指定问题及下游一次。':'')+
+                    '请确认项目可信、材料可分享且已备份。';
+                if(!await window.mtConfirm(msg,{title:'启动自主拆题',confirmLabel:'开始规划'}))return;
+                form.inert=true;
+                try{await seriesRequest('autoplan',config);}
+                finally{form.inert=false;}
+            });
+            autonomous.id='race-autoplan';
             concurrent.onchange=describe;deep.addEventListener('change',describe);describe();
             async function submitSeries(onlySave){
                 if(!form.reportValidity()||working)return;
@@ -433,12 +569,12 @@
                 catch(error){notice.textContent=error.message;return;}
                 notice.textContent='';
                 const config={name:name.value,deadline:Math.floor(new Date(end.value).getTime()/1000),
-                              questions,auto:false,python:python.checked,drafts,deep:!onlySave&&deep.checked,reviewPause:!onlySave&&hold.checked,parallel:onlySave?1:Number(concurrent.value)};
+                              questions,auto:false,python:python.checked,drafts,judge:!onlySave&&judge.checked,deep:!onlySave&&deep.checked,reviewPause:!onlySave&&hold.checked,parallel:onlySave?1:Number(concurrent.value)};
                 const count=Object.values(drafts||{}).filter(d=>!d.revision).length;
                 const action=onlySave?'prepare':'start';
                 const message=(count?'将在编程手新建 '+count+' 份配置，保留已有配置。':'')+
                     (onlySave?'仅保存所选小问的目标和附件，不派工。':
-                     (deep.checked?'审题会发送目标、文件名和抽样列统计。':'')+concurrent.selectedOptions[0].textContent+
+                     (deep.checked?'审题会发送目标、文件名和抽样列统计。':'')+(judge.checked?'独立评委将阅读论文摘录与实测证据，最多自动返工一轮。':'')+concurrent.selectedOptions[0].textContent+
                      '。题目会发送给模型，执行代码并覆盖同名产物，复制前问结果到 inputs。请确认内容可分享且项目可信、已备份。');
                 if(!await window.mtConfirm(message,{title:onlySave?'保存分题配置':'启动 '+questions.length+' 问自动交付',
                     confirmLabel:onlySave?'保存配置':'启动整题'}))return;
@@ -465,10 +601,11 @@
             const start=button(tools,'整题自动交付',()=>submitSeries(false));
             start.id='race-series';
             const highlight=()=>{
-                const advanced=deep.checked||Number(concurrent.value)>1;
+                const advanced=judge.checked||deep.checked||Number(concurrent.value)>1;
                 save.classList.toggle('primary',!advanced);
                 start.classList.toggle('primary',advanced);
             };
+            judge.addEventListener('change',highlight);
             deep.addEventListener('change',highlight);
             concurrent.addEventListener('change',highlight);
             add(form,'p','普通计划只记录标题和依赖。整题自动交付使用已保存的单方案配置，或按拆题预览新建配置。请选择 2–20 问，启用 Python 和每问主图。按前置关系派工并自动合稿。');
@@ -685,13 +822,13 @@
         if(!modal.open) modal.showModal();
         load();
     };
-    modal.onclose=()=>document.getElementById('co-refresh').click();
+    modal.onclose=()=>{refresh.disabled=false;document.getElementById('co-refresh').click();};
     document.getElementById('mm-board').addEventListener('close',()=>{
         if(modal.open&&!editing) load();
     });
     setInterval(tick,1000);
     setInterval(()=>{
-        if(modal.open && !editing && !document.hidden && !document.getElementById('mm-board').open &&
-            !pending && !working && !modal.querySelector('.race-content button:focus,details[open]:not(.race-review)')) load();
+        if(modal.open && !editing && !refresh.disabled && !document.hidden && !document.getElementById('mm-board').open &&
+            !pending && !working && !modal.querySelector('.race-content button:focus,.race-actions input:focus,details[open]:not(.race-review)')) load();
     },6000);
 })();

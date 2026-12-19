@@ -13,6 +13,7 @@ import zipfile
 from fastapi import HTTPException, Response
 
 import paper_workspace as paper
+import delivery_paths
 import quality
 import room_io
 from delivery import HEADINGS, configuration, spec
@@ -34,7 +35,9 @@ def locations(board, task):
 
 def sections(text):
     body = text.split("【本机文件核验",1)[0]
-    tags = re.split("【("+"|".join(HEADINGS)+")】", body)
+    tags = re.split("【("+"|".join((*HEADINGS,"参考文献"))+")】", body)
+    if len(set(tags[1::2])) != len(tags[1::2]):
+        raise ValueError("汇总章节重复")
     fields = dict(zip(tags[1::2], (v.strip() for v in tags[2::2])))
     missing = [h for h in HEADINGS if not fields.get(h)]
     if missing:
@@ -71,6 +74,10 @@ def verify(board, task):
     chart = next((c for c in charts if c["name"]==f"result_{q}_main"),None)
     if not chart or chart["audit"]!="ok" or f"src/{q}_plot.py" not in chart["files"]:
         raise ValueError("缺少本轮主图、绘图脚本来源或逐行核验未通过。")
+    summary = next((c for c in charts if c["name"]==f"result_{q}_summary"),None)
+    if summary and (summary["audit"]!="ok" or (summary.get("verification") or {}).get("kind")!="paired_binary"
+                    or f"src/{q}_plot.py" not in summary["files"]):
+        raise ValueError("正文摘要图未通过配对汇总，请重绘或移除该摘要图。")
     if quality.blocked(task["events"]):
         raise ValueError("席位报告阻塞，请在驾驶舱复核。")
     events = task["events"]
@@ -82,7 +89,7 @@ def verify(board, task):
     issues = quality.output_problems(quality.inspect_outputs(board,task,paths,verify=True))
     if issues:
         raise ValueError("、".join(issues))
-    return state, paths, run, chart
+    return state, paths, run, dict(chart,summary=summary)
 
 
 def compose(board, task, state, run, chart):
@@ -93,6 +100,9 @@ def compose(board, task, state, run, chart):
     # similarly named metric left by an earlier comparison experiment.
     sources_by_label = {name:f"results/{q}_run.json" for name in run["metrics"]}
     sources_by_label[chart["name"]] = f"figures/{chart['name']}.png"
+    summary = chart.get("summary")
+    if summary:
+        sources_by_label[summary["name"]] = f"figures/{summary['name']}.png"
     labels = {item["label"]:key for key,item in items.items()
               if item["source"] == sources_by_label.get(item["label"])}
     def marker(label):
@@ -100,7 +110,7 @@ def compose(board, task, state, run, chart):
             raise ValueError("论文证据已失效："+label)
         return "[["+labels[label]+"]]"
     metrics = "\n".join(k+" = "+marker(k) for k in run["metrics"])
-    sources, notes = [], []
+    sources, notes = fields.get("参考文献","").splitlines(), []
     for row in references(board,task):
         key = f"kb{row['doc']}p{row['part']}"
         name = row["name"].replace("|"," ")
@@ -111,13 +121,20 @@ def compose(board, task, state, run, chart):
     for event in task["events"][1:]:
         usage.append(event["sender"]+" · "+event["metadata"]["phase"])
     usage.append("请核实模型版本、关键交互及人工核验记录。")
+    methods = fields["建模"]+"\n"+marker(summary["name"] if summary else chart["name"])
+    appendix = "复现与核验见交付清单。本文为自动生成的分题草稿，须独立复核。"
+    if summary:
+        methods += "\n各场景明细见附录。"
+        appendix += "\n"+marker(chart["name"])
     draft = dict(paper.EMPTY,title=fields["题名"],abstract=fields["摘要"],
                  keywords=fields["关键词"],symbols=fields["符号"],log="\n".join(usage),
                  problem=state["config"]["goal"],analysis="\n".join([fields["分析"],*notes]),
-                 assumptions=fields["假设"],methods=fields["建模"]+"\n"+marker(chart["name"]),
+                 assumptions=fields["假设"],methods=methods,
                  validation=fields["检验"]+"\n"+metrics,discussion=fields["局限"],
                  conclusion=fields["结论"],references="\n".join(sources),
-                 appendix="复现与核验见交付清单。本文为自动生成的分题草稿，须独立复核。")
+                 appendix=appendix)
+    draft = {key:delivery_paths.clean_text(value,board.project,note=delivery_paths.QUESTION_NOTE)
+             for key,value in draft.items()}
     compiled = paper.compile_text(draft,items,library=board.knowledge)
     if compiled["errors"]:
         raise ValueError(compiled["errors"][0])
@@ -125,13 +142,15 @@ def compose(board, task, state, run, chart):
     with zipfile.ZipFile(io.BytesIO(word)) as check:
         if check.testzip() or not any(n.startswith("word/media/") for n in check.namelist()):
             raise ValueError("Word 图片或文档结构异常。")
+    delivery_paths.check_document(word,f"paper/{q}_draft.docx")
     return word, draft, compiled
 
 
 def build(board, task):
     q = task["channel"]
     state, paths, run, chart = verify(board,task)
-    names = sorted(set(run["files"]+chart["files"]))
+    summary = chart["summary"]
+    names = sorted(set(run["files"]+chart["files"]+(summary["files"] if summary else [])))
     metrics = f"results/{q}_metrics.json"
     if metrics in paths:
         if paths[metrics].stat().st_size>16000 or room_io.read_snapshot(paths[metrics])!=run["metrics"]:
@@ -144,7 +163,8 @@ def build(board, task):
     checklist = dict(question=q,task=task["uid"],rows=run["rows"],metrics=run["metrics"],
                      plot=chart["audit_note"],sha256=hashes,word_sha256=digest(word),
                      notes=compiled["issues"],team=task["team"],seed=run["seed"],
-                     inputs=run["inputs"],timeout=state["config"]["timeout"])
+                     inputs=run["inputs"],timeout=state["config"]["timeout"],
+                     paper_review=compiled["review"],summary=summary["audit_note"] if summary else "")
     output = io.BytesIO()
     with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"paper/{q}_draft.docx",word)
@@ -153,16 +173,18 @@ def build(board, task):
         z.writestr("review/checks.json",json.dumps(checklist,ensure_ascii=False,indent=2))
         z.writestr("review/README.txt","分题草稿，待人工验收。核对模型假设、图面、单位、著录、AI 披露和匿名要求。\n"
                    "不含原始输入、知识库及本机运行日志。按 checks.json 恢复 inputs/，检查脚本后用编程手同参数复跑。\n"
-                   "脚本与结果可能含本机路径和敏感信息，分享前请检查。\n"+chart["audit_note"])
+                   "分享前请检查脚本及结果中的敏感内容。\n"+chart["audit_note"])
         for key in names:
             if not re.fullmatch(fr"src/{q}_(solve|check|plot)\.py|results/{q}_(results\.csv|metrics\.json)|"
-                                fr"figures/result_{q}_main(_grayscale)?(_preview)?\.(csv|png|pdf|json)", key):
+                                fr"figures/result_{q}_(main|summary)(_grayscale)?(_preview)?\.(csv|png|pdf|json)", key):
                 continue
             if key in run["inputs"] or paths[key].stat().st_size > LIMIT:
                 raise ValueError("产物路径或体积异常。")
             data = paths[key].read_bytes()
             if digest(data)!=hashes[key]:
                 raise ValueError("打包时文件已变化。")
+            if key.endswith((".py",".csv",".json")):
+                delivery_paths.verify_text(data,key)
             z.writestr(key,data)
     references(board,task)
     if any(board.digest(paths[k],True)!=hashes[k] for k in names):

@@ -261,7 +261,7 @@
                 if(t.state==='已暂停') action(controls,'resume','继续');
                 else action(controls,'pause','暂停');
                 action(controls,'stop','终止');
-                if(t.phase==='汇总'&&t.state!=='已暂停'&&t.used<t.limits.turns){
+                if((t.members||team.members).length>1&&t.phase==='汇总'&&t.state!=='已暂停'&&t.used<t.limits.turns){
                     const line=add(card,'div','','co-row');
                     const select=add(line,'select','');
                     select.dataset.uid=t.uid;

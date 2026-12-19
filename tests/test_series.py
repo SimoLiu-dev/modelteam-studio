@@ -19,10 +19,14 @@ from fastapi.testclient import TestClient
 import contest
 import cooperation
 import delivery
+import delivery_paths
 import knowledge
+import paper_workspace
 import programmer
 import series
 import series_report
+import series_replay
+import summary_chart
 import team_roles
 from model_board import Board
 from store import MessageStore
@@ -64,6 +68,53 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(r.status_code,code,r.text)
         return r.json()
 
+    def test_paired_summary_rejects_wrong_counts_and_unmatched_scenarios(self):
+        source=self.project/"results/q1_results.csv"
+        source.write_text("d,n,b,hit,base\n15,1,0,0,yes\n15,2,0,1,yes\n",encoding="utf8")
+        plan=dict(group="d",series="n",scenario="b",outcome="hit",where={"base":"yes"},
+                  labels={"1":"单龙","2":"双龙"},xlabel="距离（m）",ylabel="命中数")
+        table=self.project/"figures/result_q1_summary.csv"
+        header="group,series,hits,scenarios\n"
+        table.write_text(header+"15,1,0,1\n15,2,1,1\n",encoding="utf8")
+        self.assertEqual(summary_chart.check(source,table,plan),2)
+        table.write_text(header+"15,1,1,1\n15,2,1,1\n",encoding="utf8")
+        with self.assertRaisesRegex(ValueError,"重新汇总不一致"):
+            summary_chart.check(source,table,plan)
+        source.write_text("d,n,b,hit,base\n15,1,0,0,yes\n15,2,45,1,yes\n",encoding="utf8")
+        with self.assertRaisesRegex(ValueError,"同一组配对"):
+            summary_chart.rows(source,plan)
+
+    def test_invalid_word_formula_and_missing_citation_block_delivery(self):
+        draft=dict(paper_workspace.EMPTY,methods=r"公式 $\invented{x}$",analysis="见 [@missing]")
+        compiled=paper_workspace.compile_text(draft,{})
+        self.assertTrue(any("未识别命令" in e for e in compiled["errors"]))
+        self.assertTrue(any("引用缺失" in e for e in compiled["errors"]))
+        raw=paper_workspace.compile_text(dict(draft,methods=r"公式 \frac{a}{b}"),{})
+        self.assertTrue(any("公式定界符" in e for e in raw["errors"]))
+        valid=paper_workspace.compile_text(dict(draft,methods=r"公式 $\frac{a_1}{b^2}$",
+                                                analysis="见 [@source]",references="source | COMAP. 1997 MCM A."),{})
+        self.assertEqual(valid["errors"],[])
+        self.assertEqual((valid["review"]["equations"],valid["review"]["cited"]),(1,1))
+
+    def test_delivery_prose_uses_relative_paths_and_replaces_local_commands(self):
+        project=Path("C:/work/contest")
+        text=("参见 C:\\work\\contest\\results\\q1_results.csv 和 https://contest.comap.com/a.pdf。\n"
+              "项目根目录复现命令为\n"
+              "~~~powershell\n"
+              "& 'C:\\Users\\Modeler\\agent\\python.exe' 'C:\\Users\\Modeler\\agent\\solver.py' q1\n"
+              "& 'C:\\Users\\Modeler\\agent\\python.exe' 'src/q1_plot.py'\n"
+              "~~~\n"
+              "单独引用 '/home/analyst/scratch.txt'")
+        cleaned=delivery_paths.clean_text(text,project)
+        self.assertIn("results/q1_results.csv",cleaned)
+        self.assertIn("https://contest.comap.com/a.pdf",cleaned)
+        self.assertIn("review/复现说明.txt",cleaned)
+        self.assertNotIn("powershell",cleaned)
+        self.assertNotIn("C:",cleaned)
+        self.assertNotIn("/home/",cleaned)
+        with self.assertRaisesRegex(ValueError,"本机绝对路径"):
+            delivery_paths.verify_text(b'path="C:/Users/Modeler/private.csv"', "src/q1_solve.py")
+
     def finish(self,q,expected):
         b,p=self.board,self.project
         uid=b.series.data["tasks"][q]
@@ -88,24 +139,244 @@ class SeriesTests(unittest.TestCase):
         subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/"solver.py"),
                         q,*[a for name in (extra or [source]) for a in ("--input",name)]],cwd=p,check=True)
         plot=f"src/{q}_plot.py"
-        (p/plot).write_text("# chart fixture")
         prefix=f"figures/result_{q}_main"
+        pixel=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        (p/plot).write_text(
+            f"from pathlib import Path\nPath('{prefix}.csv').write_bytes(Path('{out}').read_bytes())\n"
+            f"for suffix in ('.png', '_grayscale.png'):\n    Path('{prefix}'+suffix).write_bytes({pixel!r})\n"
+            f"Path('{prefix}.pdf').write_bytes(b'fixture')\n")
         (p/(prefix+".csv")).write_bytes((p/out).read_bytes())
         for suffix in [".png","_preview.png","_grayscale.png","_grayscale_preview.png"]:
-            (p/(prefix+suffix)).write_bytes(base64.b64decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+            (p/(prefix+suffix)).write_bytes(pixel)
         for suffix in [".pdf",".svg"]:
             (p/(prefix+suffix)).write_bytes(b"fixture")
         def hashes(names):
             return {name:hashlib.sha256((p/name).read_bytes()).hexdigest() for name in names}
         manifest=dict(dpi=400,claim=q,note="unit",sources=hashes([plot,out]),
-                      outputs=hashes([f.relative_to(p).as_posix() for f in p.glob(prefix+"*")]),
+                      outputs=hashes([f.relative_to(p).as_posix() for f in p.glob(prefix+"*") if f.suffix!=".json"]),
                       verification=dict(source=out,keys=["id"],columns=["y"],rows=1))
         (p/(prefix+".json")).write_text(json.dumps(manifest))
         send(coder,"verified")
         with patch.object(delivery,"schedule",side_effect=delivery.finish):
             send("codex-1","".join("【"+k+"】"+q+" text" for k in delivery.HEADINGS))
         return self.client.get("/api/series").json()
+
+    def test_planner_choices_never_include_handoff_tables(self):
+        (self.project/"inputs/handoff_q1_old.csv").write_text("id,y")
+        r=self.client.get("/api/series/inputs")
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json(),["inputs/value.csv"])
+
+    def automatic(self):
+        self.setup_parallel()
+        b=self.board
+        b.team=b.engine.team=team_roles.plan((4,0,0))[1]
+        for q in ("q1","q2","q3"):
+            (self.root/f"programmer-{q}.json").unlink()
+        self.plan.update(text="用附件计算平方，再对所得结果求平方。",inputs=["inputs/value.csv"],
+                         deep=False,judge=True,maxQuestions=2,planPause=False)
+        self.outline=dict(questions=[
+            dict(title="初次平方",depends=[],inputs=["inputs/value.csv"],goal="对 y 求平方",output="id,y",acceptance="复算原始数据平方"),
+            dict(title="再次平方",depends=["q1"],inputs=[],goal="将交接值再次平方",output="id,y",acceptance="复核原值四次方")])
+
+    def solo(self,kind,who,reply):
+        b=self.board
+        task=b.engine.tasks[b.series.data[kind]]
+        self.assertEqual([s["agent"] for s in task["steps"]],[who])
+        key=task["steps"][0]["key"]
+        self.assertIsNone(b.engine.claim("codex-2",key))
+        turn=b.engine.claim(who,key)
+        self.assertTrue(turn["readonly"])
+        self.assertTrue(turn["prompt"].startswith(f"@{who} "))
+        b.engine.post(who,"general",key,json.dumps(reply,ensure_ascii=False))
+        return turn["prompt"]
+
+    def test_autoplan_judge_rework_and_package(self):
+        self.automatic()
+        b=self.board
+        view=self.action("autoplan")
+        self.assertEqual(view["judge"]["seat"],"codex-4")
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        self.assertIn("原始", self.solo("planner","codex-1",self.outline))
+        self.assertIn("复算原始数据平方",json.loads((self.root/"programmer-q1.json").read_bytes())["config"]["goal"])
+        self.assertNotIn("codex-4",b.series.task("q1")["team"]["members"])
+        self.finish("q1",4)
+        first=b.series.task("q1")["uid"]
+        state=self.finish("q2",16)
+        self.assertEqual(state["state"],"推进中")
+        self.assertEqual(self.client.get("/api/series/package?revision="+state["revision"]).status_code,409)
+        vote=dict(scores=[4,3,4,4],evidence={"q1":"平方值核对为四","q2":"四次方为十六，缺单位解释"},
+                  decision="返工",fixes={"q2":"说明平方后单位并核对原值四次方"})
+        self.assertIn("square",self.solo("judgeTask","codex-4",vote))
+        self.assertEqual(first,b.series.task("q1")["uid"])
+        self.assertIn("说明平方后单位",b.series.task("q2")["events"][0]["text"])
+        self.finish("q2",16)
+        self.solo("judgeTask","codex-4",dict(vote,decision="通过",fixes={}))
+        result=self.client.get("/api/series").json()
+        self.assertEqual(result["state"],"待人工验收",result)
+        self.assertEqual(len(result["judge"]["rounds"]),2)
+        with zipfile.ZipFile(io.BytesIO(self.client.get("/api/series/package?revision="+result["revision"]).content)) as z:
+            self.assertEqual(json.loads(z.read("review/judge.json"))[-1]["total"],15)
+            self.assertEqual(json.loads(z.read("review/plan.json"))["questions"][1]["depends"],["q1"])
+
+    def test_autoplan_rejects_unapproved_inputs_and_recovers(self):
+        self.automatic()
+        self.plan.update(inputs=[],planPause=True)
+        self.action("autoplan")
+        with self.assertLogs(level="ERROR"):
+            self.solo("planner","codex-1",self.outline)
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        self.assertEqual(self.board.series.data["state"],"需处理")
+        self.action("resume")
+        self.outline["questions"][0]["inputs"]=[]
+        self.solo("planner","codex-1",self.outline)
+        self.assertEqual(self.board.series.data["state"],"已暂停")
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        self.action("resume")
+        self.assertTrue(self.board.series.task("q1"))
+
+    def test_judge_round_limit_and_descendants(self):
+        self.automatic()
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        self.finish("q2",16)
+        vote=dict(scores=[2,4,4,4],evidence={"q1":"平方值缺少来源","q2":"来源依赖第一问"},
+                  decision="返工",fixes={"q1":"确认输入文件的第一列含义"})
+        self.solo("judgeTask","codex-4",vote)
+        d=self.board.series.data
+        self.assertEqual(d["judgments"][0]["rerun"],["q1","q2"])
+        self.assertIsNone(self.board.series.task("q2"))
+        self.finish("q1",4)
+        self.finish("q2",16)
+        with self.assertLogs(level="ERROR"):
+            self.solo("judgeTask","codex-4",vote)
+        count=len(self.board.engine.tasks)
+        self.assertEqual(d["state"],"需处理")
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.action("resume")["state"],"需处理")
+        self.assertEqual(len(self.board.engine.tasks),count)
+        self.assertTrue(self.client.get("/api/series").json()["judge"]["halted"])
+
+    def test_judge_score_gate_and_invalid_replies(self):
+        import series_agents
+        vote=dict(scores=[1,5,5,5],evidence={"q1":"检验条件不足","q2":"已复算第二问"},decision="通过",fixes={})
+        self.assertEqual(series_agents.grade(vote,["q1","q2"])["decision"],"阻塞")
+        for bad in [dict(scores=[True,3,4,5]),dict(evidence={"q1":"缺第二问依据"}),dict(decision="返工"),
+                    dict(decision="返工",fixes={"q3":"错误的题号"})]:
+            with self.assertRaises(ValueError):
+                series_agents.grade(dict(vote,**bad),["q1","q2"])
+
+    def test_paused_plan_edit_is_bound_to_inputs_and_revision(self):
+        self.automatic()
+        self.plan["planPause"]=True
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        b=self.board
+        old=b.series.data["revision"]
+        self.plan=self.outline
+        self.plan["questions"][0]["inputs"]=["inputs/secret.csv"]
+        self.action("revise",409)
+        self.plan["questions"][0].update(inputs=["inputs/value.csv"],depends=["q2"])
+        self.action("revise",409)
+        self.plan["questions"][0].update(depends=[],acceptance="另算平方并用平方根反查")
+        result=self.action("revise")
+        self.assertEqual(result["state"],"已暂停")
+        self.assertTrue(result["planning"]["edited"])
+        self.assertEqual(self.client.post("/api/series",json=dict(action="revise",revision=old,plan=self.plan)).status_code,409)
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        self.action("resume")
+        self.assertIn("平方根反查",b.series.task("q1")["events"][0]["text"])
+        self.action("revise",409)
+
+    def test_silent_intake_crosscheck_reassigns_once_without_using_judge(self):
+        self.automatic()
+        self.plan["deep"]=True
+        b=self.board
+        b.engine.configure(dict(retries=1,turns=12,reworks=1,minutes=18))
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        uid=b.series.data["review"]
+        def send(who,text):
+            key=next(s["key"] for s in b.engine.tasks[uid]["steps"] if s["agent"]==who)
+            self.assertTrue(b.engine.claim(who,key)["readonly"])
+            b.engine.post(who,"general",key,text)
+        send("codex-1","@codex-2 题意 @codex-3 约束")
+        send("codex-2","明确")
+        send("codex-3","可验证")
+        step=b.engine.tasks[uid]["steps"][0]
+        who,key=step["agent"],step["key"]
+        b.engine.claim(who,key)
+        b.engine.fail(who,key,"未提交有效回报",True)
+        step=b.engine.tasks[uid]["steps"][0]
+        self.assertNotIn(step["agent"],("codex-4","codex-1",who))
+        self.assertIsNone(b.engine.claim(who,key))
+        retry=b.engine.claim(step["agent"],step["key"])
+        self.assertTrue(retry["readonly"])
+        b.engine.fail(step["agent"],step["key"],"未提交有效回报",True)
+        self.assertEqual(b.engine.tasks[uid]["state"],"待处理")
+
+    def test_change_deadline_only_when_paused_without_dispatching(self):
+        self.action("start")
+        b=self.board
+        old=b.series.data["deadline"]
+        self.plan=dict(deadline=old+600)
+        self.action("deadline",409)
+        self.action("pause")
+        self.plan["deadline"]=0
+        self.action("deadline",409)
+        self.plan["deadline"]=old+600
+        result=self.action("deadline")
+        self.assertEqual(result["state"],"已暂停")
+        self.assertEqual(result["deadline"],old+600)
+        self.assertEqual(len(b.engine.tasks),1)
+        self.assertEqual(self.action("resume")["state"],"推进中")
+
+    def test_restart_keeps_user_gate_and_does_not_repeat_planning(self):
+        self.automatic()
+        self.plan["planPause"]=True
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        b=self.board
+        b.series=series.Series(b)
+        self.assertEqual(b.series.view()["state"],"已暂停")
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+        b.series.save("推进中")
+        b.series.advance(retry=True)
+        self.assertTrue(b.series.task("q1"))
+        self.assertEqual(len(b.engine.tasks),2)
+
+    def test_planning_rejects_changed_attachment_before_writing(self):
+        self.automatic()
+        self.plan.update(planPause=True)
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        (self.project/"inputs/value.csv").write_text("id,y",encoding="utf8")
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.action("resume")["state"],"需处理")
+        self.assertFalse(list(self.root.glob("programmer-*.json")))
+
+    def test_invalid_judge_result_can_be_retried_without_relaunching_solves(self):
+        self.automatic()
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        self.finish("q2",16)
+        ids=dict(self.board.series.data["tasks"])
+        with self.assertLogs(level="ERROR"):
+            self.solo("judgeTask","codex-4",{"decision":"通过"})
+        self.assertEqual(self.action("resume")["state"],"推进中")
+        self.assertEqual(self.board.series.data["tasks"],ids)
+        self.solo("judgeTask","codex-4",dict(scores=[4,3,4,4],evidence={"q1":"第一问复核完成","q2":"第二问复核完成"},
+                  decision="通过",fixes={}))
+        self.assertEqual(self.board.series.data["state"],"待人工验收")
+
+    def test_judge_needs_separate_seat(self):
+        self.plan["judge"]=True
+        self.action("start",409)
+        self.setup_parallel()
+        self.plan["judge"]=True
+        self.action("start",409)
 
     def test_merge_and_invalidation(self):
         result=self.action("start")
@@ -125,8 +396,23 @@ class SeriesTests(unittest.TestCase):
             text="\n".join(p.text for p in doc.paragraphs)
             for value in ("4 units","16 units","图 1","图 2","第 1 问的 1 行结果作为第 2 问的输入"):
                 self.assertIn(value,text)
-            link=json.loads(z.read("review/dependencies.json"))["edges"][0]
+            manifest=json.loads(z.read("review/dependencies.json"))
+            link=manifest["edges"][0]
             self.assertEqual((self.project/link["source"]).read_bytes(),(self.project/link["input"]).read_bytes())
+            self.assertIn("series_replay.py",z.read("review/复现说明.txt").decode("utf8"))
+            self.assertEqual(set(manifest["external_inputs"]),{"q1"})
+            self.assertEqual(set(manifest["external_inputs"]["q1"]),{"inputs/value.csv"})
+            self.assertEqual(set(manifest["replay_tools"]),{"replay/"+name for name in delivery_paths.TOOLS})
+        bundle=self.root/"replay.zip"
+        bundle.write_bytes(self.client.get(url).content)
+        questions, links=series_replay.load_delivery(bundle)
+        self.assertEqual(links,{("q2",link["input"]):"q1"})
+        with self.assertRaisesRegex(ValueError,"指定原始附件"):
+            series_replay.replay(questions,links,None,sys.executable)
+        replayed=self.root/"replayed"
+        self.assertEqual(series_replay.replay(questions,links,self.project/"inputs",sys.executable,replayed),0)
+        self.assertEqual((replayed/"results/q2_results.csv").read_bytes(),
+                         (self.project/"results/q2_results.csv").read_bytes())
         self.assertEqual(self.client.get(url+"&draft=true").json()["questions"],["q1","q2"])
         self.assertFalse((self.root/"manuscript.json").exists())
         config=self.root/"programmer-q1.json"

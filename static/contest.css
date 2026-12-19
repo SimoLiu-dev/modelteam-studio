@@ -103,3 +103,14 @@
 #race-room .race-options p {margin-top:10px}
 #race-room .race-review div {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;margin-top:10px}
 #race-room .race-batch-flow b {font-size:13px;font-weight:500}
+
+#race-room .race-planner {border-top:1px solid var(--border);margin-top:16px;padding-top:4px}
+#race-room .race-planner p {margin:8px 0 0}
+#race-room .race-planner .race-deps:empty {display:none}
+#race-room .race-review .race-plan-name {color:var(--text);font-weight:600;border-top:1px solid var(--border);padding-top:12px}
+#race-room .race-review p {overflow-wrap:anywhere}
+
+#race-room .race-plan-edit {display:grid;gap:10px;margin:14px 0;padding:14px;border:1px solid var(--border);background:var(--bg);border-radius:12px}
+#race-room .race-plan-edit label {font-size:14px;color:var(--text-muted);overflow-wrap:anywhere}
+#race-room .race-plan-edit .race-deps:empty {display:none}
+#race-room #race-revise {margin-top:12px}

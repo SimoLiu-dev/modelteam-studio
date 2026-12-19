@@ -174,6 +174,22 @@ def exercise(ws, url, out, project):
                     sample=project/"inputs/附件1.csv"
                     sample.write_text("id,y\n1,3\n")
                     click(".race-intake summary")
+                    assert js("!!document.querySelector('#race-autoplan') && !!document.querySelector('#race-judge')")
+                    click("#race-judge")
+                    assert js("document.querySelector('#race-parallel').value==='1' && document.querySelector('#race-parallel').disabled")
+                    click("#race-judge")
+                    assert js("!document.querySelector('#race-parallel').disabled")
+                    click("#race-judge")
+                    fill('.race-setup [name=title]','自动审题')
+                    fill('#race-text','估算站点需求及误差，比较不同站点的差异。')
+                    assert js("document.querySelector('#race-plan-hold').checked")
+                    click('#race-autoplan')
+                    wait("document.querySelector('#mt-confirm').open")
+                    assert js("document.querySelector('#mt-confirm-message').textContent.includes('独立评委')")
+                    click('#mt-confirm-cancel')
+                    wait("!document.querySelector('#mt-confirm').open")
+                    click("#race-judge")
+                    fill('.race-setup [name=title]','')
                     fill("#race-text","共享单车调度\n问题一：用附件 1 估算各站需求。\n问题二：根据第一问结果优化调度。")
                     click("#race-preview")
                     wait("document.querySelectorAll('.race-imported').length===2")
@@ -355,6 +371,46 @@ def exercise(ws, url, out, project):
     click('#co-next summary')
     shot('dashboard-sample','#co-room')
     assert js("document.querySelector('#co-matrix').scrollWidth<=document.querySelector('#co-matrix').clientWidth+2")
+    # Simulate a response from the planner without dispatching a real model.
+    js("""window.planSample={
+        name:'模型对照实验',state:'已暂停',revision:'fresh',reason:'核对计划',rows:[],
+        deadline:Math.floor(Date.now()/1000)+3600,parallel:1,
+        planning:{seat:'codex-1',files:['inputs/a.csv'],questions:[
+            {channel:'q1',title:'基线',goal:'计算平方',inputs:['inputs/a.csv'],depends:[],output:'id,y',acceptance:'逐项复算'},
+            {channel:'q2',title:'对照',goal:'检查平方',inputs:[],depends:['q1'],output:'id,z',acceptance:'反算验证'}]},
+        judge:{seat:'codex-3',rounds:[],axes:['数学严谨性','创新与适用性','结果可信度','论文表达']}};
+        window.fetch=async(url,opts)=>{
+            if(url==='/api/contest')return new Response(JSON.stringify({plan:null}));
+            if(url==='/api/series'){
+                if(opts.method==='POST'){
+                    window.planPayload=JSON.parse(opts.body);
+                    window.planSample.planning.questions=window.planPayload.plan.questions;
+                }
+                return new Response(JSON.stringify(window.planSample));
+            }
+            return window.originalRequest(url,opts);
+        };""")
+    click('.race-entry')
+    wait("!!document.querySelector('.race-plan[open]')")
+    assert js("!!document.querySelector('#race-revise')")
+    click('#race-revise')
+    fill('.race-plan [data-field=acceptance]','补充复算依据')
+    click('#race-save-plan')
+    wait("window.planPayload?.action==='revise'")
+    assert js("window.planPayload.revision==='fresh' && window.planPayload.plan.questions[0].acceptance==='补充复算依据'")
+    wait("!document.querySelector('#race-save-plan')")
+    js("""window.planSample.state='需处理';window.planSample.reason='独立评委未通过';
+          window.planSample.judge.halted=true;
+          window.planSample.judge.rounds=[{scores:[2,3,3,4],decision:'阻塞',total:12,
+             evidence:{q1:'缺输入来源',q2:'无法复算 <test>'},fixes:{}}];
+          document.querySelector('#race-room').close()""")
+    click('.race-entry')
+    wait("!!document.querySelector('.race-judge[open]')")
+    assert js("document.querySelector('.race-judge').textContent.includes('12 / 20') && !document.querySelector('.race-judge test')")
+    assert js("!document.querySelector('.race-actions').textContent.includes('继续推进')")
+    js("document.querySelector('.race-plan').open=false")
+    shot('judge','#race-room')
+    js("document.querySelector('#race-room').close()")
     js("window.fetch=window.originalRequest;document.querySelector('#co-room').close()")
     # Exercise the real file endpoint with local, synthetic documents.
     click('#kb-open')
@@ -465,7 +521,7 @@ def exercise(ws, url, out, project):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 54 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 55 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
 
 
 def main(out):
