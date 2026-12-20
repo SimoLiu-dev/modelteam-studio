@@ -108,6 +108,9 @@ def planning(series,retry):
         raise ValueError("拆题期间附件有变动，请重建任务。")
     task=b.engine.tasks.get(d.get("planner"))
     if not d.get("outline"):
+        if series.interrupted(task,retry):
+            series.resume_interrupted(task)
+            return False
         if task and task["state"] not in ("待复核","已终止"):
             return False
         if task and task["state"]=="待复核":
@@ -186,6 +189,11 @@ def judging(series,retry):
     if rounds and (rounds[-1]["decision"]=="阻塞" or len(rounds)>=2):
         raise ValueError("独立评委未通过，已停止自动返工。请核对评审记录后重建任务。")
     task=b.engine.tasks.get(d.get("judgeTask"))
+    if series.interrupted(task,retry):
+        if checks!=d["judgeInputs"]:
+            raise ValueError("送审内容已变更，请重新建立任务。")
+        series.resume_interrupted(task)
+        return False
     if task and task["state"] not in ("待复核","已终止"):
         return False
     vote=None

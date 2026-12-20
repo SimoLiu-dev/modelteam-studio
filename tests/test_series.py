@@ -346,6 +346,93 @@ class SeriesTests(unittest.TestCase):
         self.assertTrue(b.series.task("q1"))
         self.assertEqual(len(b.engine.tasks),2)
 
+    def test_series_resume_requeues_only_the_interrupted_question_turn(self):
+        self.action("start")
+        b=self.board
+        job=b.series.task("q1")
+        uid=job["uid"]
+        leader=job["steps"][0]["key"]
+        self.assertIsNotNone(b.engine.claim("codex-1",leader))
+        b.engine.post("codex-1","q1",leader,"@codex-2 逐项求解")
+        job=b.series.task("q1")
+        old=job["steps"][0]["key"]
+        events=job["events"]
+        self.assertIsNotNone(b.engine.claim("codex-2",old))
+        self.restart_contest()
+        self.assertEqual(b.series.task("q1")["state"],"已暂停")
+        self.action("resume")
+        restored=b.series.task("q1")
+        self.assertEqual((restored["uid"],restored["phase"],restored["state"]),(uid,"执行","运行中"))
+        self.assertEqual(restored["events"],events)
+        self.assertIsNone(b.engine.claim("codex-2",old))
+        self.assertIsNotNone(b.engine.claim("codex-2",restored["steps"][0]["key"]))
+        self.assertEqual(len(b.engine.tasks),1)
+
+    def restart_contest(self):
+        b=self.board
+        b.engine=cooperation.Engine(b)
+        app=FastAPI()
+        delivery.install(app,b)
+        self.client=TestClient(app)
+        self.addCleanup(self.client.close)
+
+    def test_series_resume_waits_for_deadline_extension_after_restart(self):
+        self.automatic()
+        self.action("autoplan")
+        b=self.board
+        uid=b.series.data["planner"]
+        b.series.data["deadline"]=int(time.time())-1
+        b.series.save("推进中")
+        self.restart_contest()
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.action("resume")["state"],"需处理")
+        self.assertEqual(b.engine.tasks[uid]["state"],"已暂停")
+        self.plan=dict(deadline=int(time.time())+600)
+        self.action("deadline")
+        self.action("resume")
+        restored=b.engine.tasks[uid]
+        self.assertEqual(restored["state"],"运行中")
+        self.assertLessEqual(restored["deadline"],self.plan["deadline"])
+        self.assertEqual(b.series.data["planner"],uid)
+
+    def test_series_resume_leaves_manually_paused_turn_in_cockpit(self):
+        self.action("start")
+        b=self.board
+        uid=b.series.task("q1")["uid"]
+        b.engine.control(uid,"pause")
+        self.restart_contest()
+        self.assertEqual(self.action("resume")["recoverable"],0)
+        self.assertEqual(b.series.task("q1")["state"],"已暂停")
+
+    def test_series_resume_rejects_changed_question_input_after_restart(self):
+        self.action("start")
+        self.restart_contest()
+        (self.project/"inputs/value.csv").write_text("id,y\n1,3\n",encoding="utf8")
+        with self.assertLogs(level="ERROR"):
+            result=self.action("resume")
+        self.assertEqual(result["state"],"需处理")
+        self.assertIn("输入或交接表已变更",result["reason"])
+        self.assertEqual(self.board.series.task("q1")["state"],"已暂停")
+
+    def test_series_resume_restores_judge_without_relaunching_verified_questions(self):
+        self.automatic()
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        self.finish("q2",16)
+        b=self.board
+        judge_uid=b.series.data["judgeTask"]
+        question_runs=dict(b.series.data["tasks"])
+        self.restart_contest()
+        self.assertEqual(self.client.get("/api/series").json()["recoverable"],1)
+        result=self.action("resume")
+        self.assertEqual(result["recoverable"],0)
+        self.assertEqual(b.series.data["judgeTask"],judge_uid)
+        self.assertEqual(b.series.data["tasks"],question_runs)
+        self.solo("judgeTask","codex-4",dict(scores=[4,3,4,4],evidence={"q1":"平方值核对为四","q2":"独立检查四次方结果"},
+                                           decision="通过",fixes={}))
+        self.assertEqual(b.series.data["state"],"待人工验收")
+
     def test_planning_rejects_changed_attachment_before_writing(self):
         self.automatic()
         self.plan.update(planPause=True)

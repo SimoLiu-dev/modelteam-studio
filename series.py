@@ -9,6 +9,7 @@ from fastapi import HTTPException
 
 import contest
 import contest_intake
+import cooperation
 import delivery
 import delivery_report as report
 import room_io
@@ -157,6 +158,19 @@ class Series:
         report.result(self.board,task,True)
         return info
 
+    @staticmethod
+    def interrupted(task,retry):
+        return bool(retry and task and task["state"]=="已暂停" and task["reason"]==cooperation.RESTART_PAUSE)
+
+    def resume_interrupted(self,task):
+        b,d=self.board,self.data
+        if time.time()>=d["deadline"]:
+            raise ValueError("整题已截止，请先调整截止时间。")
+        missing={step["agent"] for step in cooperation.pending(task)}-set(b.review_online())
+        if missing:
+            raise ValueError("请等待尚未回报的席位上线："+ "、".join(sorted(missing)))
+        b.engine.control(task["uid"],"resume",revision=task["updated"],deadline_limit=d["deadline"])
+
     def advance(self, completed=None, retry=False):
         b = self.board
         with b.lock,b.engine.lock:
@@ -172,6 +186,12 @@ class Series:
                     return
                 if d.get("deep") and not d.get("analysis"):
                     review=b.engine.tasks.get(d.get("review"))
+                    if self.interrupted(review,retry):
+                        for q,cfg in d["configs"].items():
+                            if delivery.configuration(b,q,cfg["revision"])["task_id"]!=cfg["tag"]:
+                                raise ValueError(q+" 审题附件或配置已变更，请重新建立整题任务。")
+                        self.resume_interrupted(review)
+                        return
                     if review and review["state"] not in ("待复核","已终止"):
                         return
                     if review and review["state"]=="待复核":
@@ -205,6 +225,13 @@ class Series:
                         self.check(q)
                         continue
                     task=self.task(q)
+                    if self.interrupted(task,retry):
+                        meta=delivery.spec(task)
+                        state=delivery.configuration(b,q,d["configs"][q]["revision"],meta.get("extra",()))
+                        if state["task_id"]!=meta["task_id"]:
+                            raise ValueError(q+" 原回合输入或交接表已变更，请重新建立整题任务。")
+                        self.resume_interrupted(task)
+                        task=self.task(q)
                     if task and task["state"]=="待复核":
                         path,_=report.locations(b,task)
                         if path.exists():
@@ -312,6 +339,9 @@ class Series:
                              depends=d["questions"][q]["depends"]))
         result = dict(rows=rows,issues=d.get("issues",[]),**{
             k:d[k] for k in ("name","revision","state","reason","deadline")})
+        task_ids=[*d["tasks"].values(),*(d.get(k) for k in ("planner","review","judgeTask"))]
+        result["recoverable"] = sum(self.interrupted(self.board.engine.tasks.get(uid),True)
+                                    for uid in dict.fromkeys(task_ids))
         if d["state"]=="推进中" and any(row["state"]=="已终止" for row in rows):
             result.update(state="需处理",reason="本问任务已终止，继续将重新派发。")
         elif d["state"]=="推进中" and any(row["state"] in ("待处理","已暂停") for row in rows):

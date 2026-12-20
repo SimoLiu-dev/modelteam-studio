@@ -224,7 +224,8 @@
             }
             if(batch.state==='推进中')button(actions,'暂停后续派发',()=>seriesRequest('pause'));
             else if(!batch.judge?.halted)button(actions,'继续推进',async()=>{
-                if(await window.mtConfirm('继续可能保存分题配置、重新审题或重派小问，消耗模型额度、执行代码并覆盖本问产物。请确认项目可信且已备份。'))seriesRequest('resume');
+                const recovery=batch.recoverable?'服务重启中断的回合会从现有阶段恢复，只唤醒尚未回报的席位。':'';
+                if(await window.mtConfirm(recovery+'继续可能保存分题配置、重新审题或重派小问，消耗模型额度、执行代码并覆盖本问产物。请确认项目可信且已备份。'))seriesRequest('resume');
             });
             button(actions,'停止后续派发',async()=>{
                 if(await window.mtConfirm('停止后续派发？当前任务可在驾驶舱单独终止。'))seriesRequest('stop');

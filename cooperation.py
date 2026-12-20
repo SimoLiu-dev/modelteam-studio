@@ -13,6 +13,7 @@ import room_io
 import team_roles
 
 TERMINAL = {"已终止", "待复核"}
+RESTART_PAUSE = "服务重启，核对已执行的文件后继续"
 MARK = re.compile(r"^【协作·([0-9a-f]{32})】")
 SUMMARY = "【阶段汇总】"
 DEFAULTS = {"turns": 12, "minutes": 60, "retries": 1, "reworks": 0}
@@ -129,7 +130,8 @@ class Engine:
                 self._accept(t, s, msg, replay=True)
         for t in list(self.tasks.values()):
             if t["state"] not in TERMINAL | {"已暂停"}:
-                self._pause(t,"服务重启，核对已执行的文件后继续")
+                reason = RESTART_PAUSE if t["state"]=="运行中" else "服务重启，原任务仍需人工处理"
+                self._pause(t,reason)
 
     def _save(self,t):
         t["updated"] = time.time()
@@ -454,7 +456,7 @@ class Engine:
             s.update(key=fresh(),status="已暂停")
         self._save(t)
 
-    def control(self,uid,action,agent=None,revision=None):
+    def control(self,uid,action,agent=None,revision=None,*,deadline_limit=None):
         with self.lock:
             t = copy.deepcopy(self.tasks.get(uid))
             if not t or t["state"] in TERMINAL or revision is not None and t["updated"]!=revision:
@@ -484,7 +486,13 @@ class Engine:
                 self._schedule(t)
                 return
             if action=="resume" and t["state"]=="已暂停":
-                t.update(deadline=time.time()+(t["remaining"] or t["limits"]["minutes"]*60),reason="")
+                now=time.time()
+                deadline=now+(t["remaining"] or t["limits"]["minutes"]*60)
+                if deadline_limit is not None:
+                    if deadline_limit<=now:
+                        raise ValueError("整题已截止，请先调整截止时间。")
+                    deadline=min(deadline,deadline_limit)
+                t.update(deadline=deadline,reason="")
                 targets=pending(t)
             elif action=="retry" and t["state"] not in ("已暂停",):
                 targets=[s for s in pending(t) if s["agent"]==agent]
