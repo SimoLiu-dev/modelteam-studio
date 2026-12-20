@@ -368,6 +368,12 @@ class SeriesTests(unittest.TestCase):
         self.assertIsNotNone(b.engine.claim("codex-2",restored["steps"][0]["key"]))
         self.assertEqual(len(b.engine.tasks),1)
 
+    def test_delivery_prompt_keeps_body_summary_chart_optional(self):
+        self.action("start")
+        prompt=self.board.series.task("q1")["events"][0]["text"]
+        self.assertIn("摘要图是可选产物",prompt)
+        self.assertIn("未生成摘要图不构成阻塞",prompt)
+
     def restart_contest(self):
         b=self.board
         b.engine=cooperation.Engine(b)
