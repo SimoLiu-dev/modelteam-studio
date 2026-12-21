@@ -3,5 +3,8 @@
     "jsdom": "^26.1.0",
     "katex": "^0.16.22",
     "marked": "^15.0.12"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

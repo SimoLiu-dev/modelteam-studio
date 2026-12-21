@@ -37,6 +37,14 @@ jobs:
       - run: node tests/model_ui.cjs
       - run: node tests/model_board_ui.cjs
       - run: node tests/cooperation_ui.cjs
+      - name: Check 390px workbench controls at 125% with Playwright
+        run: .venv/Scripts/python.exe tests/workbench_browser.py ../narrow-playwright-results --narrow
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: narrow-playwright-results
+          path: ../narrow-playwright-results/
+          if-no-files-found: ignore
       - name: Check workbenches at 125% in Chrome
         run: .venv/Scripts/python.exe tests/workbench_browser.py ../ui-screenshots
       - uses: actions/upload-artifact@v4

@@ -352,10 +352,19 @@ class SeriesTests(unittest.TestCase):
         self.automatic()
         self.plan["planPause"]=True
         self.action("autoplan")
+        pending=self.board.series.recovery()
+        self.assertEqual(pending["positions"],["自主拆题 · 汇总"])
+        self.assertTrue(pending["partial"])
+        self.assertEqual(pending["turns"],2)  # Known planner and judge claims; question count is still unknown.
         self.solo("planner","codex-1",self.outline)
         b=self.board
         b.series=series.Series(b)
         self.assertEqual(b.series.view()["state"],"已暂停")
+        preview=b.series.recovery()
+        self.assertEqual(preview["positions"],["确认分题计划"])
+        self.assertFalse(preview["canResume"])
+        self.assertFalse(preview["partial"])
+        self.assertEqual(preview["turns"],7)
         self.assertFalse(list(self.root.glob("programmer-*.json")))
         b.series.save("推进中")
         b.series.advance(retry=True)
@@ -376,12 +385,25 @@ class SeriesTests(unittest.TestCase):
         self.assertIsNotNone(b.engine.claim("codex-2",old))
         self.restart_contest()
         self.assertEqual(b.series.task("q1")["state"],"已暂停")
+        checkpoint=b.series.path.read_bytes()
+        preview=self.client.get("/api/cooperation").json()["recovery"]
+        self.assertEqual(preview["positions"],["第 1 问求解与配图 · 执行"])
+        self.assertEqual([s["turns"] for s in preview["steps"]],[2,3,0])
+        self.assertEqual(preview["turns"],5)
+        self.assertEqual(preview["steps"][0]["agents"],["codex-2"])
+        self.assertTrue(preview["canResume"])
+        self.assertEqual(b.series.path.read_bytes(),checkpoint)
+        with patch.object(b,"review_online",return_value=["codex-1"]):
+            offline=b.series.recovery()
+        self.assertFalse(offline["canResume"])
+        self.assertIn("等待席位上线 · codex-2",offline["warnings"])
         self.action("resume")
         restored=b.series.task("q1")
         self.assertEqual((restored["uid"],restored["phase"],restored["state"]),(uid,"执行","运行中"))
         self.assertEqual(restored["events"],events)
         self.assertIsNone(b.engine.claim("codex-2",old))
         self.assertIsNotNone(b.engine.claim("codex-2",restored["steps"][0]["key"]))
+        self.assertEqual(b.series.recovery()["turns"],4)
         self.assertEqual(len(b.engine.tasks),1)
 
     def test_delivery_prompt_keeps_body_summary_chart_optional(self):
@@ -390,10 +412,29 @@ class SeriesTests(unittest.TestCase):
         self.assertIn("摘要图是可选产物",prompt)
         self.assertIn("未生成摘要图不构成阻塞",prompt)
 
+    def test_recovery_counts_unanswered_seats_and_downstream_crosscheck(self):
+        b=self.board
+        b.team=b.engine.team=team_roles.plan((3,0,0))[1]
+        self.action("start")
+        task=b.series.task("q1")
+        key=task["steps"][0]["key"]
+        self.assertIsNotNone(b.engine.claim("codex-1",key))
+        b.engine.post("codex-1","q1",key,"@codex-2 求解，@codex-3 检查假设。")
+        task=b.series.task("q1")
+        key=next(step["key"] for step in task["steps"] if step["agent"]=="codex-3")
+        self.assertIsNotNone(b.engine.claim("codex-3",key))
+        b.engine.post("codex-3","q1",key,"已核对假设。")
+        self.restart_contest()
+
+        preview=b.series.recovery()
+        self.assertEqual(preview["retained"],[dict(title="第 1 问席位回报",detail="已保存 1 席，产物待核验")])
+        self.assertEqual(preview["steps"][0]["agents"],["codex-2"])
+        self.assertEqual([step["turns"] for step in preview["steps"]],[3,5,0])
+
     def restart_contest(self):
         b=self.board
-        b.engine=cooperation.Engine(b)
         app=FastAPI()
+        cooperation.install(app,b)
         delivery.install(app,b)
         self.client=TestClient(app)
         self.addCleanup(self.client.close)
@@ -447,13 +488,31 @@ class SeriesTests(unittest.TestCase):
         question_runs=dict(b.series.data["tasks"])
         self.restart_contest()
         self.assertEqual(self.client.get("/api/series").json()["recoverable"],1)
+        preview=b.series.recovery()
+        self.assertEqual(preview["positions"],["独立评审 · 汇总"])
+        self.assertEqual(preview["turns"],1)
+        self.assertEqual([r["title"] for r in preview["retained"]],["分题计划","第 1 问","第 2 问"])
+        self.assertIn("Word 草稿",preview["retained"][-1]["detail"])
+        changed=b.series.recovery({question_runs["q2"]})
+        self.assertFalse(changed["canResume"])
+        self.assertIn("第 2 问的验收依据已变更，请核对文件。",changed["warnings"])
+        self.assertNotIn("第 2 问",[r["title"] for r in changed["retained"]])
         result=self.action("resume")
         self.assertEqual(result["recoverable"],0)
         self.assertEqual(b.series.data["judgeTask"],judge_uid)
         self.assertEqual(b.series.data["tasks"],question_runs)
-        self.solo("judgeTask","codex-4",dict(scores=[4,3,4,4],evidence={"q1":"平方值核对为四","q2":"独立检查四次方结果"},
-                                           decision="通过",fixes={}))
+        with patch.object(series_report,"merge",side_effect=OSError("打包中断")), self.assertLogs(level="ERROR"):
+            self.solo("judgeTask","codex-4",dict(scores=[4,3,4,4],evidence={"q1":"平方值核对为四","q2":"独立检查四次方结果"},
+                                               decision="通过",fixes={}))
+        self.restart_contest()
+        preview=b.series.recovery()
+        self.assertEqual(preview["positions"],["自动合稿与打包"])
+        self.assertEqual(preview["turns"],0)
+        self.assertTrue(preview["canResume"])
+        self.assertEqual(preview["retained"][-1]["title"],"独立评审")
+        self.action("resume")
         self.assertEqual(b.series.data["state"],"待人工验收")
+        self.assertEqual(b.series.recovery()["steps"],[])
 
     def test_restart_recovers_judge_created_before_series_checkpoint(self):
         class ServiceStopped(BaseException):
@@ -498,6 +557,10 @@ class SeriesTests(unittest.TestCase):
         (self.root/f"delivery-{questions['q2']}.zip").unlink()
 
         self.restart_contest()
+        preview=b.series.recovery()
+        self.assertFalse(preview["canResume"])
+        self.assertIn("第 2 问的分题清单或交付包不可用。",preview["warnings"])
+        self.assertNotIn("第 2 问",[item["title"] for item in preview["retained"]])
         with self.assertLogs(level="ERROR"):
             self.assertEqual(self.action("resume")["state"],"需处理")
         self.assertEqual(b.series.data["tasks"],questions)

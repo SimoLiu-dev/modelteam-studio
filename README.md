@@ -16,6 +16,8 @@ ModelTeam Studio 是一个本地运行的 AI 数学建模协作工作台。它�
 
 ![浅色建模工作台，左侧切换辅助工具与任务阶段，顶部切换分题频道](docs/assets/workbench.png)
 
+**v0.16.3 · 窄屏工作台与恢复预览**　优化开始页、频道编辑触区和论文写作区在窄屏与放大时的布局。驾驶舱显示续跑位置、已保留成果、剩余步骤和预计模型回合。
+
 **v0.16.2 · 竞赛断点续跑**　服务重启后，在竞赛模式选择「继续推进」，系统从原回合恢复，只唤醒尚未回报的席位。已核验的小问直接复用，独立评审沿用原送审证据。通过评审后自动合稿打包，跨问引用重名会在合稿时重新编号。[恢复说明](docs/guides/整题自动交付.md#运行和恢复)
 
 **v0.16.1 · 自主拆题与独立评委**　在竞赛模式提交题面，总控提出分题、依赖、输出与验收标准。可暂停修改或自动求解。预留评委席位后，系统收齐分题证据再独立评审，按需重做指定问题及下游，再次评审通过后合稿。[操作与限制](docs/guides/整题自动交付.md#自主拆题与任务规划)
@@ -220,6 +222,15 @@ python tests\check_release.py
 ```
 
 `tests/` 还包含 `model_ui.cjs`、`model_board_ui.cjs`、`modeler_ui.cjs`、`paper_ui.cjs`、`programmer_smoke.py`、`ide_browser.py` 等前端/浏览器与集成测试；部分需要 Node.js、jsdom 或本机已登录的 CLI，运行前请先阅读对应文件说明。
+
+安装 Node.js 和 Chrome 后，可运行 Windows CI 使用的 390 像素、125% 缩放回归。测试使用临时房间，无需连接智能体。
+
+```powershell
+New-Item -ItemType Directory .venv/model-ui -Force | Out-Null
+Copy-Item tests/package*.json .venv/model-ui/
+npm ci --prefix .venv/model-ui --ignore-scripts
+.venv\Scripts\python.exe tests\workbench_browser.py ../narrow-playwright-results --narrow
+```
 
 推送 `v*` 标签会触发 Windows 自动验证；版本标签与 `VERSION` 一致且验证通过后，自动发布 ZIP 与 SHA-256。
 

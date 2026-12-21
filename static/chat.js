@@ -252,9 +252,10 @@ function init() {
     checkForUpdate();
 
     // Dismiss channel edit controls when clicking outside channel bar
+    const channelBar = document.getElementById('channel-bar');
     document.addEventListener('click', (e) => {
-        if (!e.target.closest('#channel-bar')) {
-            document.querySelectorAll('.channel-tab.editing').forEach(t => t.classList.remove('editing'));
+        if (!e.composedPath().includes(channelBar)) {
+            closeChannelEditing();
         }
     });
 }
@@ -1179,7 +1180,9 @@ function colorMentions(textHtml) {
 
 function scrollToBottom(instant = false) {
     const timeline = document.getElementById('timeline');
-    timeline.scrollTo({ top: timeline.scrollHeight, behavior: instant ? 'instant' : 'auto' });
+    const showingStart = document.body.hasAttribute('data-model-room') &&
+        timeline.querySelector('#loading-indicator.hidden ~ #messages:empty + .mm-welcome');
+    timeline.scrollTo({ top: showingStart ? 0 : timeline.scrollHeight, behavior: instant || showingStart ? 'instant' : 'auto' });
     unreadCount = 0;
     updateScrollAnchor();
 }

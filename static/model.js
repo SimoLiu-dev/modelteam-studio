@@ -292,31 +292,35 @@ window.mtField = (field, error) => {
     }
     document.getElementById('channel-bar').after(bar);
     // Keep onboarding outside #messages so it never enters chat history or exports.
-    const welcome = document.createElement('div');
+    const welcome = document.createElement('section');
     welcome.className = 'mm-welcome';
-    const curves = Array.from({length:19}, (_, i) =>
-        '<path d="M0 88 C75 88 85 '+(115-i*4)+' 145 '+(60+i*2)+
-        ' S222 '+(5+i*6)+' 274 '+(55+i*2)+' S355 '+(108-i*3)+' 420 80"/>').join('');
-    welcome.innerHTML =
-        '<svg class="mm-start-art" viewBox="0 0 420 132" fill="none" aria-hidden="true">'+
-        '<defs><linearGradient id="mm-ink"><stop stop-color="#809aff" stop-opacity="0"/>'+
-        '<stop offset=".38" stop-color="#5164de"/><stop offset=".63" stop-color="#7164dc"/>'+
-        '<stop offset="1" stop-color="#57b0c7" stop-opacity="0"/></linearGradient></defs>'+
-        '<g stroke="url(#mm-ink)" stroke-width="1.15">'+curves+'</g></svg>'+
-        '<div class="mm-start">'+
-        '<h2>从一个问题开始</h2>'+
-        '<p class="mm-start-lead">粘贴题目，或先写一句你想解决的问题，让团队一起推导与验证。</p>'+
-        '<label class="mm-start-label" for="mm-start-problem">题目或你想解决的问题</label>'+
-        '<textarea id="mm-start-problem" rows="3" placeholder="把题目粘贴到这里，或先写一句你想解决的问题…" aria-describedby="mm-start-hint mm-start-error"></textarea>'+
-        '<p id="mm-start-error" class="mm-start-error" role="alert" hidden></p>'+
-        '<div class="mm-start-actions">'+
-        '<button type="button" id="mm-start-send" class="mm-start-primary">让团队开始审题</button>'+
-        '<button type="button" id="mm-start-open">打开建模手</button>'+
-        '<button type="button" id="mm-start-example">看示例</button>'+
-        '</div>'+
-        '<p id="mm-start-hint" class="mt-hint">发送后会 @ 总控，由它分派给团队。</p>'+
-        '<p class="mm-start-draft-row"><button type="button" id="mm-start-draft" class="mm-start-link">或者先生成审题草稿</button></p>'+
-        '</div>';
+    welcome.setAttribute('aria-labelledby', 'mm-start-title');
+    welcome.innerHTML = `
+        <div class="mm-start">
+            <div class="mm-start-layout">
+                <div class="mm-start-intro">
+                    <h2 id="mm-start-title">从一个问题开始</h2>
+                    <p class="mm-start-lead">粘贴赛题，或写下你想让团队分析的问题。</p>
+                </div>
+                <div class="mm-start-editor">
+                    <div class="mm-start-field-head">
+                        <label for="mm-start-problem">建模问题</label>
+                        <button type="button" id="mm-start-example" class="mm-start-link">填入示例</button>
+                    </div>
+                    <textarea id="mm-start-problem" rows="2" placeholder="粘贴题面，或描述目标与已知条件…"
+                        aria-describedby="mm-start-hint mm-start-error"></textarea>
+                    <p id="mm-start-error" class="mm-start-error" role="alert" hidden></p>
+                    <div class="mm-start-footer">
+                        <div class="mm-start-actions">
+                            <button type="button" id="mm-start-send" class="ts-button">发送题目</button>
+                            <button type="button" id="mm-start-draft" class="mm-start-link">生成审题草稿</button>
+                            <button type="button" id="mm-start-open" class="mm-start-link">打开建模手</button>
+                        </div>
+                        <p id="mm-start-hint">题目会发送到当前频道。</p>
+                    </div>
+                </div>
+            </div>
+        </div>`;
     const startProblem = welcome.querySelector('#mm-start-problem');
     const startSend = welcome.querySelector('#mm-start-send');
     const startError = welcome.querySelector('#mm-start-error');
@@ -331,7 +335,8 @@ window.mtField = (field, error) => {
     };
     const autoGrowStart = () => {
         startProblem.style.height = 'auto';
-        startProblem.style.height = Math.min(Math.max(startProblem.scrollHeight || 92, 92), 220) + 'px';
+        const border = startProblem.offsetHeight - startProblem.clientHeight;
+        startProblem.style.height = (startProblem.scrollHeight + border) + 'px';
     };
     startProblem.addEventListener('input', () => {
         clearStartError();

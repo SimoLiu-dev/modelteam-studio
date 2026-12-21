@@ -16,6 +16,7 @@
               <progress id="co-bar" aria-label="已记录阶段的验收进度"></progress></section>
             <div id="co-metrics"></div>
           </div>
+          <section id="co-recovery" aria-label="竞赛续跑" hidden></section>
           <section id="co-next" aria-label="下一步"></section>
           <div class="co-grid">
             <main><h3>分题进度</h3><div id="co-matrix"></div>
@@ -153,11 +154,67 @@
         }
         return actions.filter(a=>a.kind==='risk').length;
     }
+    function recovery(data){
+        const section=$('recovery');
+        section.hidden=!data;
+        if(!data){section.replaceChildren();return;}
+        const expanded=section.querySelector('details')?.open;
+        section.replaceChildren();
+        const heading=add(section,'div','','co-recovery-head');
+        const title=add(heading,'div','');
+        add(title,'h3','竞赛续跑');
+        chip(title,data.state,data.state==='待人工验收'?'ok':'');
+        add(heading,'p',data.name);
+        if(data.reason&&['已暂停','需处理'].includes(data.state))add(section,'p',data.reason,'co-recovery-reason');
+
+        const estimate=data.partial?'已知步骤约 '+data.turns+' 回合':'预计 '+data.turns+' 个模型回合';
+        const grid=add(section,'dl','','co-recovery-grid');
+        const tile=(label,value)=>{
+            const group=add(grid,'div','');
+            add(group,'dt',label);
+            add(group,'dd',value);
+        };
+        tile('恢复位置',data.positions.join('、')||'等待前置小问');
+        const kept=data.retained.slice(0,3).map(item=>item.title).join('、');
+        tile('已保留成果',data.retained.length>3?kept+' 等 '+data.retained.length+' 项':kept||'暂无');
+        tile('剩余步骤',data.steps.length?data.steps.length+' 项':'已完成自动流程');
+        tile('预计模型回合',data.partial?'已知约 '+data.turns+' 回合，拆题后更新':data.turns+' 回合');
+
+        for(const warning of data.warnings)add(section,'p',warning,'co-recovery-warning');
+        const footer=add(section,'div','','co-recovery-footer');
+        if(data.steps.length)add(footer,'small','按席位唤醒估算。重试、额外返工及服务商内部调用另计。');
+        const action=add(footer,'button',data.canResume?'继续推进':data.state==='待人工验收'?'查看交付':'打开竞赛模式',
+                         data.canResume?'co-recovery-primary':'');
+        action.onclick=async()=>{
+            if(!data.canResume){window.openContest();return;}
+            const next=data.positions.join('、');
+            if(await window.mtConfirm('将从「'+next+'」继续，'+estimate+'。系统会核对已保留成果。继续可能唤醒智能体并执行项目代码。确认继续？')){
+                await refresh({action:'resume',revision:data.revision},'/api/series');
+            }
+        };
+        if(data.retained.length||data.steps.length){
+            const details=add(section,'details','');
+            details.open=!!expanded;
+            add(details,'summary','查看成果和剩余步骤');
+            const lists=add(details,'div','','co-recovery-lists');
+            for(const [name,items] of [['已保留成果',data.retained],['剩余步骤',data.steps]]){
+                if(!items.length)continue;
+                const group=add(lists,'div','');
+                add(group,'b',name);
+                const list=add(group,name==='剩余步骤'?'ol':'ul','');
+                for(const item of items){
+                    const agents=item.agents?.length?' · '+item.agents.join('、'):'';
+                    add(list,'li',item.title+' · '+(item.detail||item.status+' · '+item.turns+' 回合'+agents));
+                }
+            }
+        }
+    }
     function render(data){
         const {team,seats,tasks}=data;
         const active=tasks.filter(t=>['运行中','已暂停','待处理'].includes(t.state));
         const offline=t=>t.steps.filter(s=>s.status!=='已回报'&&!seats[s.agent]?.online).map(s=>s.agent);
         const cards=new Map();
+        recovery(data.recovery);
         const blocked=overview(data,active,offline,cards);
         const progressing=active.filter(t=>t.state==='运行中'&&!t.reason&&!offline(t).length&&!t.steps.some(s=>s.status==='失败'));
         const metrics=$('metrics');
@@ -288,20 +345,25 @@
         }
     }
     let busy=false;
-    async function refresh(body){
+    async function refresh(body,path='/api/cooperation'){
         if (busy) return;
         busy=true;
         const headers={'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'};
         try{
+            let message='';
             if (body){
-                const res=await fetch('/api/cooperation',{headers,method:'POST',body:JSON.stringify(body)});
-                if(!res.ok)throw Error((await res.json()).detail||'操作失败');
-                if(body.action==='limits') $('budget').open=false;
+                const res=await fetch(path,{headers,method:'POST',body:JSON.stringify(body)});
+                if(!res.ok)message=(await res.json()).detail||'操作失败';
+                else if(path==='/api/series'){
+                    const result=await res.json();
+                    if(result.state==='需处理')message=result.reason;
+                }
+                else if(body.action==='limits') $('budget').open=false;
             }
             const res=await fetch('/api/cooperation',{headers,cache:'no-store'});
             if(!res.ok)throw Error('请重新启动新版房间');
             render(await res.json());
-            $('sync').textContent='更新于 '+new Date().toLocaleTimeString();
+            $('sync').textContent=message||'更新于 '+new Date().toLocaleTimeString();
         }catch(e){$('sync').textContent=String(e.message)}
         finally{busy=false;}
     }
@@ -313,5 +375,5 @@
     open.onclick=()=>{box.showModal();box.querySelector('.co-body').scrollTop=0;refresh()};
     $('close').onclick=()=>box.close();
     $('refresh').onclick=()=>refresh();
-    setInterval(()=>{if(box.open&&!document.hidden&&!box.querySelector('article button:focus,article select:focus,#co-next button:focus,#co-matrix button:focus'))refresh()},5000);
+    setInterval(()=>{if(box.open&&!document.hidden&&!box.querySelector('article button:focus,article select:focus,#co-next button:focus,#co-matrix button:focus,#co-recovery :is(button,summary):focus'))refresh()},5000);
 })();

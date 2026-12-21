@@ -2,7 +2,12 @@
 
 Run from the repository root with .venv/Scripts/python.exe tests/workbench_browser.py OUT.
 Set CHROME_PATH to override the Chrome/Chromium executable.
+Pass --narrow to run the Playwright regressions at 390px and 125% zoom, or
+--channel-touch to run just the Playwright channel editor regression.
+For that mode, copy tests/package*.json to .venv/model-ui and run
+npm ci --prefix .venv/model-ui --ignore-scripts, as in the Windows workflow.
 """
+import argparse
 import base64
 import json
 import os
@@ -13,7 +18,7 @@ import sys
 import tempfile
 import time
 import urllib.request
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 from websockets.sync.client import connect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +65,17 @@ def exercise(ws, url, out, project):
     def click(selector):
         js(f"document.querySelector({json.dumps(selector)}).click()")
 
+    def tap(selector, edge=False):
+        point = js("""(() => {
+            const target=document.querySelector(%s), rect=target.getBoundingClientRect();
+            const x=rect.left+(%s ? 4 : rect.width/2);
+            const y=rect.top+(%s ? rect.height-4 : rect.height/2);
+            return target.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+        })()""" % (json.dumps(selector), json.dumps(edge), json.dumps(edge)))
+        assert point, selector
+        c("Input.dispatchTouchEvent",type="touchStart",touchPoints=[point])
+        c("Input.dispatchTouchEvent",type="touchEnd",touchPoints=[])
+
     def wait(expr):
         try:
             wait_for(lambda: js(expr))
@@ -83,7 +99,7 @@ def exercise(ws, url, out, project):
         metrics = js("""(() => {
             const root=document.querySelector(%s), b=root.getBoundingClientRect();
             const inside=b.width>0 && b.left>=-2 && b.top>=-2 && b.right<=innerWidth+2 && b.bottom<=innerHeight+2;
-            const overflow=[root,...root.querySelectorAll('header,footer,.race-content,.pw-body,.pg-grid,.co-body,.mb-body,#md-body')]
+            const overflow=[root,...root.querySelectorAll('header,footer,.race-content,.pw-body,.pg-grid,.co-body,.mb-body,#md-body,.mm-start-editor')]
                 .filter(el=>el.offsetWidth && el.scrollWidth>el.clientWidth+3)
                 .map(el=>[el.id||el.className||el.tagName,el.scrollWidth-el.clientWidth]);
             const heading=document.querySelector('.mm-start h2').getBoundingClientRect();
@@ -103,7 +119,7 @@ def exercise(ws, url, out, project):
         })()""" % json.dumps(selector))
         target = out / f"{width}-{theme}-{name}.png"
         target.write_bytes(base64.b64decode(c("Page.captureScreenshot", format="png")["data"]))
-        if not metrics["inside"] or metrics["overflow"] or (name == "start" and not metrics["visible"]):
+        if not metrics["inside"] or metrics["overflow"] or (name.startswith("start") and not metrics["visible"]):
             failures.append((target.name, metrics))
 
     c("Runtime.enable")
@@ -114,6 +130,70 @@ def exercise(ws, url, out, project):
     press('k', 'KeyK', 75, modifiers=2)
     wait("!!document.querySelector('#mt-palette[open]')")
     js("document.getElementById('mt-palette').close()")
+    theme = "light"
+    js("window.mtSetTheme('light')")
+    wait("!!document.querySelector('.mm-start h2')?.offsetHeight")
+    for width,height,zoom in ((1536,960,100),(390,844,100),(390,844,125)):
+        c("Emulation.setDeviceMetricsOverride",width=width,height=height,deviceScaleFactor=1,mobile=False)
+        js(f"document.querySelector('#setting-zoom').value='{zoom}';document.querySelector('#setting-zoom').dispatchEvent(new Event('change'))")
+        js("document.querySelector('#timeline').scrollTo({top:0,behavior:'instant'})")
+        columns=js("document.querySelector('.mm-start-intro').getBoundingClientRect().right<=document.querySelector('.mm-start-editor').getBoundingClientRect().left")
+        assert columns == (width==1536), (width,zoom)
+        shot(f"start-{zoom}","#timeline")
+
+    # Use the real touch hit-test near the edge of the edit button, away from its glyph.
+    c("Emulation.setTouchEmulationEnabled",enabled=True,maxTouchPoints=1)
+    tab = '#channel-tabs .channel-tab[data-channel="q3"]'
+    edit = '#channel-actions-q3 .ch-edit-btn'
+    delete = '#channel-actions-q3 .ch-delete-btn'
+    js(f"document.querySelector({json.dumps(tab)}).scrollIntoView({{inline:'nearest',block:'nearest'}})")
+    tap(tab)
+    wait("window.activeChannel==='q3'")
+    tap(tab)
+    wait("document.querySelector('#channel-actions-q3').offsetWidth>0")
+    targets = js("""Array.from(document.querySelectorAll('#channel-actions-q3 button'), button=>{
+        const box=button.getBoundingClientRect(), rail=document.querySelector('#channel-tabs').getBoundingClientRect();
+        return {width:button.offsetWidth,height:button.offsetHeight,scaled:box.width,
+                visible:box.left>=rail.left-1 && box.right<=rail.right+1};
+    })""")
+    assert len(targets)==2 and all(t["width"]>=44 and t["height"]>=44 and t["scaled"]>=54 and t["visible"] for t in targets),targets
+    shot('channel-actions-125','#channel-bar')
+    tap(edit,edge=True)
+    wait("document.activeElement.matches('#channel-tabs [data-rename-channel=q3] input')")
+    assert js("document.activeElement.value==='q3'")
+    shot('channel-rename-125','#channel-bar')
+    tap('#channel-tabs [data-rename-channel=q3] .cancel-btn',edge=True)
+    wait("document.activeElement.matches('#channel-actions-q3 .ch-edit-btn')")
+    tap(delete,edge=True)
+    wait("document.querySelector('#mt-confirm').open")
+    click('#mt-confirm-cancel')
+    wait("!document.querySelector('#mt-confirm').open && window.channelList.includes('q3')")
+    js("window.testQ3Label=window.modelChannels.q3;window.modelChannels.q3='第三问：比较多种预测方法及其在长周期下的误差';renderChannelTabs()")
+    js(f"document.querySelector({json.dumps(tab)}).scrollIntoView({{inline:'nearest',block:'nearest'}})")
+    tap(tab)
+    wait("document.querySelector('#channel-actions-q3').offsetWidth>0")
+    assert js("document.querySelector('#channel-actions-q3').getBoundingClientRect().right<=document.querySelector('#channel-tabs').getBoundingClientRect().right+1")
+    js("window.modelChannels.q3=window.testQ3Label;renderChannelTabs()")
+    c("Emulation.setTouchEmulationEnabled",enabled=False)
+    click('#channel-tabs .channel-tab[data-channel="general"]')
+    wait("window.activeChannel==='general'")
+    click("#mm-start-send")
+    assert js("document.activeElement.id==='mm-start-problem' && !document.querySelector('#mm-start-error').hidden")
+    click("#mm-start-example")
+    assert js("document.activeElement.id==='mm-start-problem' && document.activeElement.value.includes('负荷预测') && document.querySelector('#mm-start-error').hidden")
+    press('Tab','Tab',9)
+    assert js("document.activeElement.id==='mm-start-send'")
+    click("#mm-start-draft")
+    wait("document.querySelector('#mm-task-card').open")
+    click("#mm-task-card [data-act=cancel]")
+    assert js("document.querySelector('#mm-start-problem').value.includes('负荷预测')")
+    fill("#mm-start-problem", "标明输入数据、假设与验收条件。\n" * 18)
+    js("const view=document.querySelector('#timeline');view.scrollTo({top:view.scrollHeight,behavior:'instant'})")
+    assert js("document.querySelector('#timeline').scrollTop>0")
+    js("scrollToBottom(true)")
+    assert js("document.querySelector('#timeline').scrollTop===0")
+    fill("#mm-start-problem", "")
+    js("document.activeElement.blur();document.querySelector('#timeline').scrollTo({top:0,behavior:'instant'})")
     js("document.getElementById('setting-zoom').value='125';document.getElementById('setting-zoom').dispatchEvent(new Event('change'))")
     assert js("document.documentElement.dataset.zoom==='125'")
     for width, height in ((1024,768),(768,1024)):
@@ -363,6 +443,11 @@ def exercise(ws, url, out, project):
             const data=await response.json();
             data.stages=[['general','审题','已通过'],['q1','建模','已通过'],['q1','求解','文件变动'],
                          ['q2','建模','待复核'],['q3','建模','已通过']].map(([channel,stage,status])=>({channel,stage,status}));
+            data.recovery=window.recoverySample;
+            if(data.recovery){
+                data.stages.find(item=>item.channel==='q1'&&item.stage==='求解').status='已通过';
+                data.seats=Object.fromEntries(data.team.members.map(name=>[name,{online:true,busy:false}]));
+            }
             return new Response(JSON.stringify(data));
           }""")
     click('#co-open')
@@ -371,6 +456,29 @@ def exercise(ws, url, out, project):
     click('#co-next summary')
     shot('dashboard-sample','#co-room')
     assert js("document.querySelector('#co-matrix').scrollWidth<=document.querySelector('#co-matrix').clientWidth+2")
+    js("""window.recoverySample={name:'1997 MCM A · 迅猛龙追猎',state:'已暂停',revision:'recovery-1',
+          reason:'服务重启，请核对驾驶舱后继续。',positions:['独立评审 · 汇总'],turns:1,partial:false,canResume:true,warnings:[],
+          retained:[{title:'第 1 问',detail:'960 行结果 · 1 张图 · Word 草稿'},
+                    {title:'第 2 问',detail:'6720 行结果 · 2 张图 · Word 草稿'}],
+          steps:[{title:'独立评审 · 汇总',status:'可续跑',turns:1,agents:['codex-3']},
+                 {title:'自动合稿与打包',status:'本地处理',turns:0,agents:[]}]};""")
+    click('#co-refresh')
+    wait("!document.querySelector('#co-recovery').hidden")
+    click('#co-recovery summary')
+    assert js("document.querySelector('#co-recovery').textContent.includes('6720 行结果')")
+    shot('dashboard-recovery','#co-room')
+    width,height,theme=768,1024,"dark"
+    c("Emulation.setDeviceMetricsOverride",width=width,height=height,deviceScaleFactor=1,mobile=False)
+    js("window.mtSetTheme('dark')")
+    shot('dashboard-recovery','#co-room')
+    assert js("document.querySelector('#co-recovery').scrollWidth<=document.querySelector('#co-recovery').clientWidth+2")
+    click('#co-recovery button')
+    wait("document.querySelector('#mt-confirm').open")
+    assert js("document.querySelector('#mt-confirm-message').textContent.includes('预计 1 个模型回合')")
+    click('#mt-confirm-cancel')
+    width,height,theme=1024,768,"light"
+    c("Emulation.setDeviceMetricsOverride",width=width,height=height,deviceScaleFactor=1,mobile=False)
+    js("window.mtSetTheme('light')")
     # Simulate a response from the planner without dispatching a real model.
     js("""window.planSample={
         name:'模型对照实验',state:'已暂停',revision:'fresh',reason:'核对计划',rows:[],
@@ -521,12 +629,11 @@ def exercise(ws, url, out, project):
     assert js("document.querySelector('#test-dismiss').textContent==='忽略'")
     assert not errors, errors
     assert not failures, failures
-    print("PASS: 55 screenshots, theme/zoom persistence, onboarding, palette, confirmations and field validation")
+    print("PASS: 62 screenshots, 390px channel touch targets at 125%, narrow start page, theme/zoom persistence and workbench interactions")
 
 
-def main(out):
-    out.mkdir(exist_ok=True, parents=True)
-    browser = os.environ.get("CHROME_PATH", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+@contextmanager
+def demo_room():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, ExitStack() as stack:
         base = Path(tmp)
         project = base/"demo"
@@ -545,6 +652,27 @@ def main(out):
         stack.callback(stop,server)
         url = f"http://127.0.0.1:{port}/"
         wait_for(lambda: urllib.request.urlopen(url,timeout=2).read())
+        yield base, project, url
+
+
+def playwright_narrow(out, channel_only):
+    cli = ROOT / ".venv" / "model-ui" / "node_modules" / "@playwright" / "test" / "cli.js"
+    if not cli.is_file():
+        raise SystemExit("Install the UI test dependencies as described in tests/workbench_browser.py.")
+    specs = ["channel_touch.spec.cjs"]
+    if not channel_only:
+        specs.append("narrow_workbenches.spec.cjs")
+    with demo_room() as (_, _, url):
+        # Browser tests share one room, including its writable draft and contest state.
+        subprocess.run(["node", str(cli), "test", *specs, "--workers=1", "--reporter=list",
+                        "--output", str(out.resolve())], cwd=ROOT / "tests" / "browser",
+                       env=dict(os.environ, MODELTEAM_TEST_URL=url), check=True)
+
+
+def main(out):
+    out.mkdir(exist_ok=True, parents=True)
+    browser = os.environ.get("CHROME_PATH", r"C:\Program Files\Google\Chrome\Application\chrome.exe")
+    with demo_room() as (base, project, url), ExitStack() as stack:
         profile = base/"chrome"
         chrome = subprocess.Popen([browser,"--headless","--no-first-run","--disable-extensions",
                                    "--disable-background-networking","--user-data-dir="+str(profile),
@@ -558,4 +686,13 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--channel-touch", action="store_true")
+    modes.add_argument("--narrow", action="store_true")
+    args = parser.parse_args()
+    if args.narrow or args.channel_touch:
+        playwright_narrow(args.out, channel_only=args.channel_touch)
+    else:
+        main(args.out)

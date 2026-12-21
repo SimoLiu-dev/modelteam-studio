@@ -30,6 +30,27 @@ function _getTopVisibleMsgId() {
 // Render
 // ---------------------------------------------------------------------------
 
+function setChannelEditing(tab, expanded) {
+    tab.classList.toggle('editing', expanded);
+    tab.setAttribute('aria-expanded', String(expanded));
+    tab.nextElementSibling.hidden = !expanded;
+}
+
+function closeChannelEditing() {
+    document.querySelectorAll('#channel-tabs .channel-tab.editing').forEach(tab => setChannelEditing(tab, false));
+}
+
+function removeInlineChannelEditor(tabs) {
+    const editor = tabs.querySelector('.channel-inline-create');
+    if (!editor) return;
+    const name = editor.dataset.renameChannel;
+    if (name) {
+        const tab = tabs.querySelector(`.channel-tab[data-channel="${name}"]`);
+        if (tab) tab.parentElement.hidden = false;
+    }
+    editor.remove();
+}
+
 function renderChannelTabs() {
     const container = document.getElementById('channel-tabs');
     if (!container) return;
@@ -40,9 +61,13 @@ function renderChannelTabs() {
     container.innerHTML = '';
 
     for (const name of window.channelList) {
+        const item = document.createElement('div');
+        item.className = 'channel-tab-item';
         const tab = document.createElement('button');
+        tab.type = 'button';
         tab.className = 'channel-tab' + (name === window.activeChannel ? ' active' : '');
         tab.dataset.channel = name;
+        item.appendChild(tab);
 
         const label = document.createElement('span');
         label.className = 'channel-tab-label';
@@ -57,12 +82,16 @@ function renderChannelTabs() {
             tab.appendChild(dot);
         }
 
-        // Edit + delete icons for non-general tabs (visible on hover via CSS)
         if (name !== 'general') {
             const actions = document.createElement('span');
             actions.className = 'channel-tab-actions';
+            actions.id = 'channel-actions-' + name;
+            actions.hidden = true;
+            tab.setAttribute('aria-controls', actions.id);
+            tab.setAttribute('aria-expanded', 'false');
 
             const editBtn = document.createElement('button');
+            editBtn.type = 'button';
             editBtn.className = 'ch-edit-btn';
             editBtn.title = '重命名';
             editBtn.setAttribute('aria-label', '重命名频道');
@@ -71,6 +100,7 @@ function renderChannelTabs() {
             actions.appendChild(editBtn);
 
             const delBtn = document.createElement('button');
+            delBtn.type = 'button';
             delBtn.className = 'ch-delete-btn';
             delBtn.title = '删除';
             delBtn.setAttribute('aria-label', '删除频道');
@@ -78,27 +108,33 @@ function renderChannelTabs() {
             delBtn.onclick = (e) => { e.stopPropagation(); deleteChannel(name); };
             actions.appendChild(delBtn);
 
-            tab.appendChild(actions);
+            item.appendChild(actions);
         }
 
-        tab.onclick = (e) => {
-            if (e.target.closest('.channel-tab-actions')) return;
+        tab.onclick = () => {
             if (name === window.activeChannel) {
-                // Second click on active tab -- toggle edit controls
-                tab.classList.toggle('editing');
+                if (name === 'general') return;
+                const expanded = !tab.classList.contains('editing');
+                setChannelEditing(tab, expanded);
+                if (expanded) item.scrollIntoView({block:'nearest', inline:'nearest'});
             } else {
-                // Clear any editing state, switch channel
-                document.querySelectorAll('.channel-tab.editing').forEach(t => t.classList.remove('editing'));
+                closeChannelEditing();
                 switchChannel(name);
             }
         };
 
-        container.appendChild(tab);
+        container.appendChild(item);
     }
 
-    // Re-append inline create if it was open
     if (existingCreate) {
-        container.appendChild(existingCreate);
+        const target = existingCreate.dataset.renameChannel &&
+            container.querySelector(`.channel-tab[data-channel="${existingCreate.dataset.renameChannel}"]`)?.parentElement;
+        if (target) {
+            target.hidden = true;
+            target.after(existingCreate);
+        } else {
+            container.appendChild(existingCreate);
+        }
     }
 
     container.scrollLeft = scrollLeft;
@@ -286,7 +322,7 @@ function showChannelCreateDialog() {
         ? document.getElementById('channel-sidebar-list')
         : document.getElementById('channel-tabs');
     // Remove existing inline create if any
-    tabs.querySelector('.channel-inline-create')?.remove();
+    removeInlineChannelEditor(tabs);
 
     // Hide the + button while creating
     const addBtn = inSidebar
@@ -351,13 +387,15 @@ function _submitInlineCreate(input, wrapper) {
 
 function showChannelRenameDialog(oldName) {
     const tabs = document.getElementById('channel-tabs');
-    tabs.querySelector('.channel-inline-create')?.remove();
+    removeInlineChannelEditor(tabs);
 
     // Find the tab being renamed so we can insert the input in its place
-    const targetTab = tabs.querySelector(`.channel-tab[data-channel="${oldName}"]`);
+    const findTab = () => tabs.querySelector(`.channel-tab[data-channel="${oldName}"]`);
+    const targetTab = findTab();
 
     const wrapper = document.createElement('div');
     wrapper.className = 'channel-inline-create';
+    wrapper.dataset.renameChannel = oldName;
 
     const prefix = document.createElement('span');
     prefix.className = 'channel-input-prefix';
@@ -368,11 +406,19 @@ function showChannelRenameDialog(oldName) {
     input.type = 'text';
     input.maxLength = 20;
     input.value = oldName;
+    input.setAttribute('aria-label', '新频道名称');
     wrapper.appendChild(input);
 
     const cleanup = () => {
         wrapper.remove();
-        if (targetTab) targetTab.style.display = '';
+        const tab = findTab();
+        if (tab) {
+            const item = tab.parentElement;
+            item.hidden = false;
+            item.scrollIntoView({block:'nearest', inline:'nearest'});
+            const focusTarget = tab.classList.contains('editing') ? tab.nextElementSibling.querySelector('.ch-edit-btn') : tab;
+            focusTarget.focus({preventScroll:true});
+        }
     };
 
     const confirm = document.createElement('button');
@@ -409,13 +455,14 @@ function showChannelRenameDialog(oldName) {
         input.value = input.value.toLowerCase().replace(/[^a-z0-9\-]/g, '');
     });
 
-    // Insert inline next to the tab, hide the original tab
     if (targetTab) {
-        targetTab.style.display = 'none';
-        targetTab.insertAdjacentElement('afterend', wrapper);
+        targetTab.parentElement.hidden = true;
+        targetTab.parentElement.after(wrapper);
     } else {
         tabs.appendChild(wrapper);
     }
+    wrapper.scrollIntoView({block:'nearest', inline:'nearest'});
+    input.focus({preventScroll:true});
     input.select();
 }
 

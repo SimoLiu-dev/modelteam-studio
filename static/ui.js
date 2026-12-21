@@ -325,7 +325,7 @@
     if (!document.body.hasAttribute('data-model-room')) return;
     const KEY = 'mt-onboarded';
     const steps = [
-        { target: '#mm-start-problem', title: '粘贴题目', text: '把题目或你想解决的问题贴到这里，点“让团队开始审题”。', side: 'left' },
+        { target: '#mm-start-problem', title: '粘贴题目', text: '把问题贴到这里，再发送题目或生成审题草稿。', side: 'left' },
         { target: '#md-open', title: '打开工作台', text: '需要细看时，打开建模手、编程手或论文手。', side: 'right' },
         { target: '#mm-open', title: '看进度与复核', text: '从“进度与复核”查看阶段状态、确认或返工。', side: 'right' }
     ];

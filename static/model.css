@@ -78,11 +78,8 @@ body[data-model-room] .channel-add {opacity:1}
     #model-panel button {font-size:12px;padding-inline:2px}
 }
 
-.mm-welcome {display:none;min-height:100%;align-items:center;justify-content:center;flex-direction:column;padding:12px 12px 3vh}
+.mm-welcome {display:none}
 #loading-indicator.hidden ~ #messages:empty + .mm-welcome {display:flex}
-@media(max-width:560px),(max-height:620px){
-    .mm-welcome {padding-block:6px}
-}
 
 #mm-board { margin:auto; width:min(1200px,94vw); padding:0; border:1px solid var(--border-strong); border-radius:var(--mt-radius-dialog); background:var(--bg-header); color:var(--text-muted); font:14px/1.6 var(--ui-font); }
 #mm-board::backdrop { background:var(--bg-overlay); }

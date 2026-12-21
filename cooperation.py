@@ -27,6 +27,20 @@ def pending(t):
     return [s for s in t["steps"] if s["status"] != "已回报"]
 
 
+def remaining_turns(task, members):
+    """Estimate future seat claims along the current path, without extra retries."""
+    crosscheck = int(members > 2)
+    if not task or task["state"] == "已终止":
+        return members + 1 + crosscheck if members > 1 else 1
+    if task["state"] == "待复核":
+        return 0
+    later = {"派工": members + crosscheck, "执行": 1 + crosscheck, "交叉复核": 1, "汇总": 0}
+    after = later.get(task["phase"], 0)
+    if task["phase"] == "返工":
+        after = 1 + later.get(task.get("recheck", {}).get("phase"), 0)
+    return sum(s["status"] != "执行中" for s in pending(task)) + after
+
+
 def new_step(agent):
     return dict(agent=agent, key=fresh(), status="排队中", reason="", retries=0)
 
@@ -584,7 +598,11 @@ def install(app,board):
                   and not r["quality"]["issues"] and r["started_at"] == latest[r["channel"]]):
                 stage["next_stage"] = r["next_stage"]
             stages.append(stage)
-        return dict(tasks=tasks,limits=engine.limits,team=board.team,
+        with board.lock,engine.lock:
+            series=getattr(board,"series",None)
+            changed={r["uid"] for r in board_rows if r["status"]=="文件变动"}
+            recovery=series.recovery(changed) if series else None
+        return dict(tasks=tasks,limits=engine.limits,team=board.team,recovery=recovery,
                     seats={n:dict(online=mcp_bridge.is_online(n),busy=mcp_bridge.is_active(n))
                            for n in board.team["members"]},
                     stages=stages)

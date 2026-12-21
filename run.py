@@ -129,14 +129,14 @@ def main():
             html = html.replace("<body>", f'<body data-model-room="{data_dir.name}">')
             html = html.replace('<script src="/static/vendor/marked-17.0.6.js"></script>',
                 '<link rel="stylesheet" href="/static/mathlib/katex.min.css">'
-            '<link rel="stylesheet" href="/static/model.css?v=8">'
+            '<link rel="stylesheet" href="/static/model.css?v=9">'
                 '<script src="/static/vendor/marked-17.0.6.js"></script>'
                 '<script src="/static/mathlib/katex.min.js"></script>'
                 '<script>window.__MODEL_TEAM__='+json.dumps(team)+';</script>'
-            '<script src="/static/model.js?v=12"></script>'
+            '<script src="/static/model.js?v=13"></script>'
                 '<script src="/static/model-board.js?v=20"></script>'
-                '<link rel="stylesheet" href="/static/cooperation.css?v=5">'
-                '<script src="/static/cooperation.js?v=9"></script>'
+                '<link rel="stylesheet" href="/static/cooperation.css?v=6">'
+                '<script src="/static/cooperation.js?v=10"></script>'
                 '<link rel="stylesheet" href="/static/contest.css?v=7">'
             '<script src="/static/contest.js?v=9"></script>'
                 '<link rel="stylesheet" href="/static/programmer.css?v=10">'
@@ -146,7 +146,7 @@ def main():
                 '<script src="/static/programmer.js?v=22"></script>'
                 '<link rel="stylesheet" href="/static/modeler.css?v=7">'
             '<script src="/static/modeler.js?v=13"></script>'
-                '<link rel="stylesheet" href="/static/paper.css?v=6">'
+                '<link rel="stylesheet" href="/static/paper.css?v=7">'
                 '<script src="/static/paper.js?v=12"></script>'
                 '<link rel="stylesheet" href="/static/knowledge.css?v=3">'
                 '<script src="/static/knowledge.js?v=3"></script>')

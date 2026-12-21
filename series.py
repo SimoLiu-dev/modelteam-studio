@@ -377,6 +377,142 @@ class Series:
         result["deep"]=d.get("deep",False)
         return result
 
+    def recovery(self, changed=()):
+        """Read the saved checkpoint without dispatching work or rehashing artifacts."""
+        d,b=self.data,self.board
+        if not d or not (self.active() or d["state"]=="待人工验收"):
+            return None
+
+        steps,retained,positions=[],[],[]
+        warnings=[]
+        team=d["team"]
+        members=len(team["members"])
+        judge=d.get("judge")
+        outline=d.get("outline",{}).get("questions",[])
+        order=d["order"] or [row["channel"] for row in outline]
+        confirmed=d["state"]=="待人工验收"
+        online=set(b.review_online())
+
+        def add(label, task=None, seats=0, *, position=False):
+            if task and task["state"]!="已终止":
+                seats=len(task["team"]["members"])
+            turns=cooperation.remaining_turns(task,seats) if seats else 0
+            status="待执行" if turns else "本地处理"
+            title=label
+            if task and task["state"]=="待复核":
+                status="回报已保留"
+            elif task and task["state"]=="已终止":
+                status="待重新派发"
+            elif task:
+                title += " · "+task["phase"]
+                status="可续跑" if self.interrupted(task,True) else task["state"]
+                missing={s["agent"] for s in cooperation.pending(task)}-online
+                if position and self.interrupted(task,True) and missing:
+                    warnings.append("等待席位上线 · "+"、".join(sorted(missing)))
+                if position and status in ("已暂停","待处理"):
+                    warnings.append(label+"需在协作任务中处理。")
+                if position and turns>max(0,task["limits"]["turns"]-task["used"]):
+                    warnings.append(label+"的剩余唤醒预算不足，请检查任务预算。")
+            agents=[s["agent"] for s in cooperation.pending(task)] if task and status in ("可续跑","运行中","已暂停","待处理") else []
+            steps.append(dict(title=title,status=status,turns=turns,agents=agents))
+            if position:
+                positions.append(title)
+
+        if outline:
+            retained.append(dict(title="分题计划",detail=f"{len(outline)} 问"))
+        if not d["order"]:
+            if outline:
+                add("确认分题计划", position=True)
+            else:
+                add("自主拆题",b.engine.tasks.get(d.get("planner")),1,position=True)
+        if d.get("analysis"):
+            retained.append(dict(title="深度审题意见",detail="已保存"))
+            if d.get("reviewPause") and not d["tasks"] and d["state"]=="已暂停":
+                add("确认审题意见",position=True)
+        elif d.get("deep"):
+            add("深度审题",b.engine.tasks.get(d.get("review")),members-bool(judge),position=not positions)
+
+        pending_questions=[]
+        question_seats=2 if judge or d.get("parallel",1)>1 else members
+        before_questions=bool(positions)
+        for q in order:
+            task=self.task(q)
+            label=f"第 {q[1:]} 问"
+            info=None
+            saved=None
+            if task and task["state"]=="待复核":
+                path,archive=report.locations(b,task)
+                try:
+                    if path.is_file() and not path.is_symlink():
+                        saved=room_io.read_snapshot(path)
+                        if saved["state"]=="待人工验收" and archive.is_file() and not archive.is_symlink():
+                            info=saved["report"]
+                except (OSError,ValueError,KeyError,TypeError):
+                    saved=None
+            if info is not None and task["uid"] in changed:
+                warnings.append(label+"的验收依据已变更，请核对文件。")
+                pending_questions.append((label+"核对交付资料",None,0,True))
+                continue
+            if info is not None:
+                figures=2 if info.get("summary") else 1
+                retained.append(dict(title=label,detail=f"{info['rows']} 行结果 · {len(info['metrics'])} 项指标 · {figures} 张图 · Word 草稿"))
+                if q not in d["done"]:
+                    pending_questions.append((label+"核验",None,0,True))
+                continue
+            if task and q not in d["done"] and task["state"]!="已终止":
+                reports={event["sender"] for event in task["events"] if event["metadata"].get("phase")=="执行"
+                         and not event["metadata"].get("conflict")}
+                if reports:
+                    retained.append(dict(title=label+"席位回报",detail=f"已保存 {len(reports)} 席，产物待核验"))
+            if q in d["done"] or saved and saved["state"]=="待人工验收":
+                warnings.append(label+"的分题清单或交付包不可用。")
+                pending_questions.append((label+"核对交付资料",None,0,True))
+            elif saved and saved["state"]=="需修正":
+                pending_questions.append((label+"重新求解",None,question_seats,True))
+            elif task and task["state"]=="待复核":
+                pending_questions.append((label+"分题组稿与核验",task,0,True))
+            else:
+                ready=bool(task or set(d["questions"].get(q,{}).get("depends",[])).issubset(d["done"]))
+                pending_questions.append((label+"求解与配图",task,question_seats,ready))
+
+        has_checkpoint=any(task is not None or not seats for _,task,seats,_ in pending_questions)
+        slots=d.get("parallel",1)
+        if not confirmed:
+            for label,task,seats,ready in pending_questions:
+                here=not before_questions and ready and (task is not None or not seats or not has_checkpoint and slots>0)
+                add(label,task,seats,position=here)
+                if here and not task and seats:
+                    slots-=1
+
+        rounds=d.get("judgments",[])
+        passed=bool(rounds and rounds[-1]["decision"]=="通过")
+        halted=bool(rounds and (rounds[-1]["decision"]=="阻塞" or len(rounds)>=2 and not passed))
+        if passed:
+            retained.append(dict(title="独立评审",detail=f"已通过 · {rounds[-1]['total']} / 20"))
+        elif judge and not halted:
+            add("独立评审",b.engine.tasks.get(d.get("judgeTask")),1,position=not steps)
+        if confirmed:
+            positions=["待人工验收"]
+            retained.append(dict(title="整题交付包",detail="已生成"))
+            steps=[]
+        elif not halted:
+            add("自动合稿与打包",position=not steps)
+
+        turns=sum(item["turns"] for item in steps)
+        if d["team"]!=b.team and not confirmed:
+            warnings.insert(0,"团队配置已改变，请恢复原团队。")
+        if turns and time.time()>=d["deadline"]:
+            warnings.insert(0,"已到截止时间，请在竞赛模式调整。")
+        if halted:
+            warnings.insert(0,"独立评审需要人工处理，请查看评审记录。")
+            if not positions:
+                positions.append("独立评审待处理")
+        waiting_confirmation=any(p in ("确认分题计划","确认审题意见") for p in positions)
+        can_resume=d["state"] in ("已暂停","需处理") and bool(positions) and not warnings and not waiting_confirmation
+        return dict(name=d["name"],state=d["state"],revision=d["revision"],reason=d["reason"],
+                    positions=positions,retained=retained,steps=steps,turns=turns,partial=not order,
+                    warnings=list(dict.fromkeys(warnings)),canResume=can_resume)
+
 
 def install(app, series):
     b=series.board

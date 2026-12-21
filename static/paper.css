@@ -81,6 +81,10 @@
 }
 @container (max-width:600px) {
     #pw:not(.pw-focus) .pw-body {display:flex;flex-direction:column}
+    #pw :is(#pw-tools,#pw-focus) {flex:none;white-space:nowrap}
+    #pw #pw-state:not(:empty) {display:block}
+    #pw #pw-state::before {margin-inline-end:4px}
+    #pw:not(.pw-focus) #pw-input {min-height:min(160px,16dvh)}
     #pw .pw-left {flex:none}
     #pw-nav {display:flex;overflow:auto}
     #pw-nav button {width:auto;white-space:nowrap;flex:none}

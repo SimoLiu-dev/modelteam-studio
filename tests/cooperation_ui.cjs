@@ -6,7 +6,7 @@ const w=dom.window,d=w.document;
 w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
 w.HTMLDialogElement.prototype.close=function(){this.open=false};
 w.mtConfirm=async()=>true;
-let action;
+let action,recovery,resume,confirmation;
 const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
 const limits={turns:12,minutes:60,retries:1};
 const team={leader:'codex-1',members:['codex-1','codex-2']};
@@ -14,9 +14,15 @@ const task={stage:'建模',channel:'q1',state:'运行中',phase:'执行',uid:'te
     steps:[{agent:'codex-2',status:'执行中',reason:''}],leader:team.leader,limits,deadline:Date.now()/1000+1200,
     request:'<img src=x onerror=alert(1)>',reports:[],blocked:[],summary:''};
 w.fetch=async(url,opts)=>{
+    if(url==='/api/series'){
+        assert.equal(opts.method,'POST');
+        resume=JSON.parse(opts.body);
+        recovery={...recovery,state:'推进中',canResume:false};
+        return {ok:true,json:async()=>({state:'推进中'})};
+    }
     assert.equal(url,'/api/cooperation');
     if(opts.method==='POST')action=JSON.parse(opts.body);
-    return {ok:true,json:async()=>({tasks:[task],team,limits,seats:{},stages:[task]})};
+    return {ok:true,json:async()=>({tasks:[task],team,limits,seats:{},stages:[task],recovery})};
 };
 (async()=>{
     w.eval(fs.readFileSync('static/cooperation.js','utf8'));
@@ -77,5 +83,30 @@ w.fetch=async(url,opts)=>{
     w.openModelBoard=(channel,stage)=>target=[channel,stage];
     d.querySelector('#co-next button').click();
     assert.deepEqual(target,['q1','建模']);
+    assert.equal(d.getElementById('co-recovery').hidden,true);
+    recovery={name:'复算 <test>',revision:'series-v1',state:'已暂停',canResume:true,
+        positions:['独立评审 · 汇总'],retained:[{title:'第一问',detail:'960 行结果 · 1 张图'}],
+        steps:[{title:'独立评审',status:'可续跑',turns:1},{title:'自动合稿与打包',status:'本地处理',turns:0}],
+        turns:1,partial:false,warnings:[],reason:'服务重启，请核对成果。'};
+    d.getElementById('co-refresh').click();await tick();
+    const panel=d.getElementById('co-recovery');
+    assert.equal(panel.hidden,false);
+    assert.match(panel.textContent,/独立评审 · 汇总/);
+    assert.match(panel.textContent,/960 行结果/);
+    assert.ok(!panel.querySelector('test'));
+    panel.querySelector('details').open=true;
+    w.mtConfirm=async text=>{confirmation=text;return false;};
+    panel.querySelector('button').click();await tick();
+    assert.match(confirmation,/预计 1 个模型回合/);
+    assert.equal(resume,undefined);
+    w.mtConfirm=async()=>true;
+    panel.querySelector('button').click();await tick();
+    assert.deepEqual(resume,{action:'resume',revision:'series-v1'});
+    assert.equal(panel.querySelector('details').open,true);
+    assert.equal(panel.querySelector('button').textContent,'打开竞赛模式');
+    recovery={...recovery,state:'需处理',warnings:['等待席位上线 · codex-2'],partial:true};
+    d.getElementById('co-refresh').click();await tick();
+    assert.match(panel.textContent,/拆题后更新/);
+    assert.match(panel.textContent,/等待席位上线 · codex-2/);
     console.log('OK: dashboard rendering, untrusted text, revision-bound pause, summary takeover');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>w.close());

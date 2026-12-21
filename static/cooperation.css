@@ -30,6 +30,25 @@
 #co-metrics div+div {border-left:1px solid var(--border)}
 #co-metrics strong {display:block;font-size:22px;font-variant-numeric:tabular-nums;color:var(--text)}
 #co-metrics .co-attention strong {color:var(--warning)}
+#co-recovery {margin-top:14px;padding:14px 18px;border:1px solid var(--border);border-radius:12px}
+#co-room .co-recovery-head,#co-room .co-recovery-footer,#co-room .co-recovery-head>div {
+    display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;
+}
+#co-room .co-recovery-head h3 {margin:0}
+#co-room .co-recovery-head p {margin:0;font-size:13px}
+#co-room .co-recovery-reason {margin-top:4px;font-size:13px}
+#co-room .co-recovery-grid {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 14px;margin:10px 0;
+}
+#co-room .co-recovery-grid dt {font-size:12px;color:var(--text-muted)}
+#co-room .co-recovery-grid dd {margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+#co-room .co-recovery-warning {color:var(--warning);font-size:13px;margin:4px 0}
+#co-room .co-recovery-footer button {margin-left:auto;font-size:13px}
+#co-room .co-recovery-footer .co-recovery-primary {color:var(--text-on-accent);background:var(--accent);border-color:var(--accent)}
+#co-room .co-recovery-footer .co-recovery-primary:hover {opacity:.85}
+#co-recovery details {margin-top:8px;font-size:13px}
+#co-room .co-recovery-lists {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin-top:6px}
+#co-room .co-recovery-lists :is(ol,ul) {margin:4px 0 0;padding-left:1.5em;color:var(--text-muted);overflow-wrap:anywhere}
 #co-next {padding:14px 18px;background:var(--bg-subtle);margin-top:14px;border-radius:12px}
 #co-next details {margin-top:8px;font-size:13px}
 #co-next .co-priority {display:flex;align-items:center;gap:14px;justify-content:space-between}
@@ -123,6 +142,9 @@
     #co-metrics {padding-block:7px}
     #co-metrics strong {font-size:18px}
     #co-next {margin-top:8px;padding:10px 12px}
+    #co-recovery {margin-top:8px;padding:10px 12px}
+    #co-room .co-recovery-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+    #co-room .co-recovery-lists {grid-template-columns:minmax(0,1fr)}
 }
 
 @media (max-width:1100px) {
