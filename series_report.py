@@ -14,6 +14,31 @@ import delivery_paths
 import paper_workspace as paper
 
 
+def merge_references(draft, question, citations):
+    entries = {key:value for key,_,value in
+               (map(str.strip,line.partition("|")) for line in draft["references"].splitlines() if line.strip())}
+    aliases = {}
+    for key,value in entries.items():
+        alias = key
+        if key in citations and citations[key]!=value:
+            index = 1
+            while True:
+                alias = f"{question}-{index}-{key}"[:50]
+                if alias not in entries and alias not in citations:
+                    break
+                index += 1
+            aliases[key] = alias
+        citations[alias] = value
+    if not aliases:
+        return draft
+
+    def rename(match):
+        alias = aliases.get(match[2])
+        return f"[@{alias}]" if alias else match[0]
+
+    return {field:paper.TOKEN.sub(rename,text) for field,text in draft.items() if field!="references"}
+
+
 def combine(data, parts):
     fields = dict(paper.EMPTY)
     fields["title"] = data["name"]
@@ -22,12 +47,7 @@ def combine(data, parts):
     appendices = []
     for q in data["order"]:
         question = data["questions"][q]
-        draft = parts[q]["draft"]
-        for line in draft["references"].splitlines():
-            key, _, value = line.partition("|")
-            if key in citations and citations[key] != value:
-                raise ValueError("来源键冲突："+key)
-            citations[key] = value
+        draft = merge_references(parts[q]["draft"],q,citations)
         for word in re.split("[;；，,]", draft["keywords"]):
             if word.strip():
                 keywords.setdefault(word.strip().casefold(),word.strip())
@@ -42,7 +62,7 @@ def combine(data, parts):
             if field=="analysis" and question["depends"]:
                 heading += "　使用"+"、".join("第 "+p[1:]+" 问" for p in question["depends"])+"的结果表"
             fields[field] += heading+"\n"+draft[field].strip()+"\n\n"
-    fields["references"] = "\n".join(k+"|"+v for k,v in citations.items())
+    fields["references"] = "\n".join(k+" | "+v for k,v in citations.items())
     # Keep the dependency explanation separate from the model's own conclusions.
     bridges = []
     for q in data["order"]:

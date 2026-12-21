@@ -21,7 +21,7 @@ def workers(team, judge):
     return [n for n in series_review.coders(team) if n != judge]
 
 
-def start_turn(series, kind, msg):
+def start_turn(series, kind, msg, *, packages=None):
     b,d=series.board,series.data
     seat=d["judge"] if kind=="judgeTask" else d["team"]["leader"]
     if seat not in b.review_online() or time.time()>=d["deadline"]:
@@ -29,6 +29,8 @@ def start_turn(series, kind, msg):
     label="独立评委" if kind=="judgeTask" else "自主拆题"
     source=dict(stage=label,uid=uuid.uuid4().hex,revision=1,parents=[],files=[],
                 seriesId=d["id"],solo=kind,seat=seat)
+    if packages is not None:
+        source["judgeInputs"]=packages
     text=f"@{seat} 【general · {'复核' if kind=='judgeTask' else '审题'}】【{label}】\n"+msg.replace("@","＠")
     d[kind]=b.engine.start("user",text,"general",source=source)
     series.save("推进中")
@@ -189,8 +191,9 @@ def judging(series,retry):
     if rounds and (rounds[-1]["decision"]=="阻塞" or len(rounds)>=2):
         raise ValueError("独立评委未通过，已停止自动返工。请核对评审记录后重建任务。")
     task=b.engine.tasks.get(d.get("judgeTask"))
+    sent=task["source"].get("judgeInputs",d.get("judgeInputs")) if task else None
     if series.interrupted(task,retry):
-        if checks!=d["judgeInputs"]:
+        if checks!=sent:
             raise ValueError("送审内容已变更，请重新建立任务。")
         series.resume_interrupted(task)
         return False
@@ -198,7 +201,7 @@ def judging(series,retry):
         return False
     vote=None
     if task and task["state"]=="待复核":
-        if checks!=d["judgeInputs"]:
+        if checks!=sent:
             raise ValueError("送审内容已变更，请重新建立任务。")
         try:
             vote=grade(response(task),d["order"])
@@ -218,8 +221,7 @@ def judging(series,retry):
              json.dumps(dict(原题=d.get("request",{}).get("text",d["name"]),分题=evidence,上次返工=d.get("fixes",{})),ensure_ascii=False))
         if len(msg)>70000:
             raise ValueError("送审材料过长，请精简题面或减少分题。")
-        d["judgeInputs"]=checks
-        start_turn(series,"judgeTask",msg)
+        start_turn(series,"judgeTask",msg,packages=checks)
         return False
     vote.update(seat=d["judge"],packages=checks,task=task["uid"],axes=AXES)
     rounds.append(vote)

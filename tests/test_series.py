@@ -96,6 +96,22 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(valid["errors"],[])
         self.assertEqual((valid["review"]["equations"],valid["review"]["cited"]),(1,1))
 
+    def test_series_merge_keeps_conflicting_question_citations_bound_to_their_sources(self):
+        order=["q1","q2"]
+        data=dict(name="合稿",order=order,questions={q:dict(depends=[]) for q in order})
+        q1=dict(paper_workspace.EMPTY,analysis="第一问 [@source] [@shared]",
+                references="source | 第一问出处\nshared | 共用出处")
+        q2=dict(paper_workspace.EMPTY,analysis="第二问 [@source] [@shared] [@q2-1-source]",
+                references="source|第二问出处\nshared|共用出处\nq2-1-source|第三条出处")
+        draft=series_report.combine(data,{"q1":{"draft":q1},"q2":{"draft":q2}})
+        compiled=paper_workspace.compile_text(draft,{})
+        self.assertEqual(compiled["errors"],[])
+        self.assertIn("第一问 [1] [2]",compiled["text"]["analysis"])
+        self.assertIn("第二问 [3] [2] [4]",compiled["text"]["analysis"])
+        self.assertEqual(compiled["text"]["references"].splitlines(),
+                         ["[1] 第一问出处","[2] 共用出处","[3] 第二问出处","[4] 第三条出处"])
+        self.assertIn("第二问 [@source]",q2["analysis"])
+
     def test_delivery_prose_uses_relative_paths_and_replaces_local_commands(self):
         project=Path("C:/work/contest")
         text=("参见 C:\\work\\contest\\results\\q1_results.csv 和 https://contest.comap.com/a.pdf。\n"
@@ -438,6 +454,54 @@ class SeriesTests(unittest.TestCase):
         self.solo("judgeTask","codex-4",dict(scores=[4,3,4,4],evidence={"q1":"平方值核对为四","q2":"独立检查四次方结果"},
                                            decision="通过",fixes={}))
         self.assertEqual(b.series.data["state"],"待人工验收")
+
+    def test_restart_recovers_judge_created_before_series_checkpoint(self):
+        class ServiceStopped(BaseException):
+            pass
+
+        self.automatic()
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        b=self.board
+        save=b.series.save
+
+        def interrupted_save(state,reason=""):
+            if b.series.data.get("judgeTask"):
+                raise ServiceStopped
+            save(state,reason)
+
+        with patch.object(b.series,"save",side_effect=interrupted_save):
+            with self.assertRaises(ServiceStopped):
+                self.finish("q2",16)
+        judge_uid=b.series.data["judgeTask"]
+        question_runs=dict(b.series.data["tasks"])
+        self.assertNotIn("judgeTask",json.loads(b.series.path.read_text("utf8")))
+
+        self.restart_contest()
+        self.assertEqual(self.action("resume")["state"],"推进中")
+        self.assertEqual(b.series.data["judgeTask"],judge_uid)
+        self.assertEqual(b.series.data["tasks"],question_runs)
+        self.solo("judgeTask","codex-4",dict(scores=[4,3,4,4],evidence={"q1":"平方值核对为四","q2":"独立检查四次方结果"},
+                                           decision="通过",fixes={}))
+        self.assertEqual(b.series.data["state"],"待人工验收")
+
+    def test_restart_blocks_review_if_verified_package_is_missing(self):
+        self.automatic()
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        self.finish("q2",16)
+        b=self.board
+        questions=dict(b.series.data["tasks"])
+        judge_uid=b.series.data["judgeTask"]
+        (self.root/f"delivery-{questions['q2']}.zip").unlink()
+
+        self.restart_contest()
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(self.action("resume")["state"],"需处理")
+        self.assertEqual(b.series.data["tasks"],questions)
+        self.assertEqual(b.engine.tasks[judge_uid]["state"],"已暂停")
 
     def test_planning_rejects_changed_attachment_before_writing(self):
         self.automatic()
