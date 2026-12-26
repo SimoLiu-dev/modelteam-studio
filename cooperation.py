@@ -221,7 +221,10 @@ class Engine:
                 task_team={k:v if v!=banned else names[-1] for k,v in self.team.items()}
                 task_team["members"]=names
                 source["room_team"]=self.team
-            plan = dict(team=task_team, limits=self.limits, stage=match[2], source=source)
+            limits = self.limits
+            if (source or {}).get("researchId"):
+                limits=dict(limits,turns=1,retries=0,reworks=0)
+            plan = dict(team=task_team, limits=limits, stage=match[2], source=source)
             msg = self.board.store.add(sender, text, channel=channel, uid=uid,
                                        metadata={"cooperation": uid, "plan": plan}, **kwargs)
             task = initial_task(msg)
@@ -413,6 +416,9 @@ class Engine:
         if (t.get("source") or {}).get("delivery"):
             from delivery import schedule
             schedule(self.board,t)
+        elif (t.get("source") or {}).get("researchId") and t["state"]=="待复核":
+            import research_team
+            research_team.completed(self.board,t)
         elif ((t.get("source") or {}).get("intake") or (t.get("source") or {}).get("solo")) and t["state"]=="待复核":
             self.board.series.advance(t)
         return msg

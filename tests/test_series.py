@@ -1097,3 +1097,149 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             series.snapshot(self.board,"q1",digest)
         self.assertEqual((self.project/name).read_bytes(),b"other")
+
+    def test_duplicate_reference_warnings_keep_keys_and_detect_url_or_doi(self):
+        same_url={
+            "ref-a":"COMAP. Problem A, sec. 1. https://example.org/contest/a/",
+            "ref-b":"COMAP. Problem A, sec. 2. https://example.org/contest/a.",
+        }
+        warnings=series_report.duplicate_reference_warnings(same_url)
+        self.assertEqual(len(warnings),1)
+        self.assertIn("参考文献疑似同源",warnings[0])
+        self.assertIn("ref-a",warnings[0])
+        self.assertIn("ref-b",warnings[0])
+
+        distinct_urls={
+            "ref-a":"Source A. https://example.org/a",
+            "ref-b":"Source B. https://example.org/b",
+        }
+        self.assertEqual(series_report.duplicate_reference_warnings(distinct_urls),[])
+
+        same_doi={
+            "doi-a":"Author. Paper, p. 1. doi:10.1234/example.2026,",
+            "doi-b":"Author. Paper, p. 9. https://doi.org/10.1234/example.2026.",
+        }
+        doi_warnings=series_report.duplicate_reference_warnings(same_doi)
+        self.assertEqual(len(doi_warnings),1)
+        self.assertIn("doi-a",doi_warnings[0])
+        self.assertIn("doi-b",doi_warnings[0])
+
+    def test_raptor_reference_normalizes_one_official_question(self):
+        url="https://contest.comap.com/undergraduate/contests/matrix/PDF/1997mcmProblems.htm"
+        draft=dict(paper_workspace.EMPTY,
+                   problem="第一问 [@a]，第二问 [@b]，另一题 [@other]。",
+                   references=f"a | COMAP 1997 The Velociraptor Problem Part 1 {url}\n"
+                   f"b | COMAP 1997 The Velociraptor Problem Part 2 {url}\n"
+                   f"other | COMAP 1997 Problem B {url}")
+        series_report.normalize_raptor_reference(draft)
+        self.assertEqual(draft["problem"],"第一问 [@a]，第二问 [@a]，另一题 [@other]。")
+        self.assertEqual(set(series_report._reference_entries(draft["references"])),{"a","other"})
+
+    def test_formula_lead_flow_validation_checks_colon_intro_with_blank_line(self):
+        self.action("start")
+        self.finish("q1",4)
+        info=self.board.series.check("q1")
+        draft=dict(info["draft"],methods="按下式计算：\n\n$$x=2$$\n"+info["draft"]["methods"])
+        items,_=paper_workspace.collect(self.board,["q1"])
+        raw=paper_workspace.word(self.board,paper_workspace.compile_text(draft,items),items)
+        flow=delivery_paths.check_flow(raw)
+        self.assertEqual(flow["displays"],1)
+        self.assertEqual(flow["formula_leads"],1)
+
+        doc=Document(io.BytesIO(raw))
+        lead=next(p for p in doc.paragraphs if p.text=="按下式计算：")
+        self.assertTrue(lead.paragraph_format.keep_with_next)
+        lead.paragraph_format.keep_with_next=False
+        buf=io.BytesIO()
+        doc.save(buf)
+        with self.assertRaisesRegex(ValueError,"公式引导段缺少同页保护"):
+            delivery_paths.check_flow(buf.getvalue())
+
+        plain_draft=dict(info["draft"],methods="下面给出计算结果。\n\n$$x=2$$\n"+info["draft"]["methods"])
+        plain_raw=paper_workspace.word(self.board,paper_workspace.compile_text(plain_draft,items),items)
+        self.assertEqual(delivery_paths.check_flow(plain_raw)["formula_leads"],0)
+
+    def test_synthetic_offline_merge_mixed_formats_refs_and_formula_flow(self):
+        self.action("start")
+        b,p=self.board,self.project
+
+        def solve_with_summary(q,expected,summary_body):
+            uid=b.series.data["tasks"][q]
+            def send(who,text):
+                key=b.engine.tasks[uid]["steps"][0]["key"]
+                turn=b.engine.claim(who,key)
+                self.assertIn("整题",turn["prompt"])
+                b.engine.post(who,q,key,text)
+            coder=b.engine.tasks[uid]["team"]["programmer"]
+            send("codex-1","@"+coder+" 独立执行")
+            extra=delivery.spec(b.engine.tasks[uid])["extra"]
+            source=extra[0] if extra else b.series.task(q)["source"]["files"][0]
+            out=f"results/{q}_results.csv"
+            (p/f"src/{q}_solve.py").write_text(
+                f"from pathlib import Path\nn=int(Path('{source}').read_text().splitlines()[1].split(',')[1])\n"
+                f"Path('{out}').write_text('id,y\\n1,'+str(n*n)+'\\n')")
+            (p/f"src/{q}_check.py").write_text(
+                f"from pathlib import Path\nassert Path('{out}').read_text().splitlines()[1]=='1,{expected}'\n"
+                f"Path('results/{q}_metrics.json').write_text('"+json.dumps(dict(square=dict(value=expected,unit="units")))+"')")
+            subprocess.run([sys.executable,str(Path(__file__).resolve().parents[1]/"solver.py"),
+                            q,*[a for name in (extra or [source]) for a in ("--input",name)]],cwd=p,check=True)
+            plot=f"src/{q}_plot.py"
+            prefix=f"figures/result_{q}_main"
+            pixel=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+            (p/plot).write_text(
+                f"from pathlib import Path\nPath('{prefix}.csv').write_bytes(Path('{out}').read_bytes())\n"
+                f"for suffix in ('.png', '_grayscale.png'):\n    Path('{prefix}'+suffix).write_bytes({pixel!r})\n"
+                f"Path('{prefix}.pdf').write_bytes(b'fixture')\n")
+            (p/(prefix+".csv")).write_bytes((p/out).read_bytes())
+            for suffix in [".png","_preview.png","_grayscale.png","_grayscale_preview.png"]:
+                (p/(prefix+suffix)).write_bytes(pixel)
+            for suffix in [".pdf",".svg"]:
+                (p/(prefix+suffix)).write_bytes(b"fixture")
+            def hashes(names):
+                return {name:hashlib.sha256((p/name).read_bytes()).hexdigest() for name in names}
+            manifest=dict(dpi=400,claim=q,note="unit",sources=hashes([plot,out]),
+                          outputs=hashes([f.relative_to(p).as_posix() for f in p.glob(prefix+"*") if f.suffix!=".json"]),
+                          verification=dict(source=out,keys=["id"],columns=["y"],rows=1))
+            (p/(prefix+".json")).write_text(json.dumps(manifest))
+            send(coder,"verified")
+            with patch.object(delivery,"schedule",side_effect=delivery.finish):
+                send("codex-1",summary_body)
+
+        q1_sections=dict((k,f"第一问{k}。") for k in delivery.HEADINGS)
+        q1_sections["问题重述"]="求输入数据的平方。"
+        q1_sections["分析"]="依据 [@comap-a] 建立平方关系。"
+        q1_sections["模型"]="按下式计算：\n\n$$y=x^2$$"
+        q1_sections["参考文献"]="comap-a | Synthetic Source, Part A. https://example.org/synthetic/ref/"
+        solve_with_summary("q1",4,"".join("【"+k+"】"+v for k,v in q1_sections.items()))
+
+        q2_sections=dict((k,f"第二问{k}。") for k in delivery.HEADINGS)
+        q2_sections["分析"]="结合上游结果 [@comap-b] 继续计算。"
+        q2_sections["参考文献"]="comap-b | Synthetic Source, Part B. https://example.org/synthetic/ref."
+        solve_with_summary("q2",16,"".join("【"+k+"】"+v for k,v in q2_sections.items()))
+
+        real_check=b.series.check
+        def mixed_check(q):
+            info=real_check(q)
+            if q=="q2":
+                info=dict(info,report=dict(info["report"],problemSource="title"))
+            return info
+
+        with patch.object(b.series,"check",side_effect=mixed_check):
+            series_report.merge(b.series)
+
+        bundle=series_report.archive(b.series)
+        with zipfile.ZipFile(bundle) as z:
+            word=z.read("paper/manuscript.docx")
+            flow=delivery_paths.check_flow(word)
+            self.assertGreaterEqual(flow["formula_leads"],1)
+            delivery_paths.check_document(word,"paper/manuscript.docx")
+            deps=json.loads(z.read("review/dependencies.json"))
+            self.assertGreaterEqual(deps["paper_review"]["flow"]["formula_leads"],1)
+            checks=deps["checks"]
+            self.assertTrue(any("参考文献疑似同源" in c and "comap-a" in c and "comap-b" in c for c in checks),checks)
+            self.assertTrue(any("第 2 问缺少独立【问题重述】" in c for c in checks),checks)
+            draft=json.loads(z.read("paper/draft.json"))
+            self.assertIn("comap-a |",draft["references"])
+            self.assertIn("comap-b |",draft["references"])
+            self.assertIn("求输入数据的平方。",draft["problem"])
+            self.assertIn("再次平方",draft["problem"])

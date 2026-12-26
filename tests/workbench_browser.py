@@ -662,11 +662,14 @@ def playwright_narrow(out, channel_only):
     specs = ["channel_touch.spec.cjs"]
     if not channel_only:
         specs.append("narrow_workbenches.spec.cjs")
-    with demo_room() as (_, _, url):
+    with demo_room() as (_, project, url):
+        if not channel_only:
+            (project/"inputs/series.csv").write_text("period,value\n"+"".join(f"{i},{i}\n" for i in range(60)))
         # Browser tests share one room, including its writable draft and contest state.
         subprocess.run(["node", str(cli), "test", *specs, "--workers=1", "--reporter=list",
                         "--output", str(out.resolve())], cwd=ROOT / "tests" / "browser",
-                       env=dict(os.environ, MODELTEAM_TEST_URL=url), check=True)
+                       env=dict(os.environ, MODELTEAM_TEST_URL=url,
+                                MODELTEAM_TEST_RESEARCH=str(int((ROOT/".venv/solver/Scripts/python.exe").is_file()))), check=True)
 
 
 def main(out):

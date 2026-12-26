@@ -106,7 +106,7 @@ def check_flow(data):
     with zipfile.ZipFile(io.BytesIO(data)) as doc:
         body = ElementTree.fromstring(doc.read("word/document.xml")).find(w+"body")
     paragraphs = body.findall(w+"p")
-    counts = dict(headings=0, captions=0, displays=0)
+    counts = dict(headings=0, captions=0, displays=0, formula_leads=0)
     def enabled(p, key):
         prop = p.find(w+"pPr/"+w+key)
         return prop is not None and prop.get(w+"val","1") not in ("false","0","off")
@@ -129,6 +129,13 @@ def check_flow(data):
             if not enabled(p,"keepLines"):
                 raise ValueError("独立公式缺少分页保护")
             counts["displays"] += 1
+        elif (following is not None and following.find(m+"oMathPara") is not None
+              and style(p) not in ("Heading1","Heading2")):
+            text = "".join(p.itertext()).strip()
+            if text and text[-1] in (":","："):
+                if not enabled(p,"keepNext") or enabled(following,"pageBreakBefore"):
+                    raise ValueError("公式引导段缺少同页保护")
+                counts["formula_leads"] += 1
     return counts
 
 

@@ -140,15 +140,15 @@ def main():
                 '<script src="/static/cooperation.js?v=10"></script>'
                 '<link rel="stylesheet" href="/static/contest.css?v=7">'
             '<script src="/static/contest.js?v=9"></script>'
-                '<link rel="stylesheet" href="/static/programmer.css?v=10">'
+                '<link rel="stylesheet" href="/static/programmer.css?v=11">'
                 '<link rel="stylesheet" href="/static/ide.css?v=2">'
                 '<script src="/static/vendor/ace-1.43.3/ace.js"></script>'
                 '<script src="/static/ide.js?v=4"></script>'
-                '<script src="/static/programmer.js?v=22"></script>'
+                '<script src="/static/programmer.js?v=24"></script>'
                 '<link rel="stylesheet" href="/static/modeler.css?v=7">'
             '<script src="/static/modeler.js?v=13"></script>'
                 '<link rel="stylesheet" href="/static/paper.css?v=7">'
-                '<script src="/static/paper.js?v=12"></script>'
+                '<script src="/static/paper.js?v=13"></script>'
                 '<link rel="stylesheet" href="/static/knowledge.css?v=3">'
                 '<script src="/static/knowledge.js?v=3"></script>')
         injected = html.replace(

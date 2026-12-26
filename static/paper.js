@@ -235,6 +235,18 @@
         scope.value=data.questions.includes(selected)?selected:'';
         scope.disabled=false;
         $('items').replaceChildren();
+        const researchItems=Object.entries(items).filter(([,item])=>['科研实验结论','科研实验图'].includes(item.label));
+        if(researchItems.length){
+            const importButton=put($('items'),'button','将科研成果加入检验与灵敏度分析');
+            importButton.onclick=()=>{
+                const selected=researchItems.filter(([,item])=>!scope.value||scope.value===item.q);
+                select('validation');
+                const tokens=selected.map(([key])=>'[['+key+']]').filter(token=>!input.value.includes(token));
+                if(!tokens.length)return;
+                input.value+=(input.value.trim()?'\n\n':'')+tokens.join('\n');
+                edit();
+            };
+        }
         for(const [key,item] of Object.entries(items)){
             const b=put($('items'),'button',item.q+'　'+item.label);
             b.dataset.question=item.q;

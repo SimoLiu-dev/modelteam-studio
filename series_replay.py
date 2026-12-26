@@ -117,6 +117,30 @@ def load_delivery(path):
                     raise ValueError("Word 原生公式数量与交付记录不一致")
         required = {checks["sha256"][p] for checks,_,_,outputs in questions.values() for p in outputs
                     if p.endswith(("_main.png","_summary.png"))}
+        for q, supplement in manifest.get("research",{}).items():
+            if (q not in questions or supplement["source"]!=f"results/{q}_results.csv"
+                    or questions[q][0]["sha256"].get(supplement["source"])!=supplement["sourceHash"]):
+                raise ValueError("科研补充与分题求解来源不一致")
+            version=supplement["version"]
+            if not re.fullmatch(r"[a-f0-9]{16}",version):
+                raise ValueError("科研成果版本无效")
+            stem=f"{q}_research_{version}"
+            expected=dict(data=f"results/{stem}.csv",figure=f"figures/{stem}.png",
+                          vector=f"figures/{stem}.pdf",report=f"results/{stem}.json",paper=f"paper/{stem}.md")
+            if expected!=supplement["files"]:
+                raise ValueError("科研成果路径不一致")
+            for label,name in expected.items():
+                read_checked(archive,"research/"+name,supplement["hashes"][label])
+            required.add(supplement["hashes"]["figure"])
+        if manifest.get("research"):
+            tools=manifest.get("research_tools",{})
+            expected_tools={"replay/"+name for name in ("research.py","research_artifacts.py","research_replay.py","room_io.py")}
+            if set(tools)!=expected_tools:
+                raise ValueError("科研复现工具缺失")
+            for name,fingerprint in tools.items():
+                read_checked(archive,name,fingerprint)
+            import research_replay
+            research_replay.verify(archive,manifest["research"],questions)
         if not required<=images:
             raise ValueError("Word 内嵌图与交付主图不一致")
     links = {}

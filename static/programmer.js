@@ -26,7 +26,8 @@
         '<small>允许备份后修复脚本中的全角标点，失败回滚。派工后由编程手最多再修复两轮，保留原验收条件。</small>'+
         '<details><summary>本机 PowerShell 命令</summary><code id="pg-command"></code><button id="pg-copy">复制复跑命令</button>'+
         '<small>仅在项目根目录运行已审阅的脚本。网页不会执行代码。</small></details></div></section>'+
-        '<section><div id="pg-experiment" hidden><h3>03　配对实验</h3>'+
+        '<section><details id="pg-research"><summary>科研实验 · 本地分析</summary></details>'+
+        '<div id="pg-experiment" hidden><h3>03　配对实验</h3>'+
         '<div class="pg-pair"><label>问题类型<select id="pg-family"></select></label>'+
         '<label>每方案重复次数<input id="pg-repeats" type="number" min="2" max="10" value="3" required placeholder="例 3"></label></div>'+
         '<label>方案标识 · 首项为基线<input id="pg-methods" type="text" maxlength="130" placeholder="last moving trend"></label>'+
@@ -315,7 +316,141 @@
         }
     }
     const needsInput=issue=>issue.startsWith('请选择本问输入');
+    function setupResearch(q) {
+        const panel=get('research');
+        panel.open=false;
+        panel.replaceChildren(panel.querySelector('summary'));
+        const form=add(panel,'div',''), output=add(panel,'div','');
+        output.setAttribute('aria-live','polite');
+        function field(parent,title,choices,value) {
+            const label=add(parent,'label',title);
+            const el=add(label,choices?'select':'input','');
+            if(choices) for(const item of choices) {
+                const [key,name]=Array.isArray(item)?item:[item,item];
+                add(el,'option',name).value=key;
+            }
+            el.value=value??'';
+            return el;
+        }
+        function results(data) {
+            const names={window:'窗口',mae:'MAE',naive:'基线 MAE',seed:'种子',A:'A 命中',B:'B 命中',
+                count:'场景',delta_pp:'差值（百分点）',low_pp:'剔除后最低',high_pp:'剔除后最高'};
+            for(const note of data.notes) add(output,'p',note);
+            const list=add(output,'details','');
+            add(list,'summary','逐项结果 · '+data.jobs.length+' 项');
+            for(const job of data.jobs) {
+                add(list,'b',job);
+                add(list,'p',Object.entries(data.results[job]).map(([key,n])=>
+                    names[key]+' '+Number(n.toPrecision(6))).join(' · '));
+            }
+            add(output,'button','下载实验报告 JSON').onclick=()=>{
+                const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+                const link=document.createElement('a');
+                link.download=q+'-research.json'; link.href=url; link.click();
+                setTimeout(()=>URL.revokeObjectURL(url),30000);
+            };
+            add(output,'button','生成科研图并联动论文').onclick=()=>requestLab(
+                {action:'publish',source:data.source,options:data.options,sha256:data.sha256},
+                publication=>add(output,'p','已生成图表及论文证据 · '+publication.files.figure));
+        }
+        function teamStatus(data){
+            if(!data.phase){add(output,'p','尚无自主科研任务。');return;}
+            add(output,'p','自主科研 · '+data.phase+' · 上限 '+data.modelBudget+' 回合');
+            add(output,'small','建模席 '+data.planner+' · 复核席 '+data.reviewer);
+            if(data.proposal)add(output,'p',data.proposal.hypothesis);
+            if(data.review)add(output,'p',data.review.note);
+            if(data.reason)add(output,'p',data.reason);
+            if(data.publication)add(output,'p','论文手可引用 · '+data.publication.files.figure);
+            if(data.phase==='待补充' && data.review?.note.includes('固定'))
+                add(output,'button','补算固定策略（最多 3 个本地实验）').onclick=()=>
+                    requestLab({action:'team-supplement',budget:3},teamStatus);
+            if(data.phase==='补充已核验，待复评')
+                add(output,'button','补充复评（新增 1 回合）').onclick=()=>
+                    requestLab({action:'team-recheck',modelBudget:1},teamStatus);
+            if(data.finalReview)add(output,'p',data.finalReview.note);
+            if(data.phase==='需处理' || ['规划','执行','复核','绘图','复评'].includes(data.phase))
+                add(output,'button','继续科研任务').onclick=()=>requestLab({action:'team-resume'},teamStatus);
+        }
+        async function requestLab(body, callback) {
+            if(form.inert)return;
+            form.inert=true;
+            output.textContent='正在读取本地数据…';
+            try {
+                const response=await fetch('/api/research/'+q,{method:'POST',
+                    headers:{'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'},
+                    body:JSON.stringify(body)});
+                const data=await response.json();
+                if(!response.ok)throw new Error(data.detail||'分析失败');
+                output.replaceChildren();
+                callback(data);
+            } catch(error) {
+                output.textContent=error.message;
+                if(['sources','inspect'].includes(body.action))add(output,'button','刷新文件列表').onclick=()=>inspect();
+            } finally {form.inert=false;}
+        }
+        function inspect(source) {
+            requestLab({action:'sources'},data=>{
+                form.replaceChildren();
+                if(!data.sources.length){
+                    add(form,'p','请将 CSV 放到 inputs，或生成 results/'+q+'_results.csv。');
+                    add(form,'button','刷新数据').onclick=()=>inspect();
+                    return;
+                }
+                const file=field(form,'数据文件',data.sources,source||data.sources[0]);
+                file.onchange=()=>loadColumns(file);
+                queueMicrotask(()=>loadColumns(file));
+            });
+        }
+        function loadColumns(file) {
+            form.replaceChildren(file.parentElement);
+            requestLab({action:'inspect',source:file.value},data=>{
+                add(form,'small',data.rows+' 行 · 仅运行内置算法 · 不调用模型');
+                const mode=field(form,'实验类型',[['forecast','滚动预测与抗噪性'],['paired','双方案参数敏感性']],data.options.mode);
+                const settings=add(form,'div','');
+                function configure(){
+                    settings.replaceChildren();
+                    const opts=data.options, cols=data.columns, controls={};
+                    const fields=mode.value==='forecast'?
+                        {time:'时间列',target:'预测目标列',repeats:'噪声扰动次数（1–20）'}:
+                        {parameter:'参数列',variant:'方案列',outcome:'命中列（0 或 1）',scenario:'场景列（英文逗号分隔）',filters:'筛选（可选）'};
+                    for(const [key,name] of Object.entries(fields)){
+                        const free=['repeats','scenario','filters'].includes(key);
+                        const el=field(settings,name,free?null:cols,opts[key]??(free?'':cols[key==='target'?1:0]));
+                        if(key==='repeats'){el.type='number'; el.value=opts.repeats??3;}
+                        if(key==='filters')el.placeholder='例 step=1,selected=1';
+                        controls[key]=el;
+                    }
+                    const budget=field(settings,'最多新增实验数（0–32）',null,10);
+                    budget.type='number';
+                    add(settings,'button','预览实验计划').onclick=()=>{
+                        const options={mode:mode.value};
+                        for(const [k,el] of Object.entries(controls))options[k]=k==='repeats'?el.valueAsNumber:el.value;
+                        const params={source:file.value,options,budget:budget.valueAsNumber};
+                        requestLab({...params,action:'plan'},plan=>{
+                            add(output,'p',plan.detail);
+                            add(output,'small',plan.jobs.join(' · '));
+                            add(output,'p','新增 '+plan.new+' 项 · 复用 '+plan.reused+' 项 · 模型 0 回合');
+                            if(plan.new>plan.budget){add(output,'p','超出预算，请调整后重新预览。');return;}
+                            add(output,'button',plan.new?'运行本地实验':'查看已缓存结果','primary').onclick=()=>
+                                requestLab({...params,action:'run',token:plan.token},results);
+                            add(output,'button','自主科研（最多 2 回合）').onclick=()=>
+                                requestLab({...params,action:'team-start',token:plan.token,modelBudget:2},teamStatus);
+                        });
+                    };
+                    add(settings,'button','查看自主科研进度').onclick=()=>requestLab({action:'team-status'},teamStatus);
+                }
+                mode.onchange=configure;
+                configure();
+            });
+        }
+        form.oninput=()=>output.replaceChildren();
+        panel.ontoggle=()=>{if(panel.open&&!form.childElementCount)inspect();};
+    }
     function render(s,initial) {
+        if(initial || get('research').dataset.q!==s.question) {
+            get('research').dataset.q=s.question;
+            setupResearch(s.question);
+        }
         const debate=s.debate, panel=get('debate');
         panel.replaceChildren();
         panel.hidden=!debate?.job;
@@ -624,6 +759,7 @@
         showMode(flag);markDirty();request('check');
     };
     grid.oninput = e => {
+        if(get('research').contains(e.target))return;
         if(e.target===get('fix')) {
             if(get('command').textContent!=='请重新预检') get('command').textContent=command()||'请先处理输入或环境问题。';
             controls();return;

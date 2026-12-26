@@ -14,9 +14,51 @@ import delivery_paths
 import paper_workspace as paper
 
 
+PROBLEM_CUE = re.compile(r"(?:题面|原题|本题|问题)[^。\n]{0,15}要求")
+URL_PATTERN = re.compile(r"https?://[^\s<>，。；：、“”‘’（）\[\]]+", re.I)
+DOI_PATTERN = re.compile(r"10\.\d{4,9}/[^\s,;，。]+", re.I)
+
+
+def _reference_entries(text):
+    return {key:value for key,_,value in
+            (map(str.strip,line.partition("|")) for line in text.splitlines() if line.strip())}
+
+
+def duplicate_reference_warnings(citations):
+    """Flag distinct citation keys pointing to the same URL or DOI without merging them."""
+    sources = {}
+    for key, value in citations.items():
+        if not value:
+            continue
+        ids = set()
+        for match in URL_PATTERN.findall(value):
+            norm = match.rstrip(".,);]").rstrip("/").casefold()
+            if norm:
+                ids.add(("url", norm))
+        for match in DOI_PATTERN.findall(value):
+            norm = match.rstrip(".,);]").casefold()
+            if norm:
+                ids.add(("doi", norm))
+        for ident in ids:
+            sources.setdefault(ident, []).append(key)
+    warnings = []
+    seen = set()
+    for keys in sources.values():
+        unique_keys = list(dict.fromkeys(keys))
+        if len(unique_keys) < 2:
+            continue
+        if len({citations[k] for k in unique_keys}) < 2:
+            continue
+        group = tuple(unique_keys)
+        if group in seen:
+            continue
+        seen.add(group)
+        warnings.append("参考文献疑似同源，请核对定位后决定是否合并 · "+"、".join(unique_keys))
+    return warnings
+
+
 def merge_references(draft, question, citations):
-    entries = {key:value for key,_,value in
-               (map(str.strip,line.partition("|")) for line in draft["references"].splitlines() if line.strip())}
+    entries = _reference_entries(draft["references"])
     aliases = {}
     for key,value in entries.items():
         alias = key
@@ -39,6 +81,22 @@ def merge_references(draft, question, citations):
     return {field:paper.TOKEN.sub(rename,text) for field,text in draft.items() if field!="references"}
 
 
+def normalize_raptor_reference(draft):
+    """The official 1997 A question is a single work; retain the Part 1/2 locators in prose."""
+    url="https://contest.comap.com/undergraduate/contests/matrix/PDF/1997mcmProblems.htm"
+    entries=_reference_entries(draft["references"])
+    keys=[key for key,value in entries.items() if url in value and
+          all(word in value.casefold() for word in ("comap","1997","velociraptor problem"))]
+    if len(keys)<2:
+        return
+    primary=keys[0]
+    for field in draft:
+        if field!="references":
+            draft[field]=paper.TOKEN.sub(lambda m:f"[@{primary}]" if m[2] in keys else m[0],draft[field])
+    entries[primary]="COMAP. 1997 MCM Problem A: The Velociraptor Problem. 1997, Part 1–2. "+url
+    draft["references"]="\n".join(f"{key} | {value}" for key,value in entries.items() if key==primary or key not in keys)
+
+
 def combine(data, parts):
     fields = dict(paper.EMPTY)
     fields["title"] = data["name"]
@@ -55,7 +113,7 @@ def combine(data, parts):
             topic = question.get("title","").strip()
             draft["problem"] = topic if topic and not report.OPERATIONS.search(topic) else draft["title"]
             first, stop, rest = draft["analysis"].partition("。")
-            if stop and rest.strip() and re.search(r"(?:题面|原题|本题|问题)[^。\n]{0,15}要求",first):
+            if stop and rest.strip() and PROBLEM_CUE.search(first):
                 draft["problem"] = first+stop
                 draft["analysis"] = rest.strip()
         for key, value in draft.items():
@@ -166,10 +224,44 @@ def merge(series):
             raise ValueError("整题使用记录过长，请精简后重试。")
     draft = {key:delivery_paths.clean_text(value,board.project) for key,value in draft.items()}
     items,_ = paper.collect(board,data["order"])
+    # Research supplements may enter the merged paper only when they refer to the
+    # exact verified question result already included in the delivery.
+    import research_artifacts
+    research = {}
+    for q in data["order"]:
+        supplement=research_artifacts.current(board,q)
+        if (not supplement or supplement["source"]!=f"results/{q}_results.csv"
+                or parts[q]["report"]["sha256"].get(supplement["source"])!=supplement["sourceHash"]):
+            continue
+        tokens=[key for key,item in items.items() if item["q"]==q and item["label"] in ("科研实验结论","科研实验图")]
+        if len(tokens)!=2:
+            raise ValueError(q+" 科研论文证据不完整")
+        draft["validation"]+="\n\n第 "+q[1:]+" 问　补充科研检验\n"+"\n".join("[["+key+"]]" for key in tokens)
+        evidence=research_artifacts.manuscript_evidence(board,supplement)
+        if supplement["review"]:
+            draft["log"]+="\n科研实验独立复核 · "+supplement["review"]["seat"]+" · "+supplement["review"]["decision"]
+            if evidence["mode"]=="fixed-policy" and supplement["review"]["decision"]=="通过":
+                draft["abstract"]+="\n"+evidence["summary"]
+                draft["conclusion"]+="\n"+evidence["summary"]
+                draft["discussion"]=draft["discussion"].replace(
+                    "固定策略跨半径的稳健性尚待验证。",
+                    "补充固定策略实验进一步检验了所选网格内的跨半径稳健性，仍需独立场景验证。")
+                normalize_raptor_reference(draft)
+        research[q]=supplement
     compiled = paper.compile_text(draft,items,library=board.knowledge)
     if compiled["errors"]:
         raise ValueError(compiled["errors"][0])
-    if (compiled["review"]["body_figures"]!=len(parts) or
+    extra_issues = []
+    for q in data["order"]:
+        if parts[q].get("report",{}).get("problemSource")!="summary":
+            first, stop, rest = parts[q]["draft"]["analysis"].partition("。")
+            if not (stop and rest.strip() and PROBLEM_CUE.search(first)):
+                extra_issues.append(f"第 {q[1:]} 问缺少独立【问题重述】，已暂用标题，请人工复核")
+    extra_issues.extend(duplicate_reference_warnings(_reference_entries(draft["references"])))
+    for note in extra_issues:
+        if note not in compiled["issues"]:
+            compiled["issues"].append(note)
+    if (compiled["review"]["body_figures"]!=len(parts)+len(research) or
             compiled["review"]["appendix_figures"]!=sum(bool(item["report"].get("summary")) for item in parts.values())):
         raise ValueError("合稿正文或附录图数量与分题核验记录不符。")
     word = paper.word(board,compiled,items)
@@ -204,6 +296,23 @@ def merge(series):
             z.writestr("review/复现说明.txt",delivery_paths.instructions(bool(external_inputs)))
             z.writestr("paper/manuscript.docx",word)
             z.writestr("paper/draft.json",json.dumps(draft,ensure_ascii=False,indent=2))
+            if research:
+                manifest["research"]=research
+                manifest["research_tools"]={}
+                for name in ("research.py","research_artifacts.py","research_replay.py","room_io.py"):
+                    payload=(Path(__file__).resolve().parent/name).read_bytes()
+                    filename="replay/"+name
+                    z.writestr(filename,payload)
+                    manifest["research_tools"][filename]=report.digest(payload)
+                z.writestr("research/复现说明.txt",
+                           "运行 python replay/research_replay.py 整题交付.zip 复算科研报告和绘图数据。"
+                           "\n使用已安装 matplotlib 的 Python 并加 --output research-redraw 可重绘 PNG/PDF。\n")
+                for q, supplement in research.items():
+                    for key, name in supplement["files"].items():
+                        payload=(board.project/name).read_bytes()
+                        if report.digest(payload)!=supplement["hashes"][key]:
+                            raise ValueError("科研成果在打包时变化")
+                        z.writestr("research/"+name,payload)
             z.writestr("review/dependencies.json",json.dumps(manifest,ensure_ascii=False,indent=2))
             z.writestr("review/AI.txt",draft["log"])
             z.writestr("review/timeline.json",json.dumps(timeline(series),ensure_ascii=False,indent=2))

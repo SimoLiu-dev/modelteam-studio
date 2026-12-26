@@ -223,6 +223,9 @@ def inspect_task(board, q, config):
 
 
 def install(app, board):
+    import research
+    research.install(app, board)
+
     @app.post("/api/programmer/{q}")
     def workbench(q: str, body: dict):
         if not re.fullmatch(r"q[1-9][0-9]{0,2}", q):

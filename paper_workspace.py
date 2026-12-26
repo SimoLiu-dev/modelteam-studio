@@ -50,6 +50,16 @@ def collect(board, questions):
         items[key] = dict(label=label, q=q, text=str(text), source=source, image=image)
 
     for q in questions:
+        import research_artifacts
+        research = research_artifacts.current(board,q)
+        if research:
+            source = research["files"]["report"]
+            evidence=research_artifacts.manuscript_evidence(board,research)
+            add("科研实验结论", evidence["text"], source, research["version"])
+            add("科研实验图", evidence["caption"],
+                research["files"]["figure"], research["hashes"]["figure"], research["files"]["figure"])
+        elif f"results/{q}_research.json" in paths:
+            notes.append(q+" 科研实验源数据或成果已变化，请重新发布后更新引用")
         path, record = modeler.load(board, q)
         if path.exists():
             c = modeler.validate(record["config"])
@@ -326,7 +336,8 @@ def word(board, compiled, items, profile=None, log=""):
                     paragraph.paragraph_format.keep_together = True
                     for run in paragraph.runs:
                         run.font.size = Pt(10.5)
-                if attached or (line_number+1<len(lines) and lines[line_number+1].strip().startswith("$$")):
+                next_line = next((item.strip() for item in lines[line_number+1:] if item.strip()), "")
+                if attached or next_line.startswith("$$"):
                     paragraph.paragraph_format.keep_with_next = True
             for key in attached:
                 label = compiled["figure_labels"][key]

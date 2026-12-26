@@ -147,6 +147,21 @@ test('programmer: code workspace, experiment modes, and preflight', async ({ pag
 
     await tapAfterScrolling(programmer.locator('#ide-experiment'));
     await expect(programmer.locator('#ide')).toBeHidden();
+    const lab = programmer.locator('#pg-research');
+    await tapAfterScrolling(lab.locator('summary').first());
+    await tapAfterScrolling(lab.getByText('预览实验计划'));
+    await expect(lab).toContainText('模型 0 回合');
+    await expect(lab.getByText('自主科研（最多 2 回合）')).toBeVisible();
+    await tapAfterScrolling(lab.getByText(/运行本地实验|查看已缓存结果/));
+    await expect(lab).toContainText('末段 MAE 1');
+    await tapAfterScrolling(lab.getByText(/逐项结果/));
+    await expectNoHorizontalOverflow(page, overflowScopes);
+    await page.screenshot({ path: testInfo.outputPath('research-390px-125.png') });
+    if(process.env.MODELTEAM_TEST_RESEARCH==='1'){
+        await tapAfterScrolling(lab.getByText('生成科研图并联动论文'));
+        await expect(lab).toContainText('已生成图表及论文证据',{timeout:15000});
+    }
+    await tapAfterScrolling(lab.locator('summary').first());
     await expectInViewport(preflight);
     await expectNoHorizontalOverflow(page, overflowScopes);
 
@@ -254,6 +269,15 @@ test('paper: focus writing, section navigation, preview, and saved draft', async
     await expect(page.locator('html')).toHaveAttribute('data-zoom', '125');
     await tapAfterScrolling(next);
     await expect(input).toHaveValue(draftAbstract);
+    if(process.env.MODELTEAM_TEST_RESEARCH==='1'){
+        await tapAfterScrolling(paper.getByRole('button',{name:'资料',exact:true}));
+        await tapAfterScrolling(paper.getByRole('button',{name:'项目证据',exact:true}));
+        await tapAfterScrolling(paper.getByRole('button',{name:'将科研成果加入检验与灵敏度分析',exact:true}));
+        await expect(title).toHaveText('检验与灵敏度分析');
+        await expect(input).toHaveValue(/\[\[q1:科研实验结论:.*\]\]/);
+        await expectNoHorizontalOverflow(page,overflowScopes);
+        await tapAfterScrolling(save);
+    }
 });
 
 test('dashboard: preview affected questions and confirm only the checked round', async ({ page }, testInfo) => {
