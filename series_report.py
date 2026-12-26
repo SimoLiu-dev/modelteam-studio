@@ -45,15 +45,50 @@ def combine(data, parts):
     citations = {}
     keywords = {}
     appendices = []
+    metrics = []
     for q in data["order"]:
         question = data["questions"][q]
-        draft = merge_references(parts[q]["draft"],q,citations)
+        # Older deliveries populated "problem" with the complete operator prompt.
+        # Keep the verified question ZIP intact and edit only the combined copy.
+        draft = dict(parts[q]["draft"])
+        if parts[q].get("report",{}).get("problemSource")!="summary":
+            topic = question.get("title","").strip()
+            draft["problem"] = topic if topic and not report.OPERATIONS.search(topic) else draft["title"]
+            first, stop, rest = draft["analysis"].partition("。")
+            if stop and rest.strip() and re.search(r"(?:题面|原题|本题|问题)[^。\n]{0,15}要求",first):
+                draft["problem"] = first+stop
+                draft["analysis"] = rest.strip()
+        for key, value in draft.items():
+            if key!="log":
+                draft[key] = report.paper_prose(value)
+                if key!="references" and report.OPERATIONS.search(draft[key]):
+                    raise ValueError(q+" 的论文含派工或执行指令，请核对分题稿。")
+        # Preserve technical audit sentences in the log, not in the discussion.
+        sentences = re.split(r"(?<=。)",draft["validation"])
+        for index,sentence in enumerate(sentences):
+            if (re.search(r"figures/result_q\d+_",sentence) and "退出码" in sentence
+                    and not re.search(r"\$|\[@|\[\[|\n",sentence.strip())):
+                draft["log"] += "\n图表核验记录\n"+sentence.strip()
+                sentences[index] = ""
+        draft["validation"] = "".join(sentences)
+        draft = merge_references(draft,q,citations)
         for word in re.split("[;；，,]", draft["keywords"]):
             if word.strip():
                 keywords.setdefault(word.strip().casefold(),word.strip())
         label = "第 "+q[1:]+" 问"
+        narrative, records = [], []
+        for line in draft["validation"].splitlines():
+            if re.fullmatch(r"[^=\n]+ = \[\["+q+r":[^\]]+\]\]",line):
+                records.append(line)
+            elif line.strip() not in (delivery_paths.QUESTION_NOTE,delivery_paths.REPLAY_NOTE) and not re.fullmatch(
+                    r"(?:在项目根目录复现的两条命令为|复现命令（[^）]*）)",line.strip()):
+                narrative.append(line)
+        if records:
+            metrics.append(label+"核验指标\n"+"\n".join(records))
+        draft["validation"] = "\n".join(narrative).strip() or ("逐项核验结果见附录。" if records else "")
         if "[[" in draft.get("appendix",""):
-            appendices.append(label+"详细图\n"+draft["appendix"].strip())
+            detail = draft["appendix"].removeprefix("复现与核验见交付清单。本文为自动生成的分题草稿，须独立复核。")
+            appendices.append(label+"详细图\n"+detail.strip())
         for field in ("abstract","problem","analysis","assumptions","symbols","methods",
                       "validation","discussion","conclusion","log"):
             heading = label
@@ -76,6 +111,8 @@ def combine(data, parts):
                           "\n"+delivery_paths.REPLAY_NOTE)
     if appendices:
         fields["appendix"] += "\n\n"+"\n\n".join(appendices)
+    if metrics:
+        fields["appendix"] += "\n\n"+"\n\n".join(metrics)
     if any(len(v)>80000 for v in fields.values()):
         raise ValueError("合稿章节超过论文手 8 万字符限制。")
     return {k:v.strip() for k,v in fields.items()}
@@ -136,6 +173,7 @@ def merge(series):
             compiled["review"]["appendix_figures"]!=sum(bool(item["report"].get("summary")) for item in parts.values())):
         raise ValueError("合稿正文或附录图数量与分题核验记录不符。")
     word = paper.word(board,compiled,items)
+    compiled["review"]["flow"] = delivery_paths.check_flow(word)
     delivery_paths.check_document(word,"paper/manuscript.docx")
     edges = []
     for q in data["order"]:
@@ -169,6 +207,8 @@ def merge(series):
             z.writestr("review/dependencies.json",json.dumps(manifest,ensure_ascii=False,indent=2))
             z.writestr("review/AI.txt",draft["log"])
             z.writestr("review/timeline.json",json.dumps(timeline(series),ensure_ascii=False,indent=2))
+            if data.get("rerun"):
+                z.writestr("review/rerun.json",json.dumps(delivery_paths.clean_tree(data["rerun"],board.project),ensure_ascii=False,indent=2))
             if data.get("outline"):
                 z.writestr("review/plan.json",json.dumps(delivery_paths.clean_tree(data["outline"],board.project),ensure_ascii=False,indent=2))
             if data.get("judgments"):

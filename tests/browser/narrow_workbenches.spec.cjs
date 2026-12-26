@@ -256,6 +256,56 @@ test('paper: focus writing, section navigation, preview, and saved draft', async
     await expect(input).toHaveValue(draftAbstract);
 });
 
+test('dashboard: preview affected questions and confirm only the checked round', async ({ page }, testInfo) => {
+    const recovery = {
+        name: '三问独立复核', state: '待人工验收', revision: 'local-version', positions: ['待人工验收'],
+        retained: [], steps: [], turns: 0, canPreview: true, warnings: [],
+    };
+    const requests = [];
+    await page.route('**/api/cooperation', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), recovery } });
+    });
+    await page.route('**/api/series', async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const body = route.request().postDataJSON();
+        requests.push(body);
+        if (body.action === 'impact') {
+            return route.fulfill({ json: {
+                revision: recovery.revision, rerun: ['q1','q2'], retained: ['q3'], pending: [],
+                reasons: { q1: '输入附件已修改', q2: '依赖 q1' }, interrupted: ['judgeTask'],
+                judge: true, review: false, turns: 7, token: 'checked', deadline: 1,
+            } });
+        }
+        return route.fulfill({ status: 409, json: { detail: '文件已更新，请重新预览。' } });
+    });
+    await tapAfterScrolling(page.getByRole('button', { name: '项目驾驶舱', exact: true }));
+    const preview = page.getByRole('button', { name: '预览变更', exact: true });
+    await tapAfterScrolling(preview);
+    const panel = page.getByRole('region', { name: '变更影响' });
+    await expectInViewport(panel);
+    await expect(panel).toContainText('第 2 问 · 依赖 q1');
+    await expect(panel).toContainText('保留已核验成果 · 第 3 问');
+    const deadline = panel.locator('input');
+    await deadline.fill('2099-12-12T21:00');
+    const start = panel.getByRole('button', { name: '按变更重跑' });
+    await start.scrollIntoViewIfNeeded();
+    await expectInViewport(panel);
+    await expectNoHorizontalOverflow(page, '#co-room, .co-body, #co-recovery, .co-recovery-footer, .co-impact, .co-impact input');
+    await page.screenshot({ path: testInfo.outputPath('dashboard-impact-390px-125.png') });
+    await tapAfterScrolling(start);
+    const confirm = await expectConfirmation(page, '预计 7 个模型回合');
+    await confirm.locator('#mt-confirm-cancel').tap();
+    await expect(confirm).toBeHidden();
+    expect(requests).toEqual([{ action: 'impact', revision: recovery.revision }]);
+    await tapAfterScrolling(start);
+    await page.getByRole('button', { name: '确认重跑', exact: true }).tap();
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#co-recovery')).toContainText('文件已更新，请重新预览。');
+    expect(requests[1]).toEqual({ action: 'rerun', revision: recovery.revision, token: 'checked', deadline: expect.any(Number) });
+    await expect(preview).toBeEnabled();
+});
+
 test('dashboard: progress cards, task actions, recovery, and stage matrix', async ({ page }, testInfo) => {
     const stages = [
         ['general', '审题', '已通过'], ['q1', '建模', '已通过'], ['q1', '求解', '文件变动'],

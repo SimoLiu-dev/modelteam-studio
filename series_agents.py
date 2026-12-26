@@ -6,6 +6,7 @@ import uuid
 import contest_intake
 import deep_review
 import series_review
+import series_rerun
 
 AXES = ["数学严谨性", "创新与适用性", "结果可信度", "论文表达"]
 
@@ -229,13 +230,16 @@ def judging(series,retry):
         return True
     if vote["decision"]=="阻塞" or len(rounds)>=2:
         raise ValueError("独立评委未通过，请核对评分和证据。自动返工最多一轮。")
-    todo=set(vote["fixes"])
+    todo=series_rerun.affected(d,vote["fixes"])
     d["fixes"]=dict(vote["fixes"])
     for q in d["order"]:
-        if todo.intersection(d["questions"][q]["depends"]):
-            todo.add(q)
-            d["fixes"].setdefault(q,"上游已重新求解，必须基于新交接表重新核验。")
         if q in todo:
+            d["fixes"].setdefault(q,"上游已重新求解，必须基于新交接表重新核验。")
+            # A later judge request can supersede an originally retained package.
+            if q in d.get("rerun",{}).get("retained",[]):
+                d["rerun"]["retained"].remove(q)
+                d["rerun"]["retainedPackages"].pop(q)
+                d["rerun"].setdefault("judgeRerun",[]).append(q)
             d.setdefault("rerunTime",{})[q]=time.time()
             d["tasks"].pop(q)
             d["done"].remove(q)

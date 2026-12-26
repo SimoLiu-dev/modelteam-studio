@@ -62,9 +62,9 @@ class SeriesTests(unittest.TestCase):
             dict(channel="q2",title="再次平方",depends=["q1"],plot=True),
             dict(channel="q1",title="初次平方",depends=[],plot=True)])
 
-    def action(self,action,code=200):
+    def action(self,action,code=200,**options):
         data=self.client.get("/api/series").json()
-        r=self.client.post("/api/series",json=dict(action=action,plan=self.plan,revision=data.get("revision")))
+        r=self.client.post("/api/series",json=dict(action=action,plan=self.plan,revision=data.get("revision"),**options))
         self.assertEqual(r.status_code,code,r.text)
         return r.json()
 
@@ -112,6 +112,38 @@ class SeriesTests(unittest.TestCase):
                          ["[1] 第一问出处","[2] 共用出处","[3] 第二问出处","[4] 第三条出处"])
         self.assertIn("第二问 [@source]",q2["analysis"])
 
+    def test_public_problem_replaces_legacy_instructions_and_keeps_current_summary(self):
+        data=dict(name="调度",order=["q1","q2"],questions={
+            q:dict(title="需求预测",depends=[]) for q in ("q1","q2")})
+        legacy=dict(paper_workspace.EMPTY,problem="低额度复跑。仅一次派工。",analysis="原题要求估计需求 [@a]。采用线性模型。",
+                    references="a | 附件", validation="误差为 $0$。\n"+delivery_paths.QUESTION_NOTE+"\nmae = [[q1:mae:1234567890abcdef]]")
+        current=dict(paper_workspace.EMPTY,problem="计算调度上界。",analysis="原题要求计算容量。采用整数规划。")
+        parts={"q1":dict(draft=legacy),"q2":dict(draft=current,report=dict(problemSource="summary"))}
+        result=series_report.combine(data,parts)
+        self.assertIn("原题要求估计需求 [@a]。",result["problem"])
+        self.assertIn("计算调度上界。",result["problem"])
+        self.assertNotIn("派工",result["problem"])
+        self.assertNotIn("复跑",result["validation"])
+        self.assertIn("误差为 $0$",result["validation"])
+        self.assertIn("[[q1:mae:1234567890abcdef]]",result["appendix"])
+        self.assertIn("派工",legacy["problem"])
+
+    def test_word_flow_rejects_detached_captions_and_keeps_formula_intro(self):
+        self.action("start")
+        self.finish("q1",4)
+        info=self.board.series.check("q1")
+        draft=dict(info["draft"],methods="按下式计算\n$$x=2$$\n"+info["draft"]["methods"])
+        items,_=paper_workspace.collect(self.board,["q1"])
+        raw=paper_workspace.word(self.board,paper_workspace.compile_text(draft,items),items)
+        self.assertEqual(delivery_paths.check_flow(raw)["displays"],1)
+        doc=Document(io.BytesIO(raw))
+        self.assertTrue(next(p for p in doc.paragraphs if p.text=="按下式计算").paragraph_format.keep_with_next)
+        next(p for p in doc.paragraphs if p.style.name=="Caption").paragraph_format.page_break_before=True
+        buf=io.BytesIO()
+        doc.save(buf)
+        with self.assertRaisesRegex(ValueError,"图注"):
+            delivery_paths.check_flow(buf.getvalue())
+
     def test_delivery_prose_uses_relative_paths_and_replaces_local_commands(self):
         project=Path("C:/work/contest")
         text=("参见 C:\\work\\contest\\results\\q1_results.csv 和 https://contest.comap.com/a.pdf。\n"
@@ -144,7 +176,7 @@ class SeriesTests(unittest.TestCase):
         coder=b.engine.tasks[uid]["team"]["programmer"]
         send("codex-1","@"+coder+" 独立执行")
         extra=delivery.spec(b.engine.tasks[uid])["extra"]
-        source=extra[0] if extra else "inputs/value.csv"
+        source=extra[0] if extra else b.series.task(q)["source"]["files"][0]
         out=f"results/{q}_results.csv"
         (p/f"src/{q}_solve.py").write_text(
             f"from pathlib import Path\nn=int(Path('{source}').read_text().splitlines()[1].split(',')[1])\n"
@@ -644,6 +676,118 @@ class SeriesTests(unittest.TestCase):
         (self.project/"results/q1_results.csv").write_text("modified")
         self.assertEqual(self.client.get(url).status_code,409)
 
+    def test_selective_rerun_restarts_rejudges_and_replays_with_independent_package(self):
+        self.automatic()
+        self.plan.update(maxQuestions=3,inputs=["inputs/value.csv","inputs/other.csv"])
+        (self.project/"inputs/other.csv").write_text("id,y\n1,5\n")
+        self.outline["questions"].append(dict(self.outline["questions"][0],title="独立平方",inputs=["inputs/other.csv"]))
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        self.finish("q3",25)
+        self.finish("q2",16)
+        b=self.board
+        vote=dict(scores=[4,4,4,4],decision="通过",fixes={},
+                  evidence={q:"平方值已核对" for q in ("q1","q2","q3")})
+        self.solo("judgeTask","codex-4",vote)
+        old=b.series.data
+        self.assertEqual(old["state"],"待人工验收",old.get("reason"))
+        archive=series_report.archive(b.series)
+        self.assertEqual(self.action("impact")["rerun"],[])
+        self.action("rerun",409,token=self.action("impact")["token"])
+        (self.project/"inputs/value.csv").write_text("id,y\n1,3\n")
+        preview=self.action("impact")
+        self.assertEqual(preview["rerun"],["q1","q2"])
+        self.assertEqual(preview["retained"],["q3"])
+        self.assertEqual(preview["turns"],7)
+        self.assertIn("q1",preview["reasons"]["q2"])
+        self.assertEqual(len(b.engine.tasks),5)
+        self.action("rerun",token=preview["token"])
+        self.assertNotEqual(b.series.data["id"],old["id"])
+        self.assertEqual(b.series.data["done"],["q3"])
+        self.assertEqual(b.series.task("q3")["uid"],old["tasks"]["q3"])
+        self.assertIsNone(b.series.task("q2"))
+        self.assertNotIn("judgeTask",b.series.data)
+        self.assertEqual(self.client.get("/api/series/package?revision="+old["revision"]).status_code,409)
+        self.finish("q1",9)
+        new_q2=b.series.task("q2")["uid"]
+        self.restart_contest()
+        self.assertEqual(b.series.task("q2")["uid"],new_q2)
+        self.assertNotIn("judgeTask",b.series.data)
+        self.assertEqual(b.series.recovery()["turns"],4)
+        self.action("resume")
+        self.finish("q2",81)
+        self.assertNotEqual(old["judgeTask"],b.series.data["judgeTask"])
+        self.solo("judgeTask","codex-4",vote)
+        self.assertEqual(len(b.engine.tasks),8)
+        self.assertEqual(b.series.data["state"],"待人工验收")
+        bundle=series_report.archive(b.series)
+        with zipfile.ZipFile(archive) as before,zipfile.ZipFile(bundle) as after:
+            self.assertEqual(before.read("questions/q3.zip"),after.read("questions/q3.zip"))
+            audit=json.loads(after.read("review/rerun.json"))
+            self.assertEqual(audit["retained"],["q3"])
+            self.assertEqual(audit["retainedPackages"],{"q3":hashlib.sha256(before.read("questions/q3.zip")).hexdigest()})
+            self.assertEqual(len(json.loads(after.read("review/judge.json"))),1)
+        questions,links=series_replay.load_delivery(bundle)
+        replayed=self.root/"clean"
+        self.assertEqual(series_replay.replay(questions,links,self.project/"inputs",sys.executable,replayed),0)
+        self.assertEqual((replayed/"results/q2_results.csv").read_text(),"id,y\n1,81\n")
+
+    def test_impact_is_read_only_and_rechecked_before_replacing_interrupted_task(self):
+        self.action("start")
+        self.action("impact",409)
+        self.restart_contest()
+        b=self.board
+        task=b.series.task("q1")
+        snapshot=b.series.path.read_bytes()
+        path=self.project/"inputs/value.csv"
+        path.write_text("id,y\n1,3\n")
+        preview=self.action("impact")
+        self.assertEqual(preview["interrupted"],["q1"])
+        self.assertEqual(snapshot,b.series.path.read_bytes())
+        path.write_text("id,y\n1,4\n")
+        self.action("rerun",409,token=preview["token"])
+        self.assertEqual(snapshot,b.series.path.read_bytes())
+        self.assertEqual(b.series.task("q1")["state"],"已暂停")
+        self.action("rerun",token=self.action("impact")["token"])
+        self.assertEqual(b.engine.tasks[task["uid"]]["state"],"已终止")
+        self.assertNotEqual(b.series.task("q1")["uid"],task["uid"])
+
+    def test_selective_rerun_keeps_unrecorded_verified_parent_and_detects_config_changes(self):
+        self.action("start")
+        self.action("pause")
+        self.finish("q1",4)
+        path=self.root/"programmer-q2.json"
+        cfg=json.loads(path.read_bytes())
+        cfg["config"]["goal"]="按新标准验收"
+        cfg["revision"]+=1
+        path.write_text(json.dumps(cfg))
+        preview=self.action("impact")
+        self.assertEqual(preview["retained"],["q1"])
+        self.assertEqual(preview["rerun"],["q2"])
+        self.assertEqual(preview["turns"],3)
+        cfg["config"]["goal"]="再次修改"
+        path.write_text(json.dumps(cfg))
+        self.action("rerun",409,token=preview["token"])
+        self.action("rerun",token=self.action("impact")["token"])
+        self.assertIn("再次修改",self.board.series.task("q2")["events"][0]["text"])
+        self.assertEqual(self.finish("q2",16)["state"],"待人工验收")
+
+    def test_impact_rechecks_retained_evidence_and_blocks_bad_inputs(self):
+        self.action("start")
+        self.finish("q1",4)
+        self.finish("q2",16)
+        (self.project/"src/q2_plot.py").write_text("# revised\n")
+        preview=self.action("impact")
+        self.assertEqual(preview["retained"],["q1"])
+        self.assertEqual(preview["rerun"],["q2"])
+        (self.project/"results/q1_results.csv").write_text("changed")
+        self.action("rerun",409,token=preview["token"])
+        self.assertEqual(self.action("impact")["rerun"],["q1","q2"])
+        (self.project/"inputs/value.csv").unlink()
+        self.action("impact",409)
+        self.assertEqual(len(self.board.engine.tasks),2)
+
     def test_changed_upstream_blocks_resume(self):
         self.action("start")
         self.action("pause")
@@ -658,6 +802,106 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(state["state"],"需处理")
         self.assertIn("q1",state["reason"])
         self.assertEqual(len(self.board.engine.tasks),1)
+
+    def test_impact_blocks_live_manual_and_offline_turns_and_expires_with_revision(self):
+        self.action("start")
+        self.action("pause")
+        b=self.board
+        uid=b.series.task("q1")["uid"]
+        (self.project/"inputs/value.csv").write_text("id,y\n1,3\n")
+        self.action("impact",409)
+        b.engine.control(uid,"pause")
+        self.action("impact",409)
+        b.engine.control(uid,"stop")
+        preview=self.action("impact")
+        self.plan["deadline"]+=60
+        self.action("deadline")
+        self.action("rerun",409,token=preview["token"])
+        preview=self.action("impact")
+        self.action("rerun",409,token=preview["token"],deadline=0)
+        b.review_online=lambda:[]
+        self.action("rerun",409,token=preview["token"])
+        self.assertEqual(b.series.data["revision"],preview["revision"])
+        self.assertEqual(len(b.engine.tasks),1)
+
+    def test_impact_repeats_deep_review_and_preserves_confirmation_gate(self):
+        self.setup_parallel()
+        self.plan["reviewPause"]=True
+        self.action("start")
+        self.deep_review("继续")
+        self.action("resume")
+        self.finish("q1",4)
+        self.finish("q2",4)
+        self.finish("q3",16)
+        path=self.root/"programmer-q2.json"
+        cfg=json.loads(path.read_bytes())
+        cfg["config"]["goal"]="新约束"
+        path.write_text(json.dumps(cfg))
+        preview=self.action("impact")
+        self.assertEqual(preview["rerun"],["q2","q3"])
+        self.assertEqual(preview["retained"],["q1"])
+        self.assertTrue(preview["review"])
+        self.assertEqual(preview["turns"],11)
+        self.action("rerun",token=preview["token"])
+        self.deep_review("继续")
+        self.restart_contest()
+        s=self.board.series
+        self.assertEqual(s.recovery()["positions"],["确认审题意见"])
+        self.assertFalse(s.recovery()["canResume"])
+        self.assertEqual(list(s.data["tasks"]),["q1"])
+        self.action("resume")
+        self.assertIn("新约束",s.task("q2")["events"][0]["text"])
+        self.assertFalse(s.task("q3"))
+
+    def test_impact_keeps_transitive_dependencies_and_replaces_paused_judge(self):
+        import series_rerun
+        data=dict(order=["q1","q4","q2","q3"],questions={
+            "q1":dict(depends=[]),"q2":dict(depends=["q1"]),"q3":dict(depends=["q2"]),"q4":dict(depends=[])})
+        self.assertEqual(series_rerun.affected(data,["q1"]),{"q1","q2","q3"})
+        self.automatic()
+        self.action("autoplan")
+        self.solo("planner","codex-1",self.outline)
+        self.finish("q1",4)
+        self.finish("q2",16)
+        self.restart_contest()
+        b=self.board
+        uid=b.series.data["judgeTask"]
+        (self.project/"src/q2_plot.py").write_text("# revised\n")
+        preview=self.action("impact")
+        self.assertEqual(preview["interrupted"],["judgeTask"])
+        self.action("rerun",token=preview["token"])
+        self.assertEqual(b.engine.tasks[uid]["state"],"已终止")
+        self.restart_contest()
+        self.assertNotIn("judgeTask",b.series.data)
+        self.assertEqual(b.series.data["done"],["q1"])
+        self.action("resume")
+        self.finish("q2",16)
+        vote=dict(scores=[4,4,4,4],evidence={"q1":"需要核对单位","q2":"核对四次方的单位"},
+                  decision="返工",fixes={"q1":"重新核对单位"})
+        self.solo("judgeTask","codex-4",vote)
+        self.assertEqual(b.series.data["rerun"]["retainedPackages"],{})
+        self.assertEqual(b.series.data["rerun"]["judgeRerun"],["q1"])
+        self.finish("q1",4)
+        self.finish("q2",16)
+        self.solo("judgeTask","codex-4",dict(vote,decision="通过",fixes={}))
+        self.assertEqual(b.series.data["state"],"待人工验收")
+
+    def test_impact_never_overwrites_a_conflicting_handoff(self):
+        self.action("start")
+        self.finish("q1",4)
+        self.restart_contest()
+        s=self.board.series
+        table=self.project/delivery.spec(s.task("q2"))["extra"][0]
+        original=table.read_bytes()
+        table.write_bytes(b"conflict")
+        self.assertIn("交接表内容冲突",self.action("impact",409)["detail"])
+        self.assertEqual(table.read_bytes(),b"conflict")
+        table.unlink()
+        preview=self.action("impact")
+        self.assertEqual(preview["rerun"],["q2"])
+        self.action("rerun",token=preview["token"])
+        self.assertEqual(table.read_bytes(),original)
+        self.assertEqual(self.finish("q2",16)["state"],"待人工验收")
 
     def test_local_document_preview_and_saved_configuration(self):
         doc="平方模型\n问题一：读 value.csv，计算平方。\n问题二：对上一问结果再求平方。"

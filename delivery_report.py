@@ -35,14 +35,38 @@ def locations(board, task):
 
 def sections(text):
     body = text.split("【本机文件核验",1)[0]
-    tags = re.split("【("+"|".join((*HEADINGS,"参考文献"))+")】", body)
+    tags = re.split("【("+"|".join((*HEADINGS,"问题重述","参考文献"))+")】", body)
     if len(set(tags[1::2])) != len(tags[1::2]):
         raise ValueError("汇总章节重复")
     fields = dict(zip(tags[1::2], (v.strip() for v in tags[2::2])))
     missing = [h for h in HEADINGS if not fields.get(h)]
     if missing:
         raise ValueError("汇总缺少章节："+"、".join(missing))
+    for key,value in fields.items():
+        if key!="参考文献" and OPERATIONS.search(value):
+            raise ValueError(key+"含派工或执行指令，请只保留论文内容。")
     return fields
+
+
+OPERATIONS = re.compile(
+    r"低额度复跑|仅一次派工|派工须|总控按系统|生产命令|不重写脚本|禁止修改其他项目|"
+    r"@(?:codex|claude|deepseek)(?:-\d+)?\b|(?:^|\s)python(?:\.exe)?\s+\S*\.py\b",re.I)
+
+
+def paper_prose(text):
+    """Normalize generated run narration without touching citations or formulas."""
+    text = re.sub(r"\[([^\]\n]+)\]\((https?://[^()\s]+)\)",r"\1 \2",text)
+    text = re.sub(r"\x60((?:results|figures|review|src)/[^\x60\n]+|本机运行回执|本机求解清单|id)\x60",r"\1",text)
+    text = re.sub(r"对与运行回执指纹一致的 results/q\d+_results\.csv 独立分组复算表明","按场景分组复算表明",text)
+    text = re.sub(r"题意与本轮试验设定见 review/[^。\n]+\.md。","",text)
+    text = re.sub(r"[，,]项目题源摘记见 review/[^。\n]+\.md","",text)
+    text = re.sub(r"总控只读 results/q\d+_results\.csv，","根据结果表，",text)
+    text = re.sub(r"本轮 results/q\d+_metrics\.json 及求解证据实测指标\s*","核验指标 ",text)
+    text = re.sub(r"已实跑：本机运行回执\s*与\s*本机求解清单 记录[^。，\n]*退出码 0 完成，空目录复跑指纹一致，results/q\d+_metrics\.json 记录","",text)
+    text = re.sub(r"求解证据确认[^。，\n]*退出码均为 0，","",text)
+    text = re.sub(r"，详见\s*本机运行回执、本机求解清单、results/q\d+_metrics\.json。","。",text)
+    text = re.sub(r"(?:短稿与主图|求解、独立复算及图表核验已完成，结果)供人工(?:复核|审定)。(?=\s*$)","",text)
+    return text.replace("的空目录复跑指纹一致","在独立目录中复现时指纹一致")
 
 
 def references(board, task):
@@ -128,17 +152,19 @@ def compose(board, task, state, run, chart):
         appendix += "\n"+marker(chart["name"])
     draft = dict(paper.EMPTY,title=fields["题名"],abstract=fields["摘要"],
                  keywords=fields["关键词"],symbols=fields["符号"],log="\n".join(usage),
-                 problem=state["config"]["goal"],analysis="\n".join([fields["分析"],*notes]),
+                 problem=fields.get("问题重述") or fields["题名"],analysis="\n".join([fields["分析"],*notes]),
                  assumptions=fields["假设"],methods=methods,
                  validation=fields["检验"]+"\n"+metrics,discussion=fields["局限"],
                  conclusion=fields["结论"],references="\n".join(sources),
                  appendix=appendix)
-    draft = {key:delivery_paths.clean_text(value,board.project,note=delivery_paths.QUESTION_NOTE)
+    draft = {key:delivery_paths.clean_text(value if key=="log" else paper_prose(value),board.project,note=delivery_paths.QUESTION_NOTE)
              for key,value in draft.items()}
     compiled = paper.compile_text(draft,items,library=board.knowledge)
+    compiled["problemSource"] = "summary" if fields.get("问题重述") else "title"
     if compiled["errors"]:
         raise ValueError(compiled["errors"][0])
     word = paper.word(board,compiled,items)
+    compiled["review"]["flow"] = delivery_paths.check_flow(word)
     with zipfile.ZipFile(io.BytesIO(word)) as check:
         if check.testzip() or not any(n.startswith("word/media/") for n in check.namelist()):
             raise ValueError("Word 图片或文档结构异常。")
@@ -161,6 +187,7 @@ def build(board, task):
     hashes = {key:board.digest(paths[key],True) for key in names}
     word, draft, compiled = compose(board,task,state,run,chart)
     checklist = dict(question=q,task=task["uid"],rows=run["rows"],metrics=run["metrics"],
+                     problemSource=compiled["problemSource"],
                      plot=chart["audit_note"],sha256=hashes,word_sha256=digest(word),
                      notes=compiled["issues"],team=task["team"],seed=run["seed"],
                      inputs=run["inputs"],timeout=state["config"]["timeout"],

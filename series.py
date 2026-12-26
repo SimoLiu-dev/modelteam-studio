@@ -15,6 +15,7 @@ import delivery_report as report
 import room_io
 import series_review
 import series_agents
+import series_rerun
 
 
 def snapshot(board, parent, expected):
@@ -126,17 +127,15 @@ class Series:
         if "drafts" in raw:
             contest_intake.prepare(b,plan,raw["drafts"])
         order = list(TopologicalSorter({q:v["depends"] for q,v in questions.items()}).static_order())
-        configs = {}
-        for q in order:
-            path = b.path.parent/f"programmer-{q}.json"
-            if not path.is_file() or path.is_symlink():
-                raise ValueError(q+" 请先在编程手保存单方案配置。")
-            revision = room_io.read_snapshot(path)["revision"]
-            state = delivery.configuration(b,q,revision)
-            if len(state["config"]["inputs"])+len(questions[q]["depends"])>64:
-                raise ValueError(q+" 交接后输入超过 64 份。")
-            configs[q] = dict(revision=revision,tag=state["task_id"])
+        configs = {q:series_rerun.config_stamp(b,q,questions[q]) for q in order}
         self.data.update(order=order,questions=questions,configs=configs)
+
+    def current(self,q):
+        cfg=self.data["configs"][q]
+        state=delivery.configuration(self.board,q,cfg["revision"])
+        if state["task_id"]!=cfg["tag"] or ("configHash" in cfg and series_rerun.fingerprint(state["config"])!=cfg["configHash"]):
+            raise ValueError(q+" 输入或配置已变更，请在驾驶舱预览变更。")
+        return state
 
     def check(self,q):
         task = self.task(q)
@@ -150,11 +149,17 @@ class Series:
         info = room_io.read_snapshot(path)
         if info["state"]!="待人工验收":
             raise ValueError(q+" · "+info.get("reason","交付未完成"))
+        expected=self.data.get("rerun",{}).get("retainedPackages",{}).get(q)
+        if expected and info["checksum"]!=expected:
+            raise ValueError(q+" 复用的分题包与确认时不一致，请重新核对。")
         # File hashes alone cannot detect edited goals or a revoked model handoff.
         try:
-            delivery.saved_configuration(self.board,q,self.data["configs"][q]["revision"])
+            cfg=self.data["configs"][q]
+            saved=delivery.saved_configuration(self.board,q,cfg["revision"])
+            if "configHash" in cfg and series_rerun.fingerprint(saved)!=cfg["configHash"]:
+                raise ValueError
         except (ValueError,KeyError,OSError) as exc:
-            raise ValueError(q+" 配置或模型交接已变更，请检查后重新建立整题任务。") from exc
+            raise ValueError(q+" 配置或模型交接已变更，请核对交接后在驾驶舱预览变更。") from exc
         report.result(self.board,task,True)
         return info
 
@@ -187,9 +192,8 @@ class Series:
                 if d.get("deep") and not d.get("analysis"):
                     review=b.engine.tasks.get(d.get("review"))
                     if self.interrupted(review,retry):
-                        for q,cfg in d["configs"].items():
-                            if delivery.configuration(b,q,cfg["revision"])["task_id"]!=cfg["tag"]:
-                                raise ValueError(q+" 审题附件或配置已变更，请重新建立整题任务。")
+                        for q in d["order"]:
+                            self.current(q)
                         self.resume_interrupted(review)
                         return
                     if review and review["state"] not in ("待复核","已终止"):
@@ -209,15 +213,18 @@ class Series:
                         self.save("推进中")
                         return
                     if d.get("reviewPause"):
+                        d["awaitingReview"]=True
                         self.save("已暂停","审题已完成。请核对审题意见，确认后继续求解。")
                         return
                     self.save("推进中")
                 # Reject stale material across the entire review, even when only
                 # one of several independent questions is about to start.
-                if d.get("analysis") and not d["tasks"]:
-                    for q,cfg in d["configs"].items():
-                        if delivery.configuration(b,q,cfg["revision"])["task_id"]!=cfg["tag"]:
-                            raise ValueError(q+" 审题后输入已变动，请重新建立整题任务。")
+                if d.get("analysis") and (not d["tasks"] or d.get("reviewPendingCheck")):
+                    for q in d["order"]:
+                        self.current(q)
+                    if d.pop("reviewPendingCheck",False):
+                        retry=True
+                d.pop("awaitingReview",None)
                 occupied=set()
                 waiting=[]
                 for q in d["order"]:
@@ -229,7 +236,8 @@ class Series:
                         meta=delivery.spec(task)
                         state=delivery.configuration(b,q,d["configs"][q]["revision"],meta.get("extra",()))
                         if state["task_id"]!=meta["task_id"]:
-                            raise ValueError(q+" 原回合输入或交接表已变更，请重新建立整题任务。")
+                            raise ValueError(q+" 原回合输入或交接表已变更，请在驾驶舱预览变更。")
+                        self.current(q)
                         self.resume_interrupted(task)
                         task=self.task(q)
                     if task and task["state"]=="待复核":
@@ -263,9 +271,7 @@ class Series:
                     if time.time()>=d["deadline"]:
                         raise ValueError("已截止，停止新派工。")
                     cfg=d["configs"][q]
-                    state=delivery.configuration(b,q,cfg["revision"])
-                    if state["task_id"]!=cfg["tag"]:
-                        raise ValueError(q+" 输入变动，请重新建立整题任务。")
+                    self.current(q)
                     extra=[]
                     if q not in b.contest.channels():
                         raise ValueError("请恢复频道 "+q)
@@ -427,7 +433,7 @@ class Series:
                 add("自主拆题",b.engine.tasks.get(d.get("planner")),1,position=True)
         if d.get("analysis"):
             retained.append(dict(title="深度审题意见",detail="已保存"))
-            if d.get("reviewPause") and not d["tasks"] and d["state"]=="已暂停":
+            if d.get("reviewPause") and (not d["tasks"] or d.get("awaitingReview")) and d["state"]=="已暂停":
                 add("确认审题意见",position=True)
         elif d.get("deep"):
             add("深度审题",b.engine.tasks.get(d.get("review")),members-bool(judge),position=not positions)
@@ -511,7 +517,8 @@ class Series:
         can_resume=d["state"] in ("已暂停","需处理") and bool(positions) and not warnings and not waiting_confirmation
         return dict(name=d["name"],state=d["state"],revision=d["revision"],reason=d["reason"],
                     positions=positions,retained=retained,steps=steps,turns=turns,partial=not order,
-                    warnings=list(dict.fromkeys(warnings)),canResume=can_resume)
+                    warnings=list(dict.fromkeys(warnings)),canResume=can_resume,
+                    canPreview=bool(d["order"]) and d["state"]!="推进中",rerun=d.get("rerun"))
 
 
 def install(app, series):
@@ -531,12 +538,16 @@ def install(app, series):
                 if body.get("revision")!=(d and d["revision"]):
                     raise ValueError("进度已更新，请刷新。")
                 action=body.get("action")
+                if action=="impact":
+                    return series_rerun.inspect(series)[0]
                 if action=="prepare":
                     raw=body.get("plan")
                     plan=series.validate(raw)
                     return {"revisions":contest_intake.prepare(b,plan,raw.get("drafts"))}
                 if action in ("start","autoplan"):
                     series.start(body.get("plan"),auto=action=="autoplan")
+                elif action=="rerun":
+                    series_rerun.start(series,body)
                 elif action=="revise" and d and d["state"]=="已暂停" and d.get("outline") and not d["order"]:
                     plan=body.get("plan")
                     if not isinstance(plan,dict):

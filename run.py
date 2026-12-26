@@ -105,6 +105,7 @@ def main():
         import model_room, model_board, team_roles, knowledge
         knowledge.install(app, data_dir)
         team = team_roles.current() or team_roles.LEGACY
+        registry.fixed_members = frozenset(team["members"])
         mcp_bridge.model_board = model_board.install(app, Path(modeling), data_dir, store,team)
         app.state.review_board = mcp_bridge.model_board
         mcp_bridge.model_board.knowledge = app.state.knowledge

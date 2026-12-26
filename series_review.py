@@ -3,7 +3,6 @@ import json
 import re
 import uuid
 
-import delivery
 import quality
 import team_roles
 
@@ -35,10 +34,7 @@ def dispatch(series):
         lines.append("原始题面："+d["request"]["text"])
     files={}
     for q in d["order"]:
-        cfg=d["configs"][q]
-        state=delivery.configuration(b,q,cfg["revision"])
-        if state["task_id"]!=cfg["tag"]:
-            raise ValueError(q+" 输入已变化，请重新建立任务。")
+        state=series.current(q)
         item=d["questions"][q]
         raw=state["config"]
         lines.append(json.dumps(dict(题号=q,前置=item["depends"],说明=item["title"],

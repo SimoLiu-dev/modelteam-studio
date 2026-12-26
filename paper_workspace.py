@@ -237,6 +237,13 @@ def word(board, compiled, items, profile=None, log=""):
     normal.font.name = "Times New Roman"
     normal.element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
     normal.paragraph_format.line_spacing = 1.35
+    normal.paragraph_format.widow_control = True
+    normal.paragraph_format.space_after = Pt(5)
+    for style in ("Heading 1","Heading 2","Title"):
+        doc.styles[style].paragraph_format.keep_with_next = True
+        doc.styles[style].paragraph_format.keep_together = True
+    doc.styles["Caption"].paragraph_format.keep_together = True
+    doc.styles["Caption"].paragraph_format.keep_with_next = False
     text = compiled["text"]
     if english:
         for name, size in (("Header", 12), ("Title", 18), ("Heading 1", 14), ("Caption", 12)):
@@ -249,7 +256,16 @@ def word(board, compiled, items, profile=None, log=""):
             cell.text = label
             cell.paragraphs[0].alignment = 1
     def add_paragraph(line, style=None):
+        if not english and not style and re.fullmatch(r"第 \d+ 问(?:　.*|详细图|核验指标)?|跨问数据关系",line):
+            style = "Heading 2"
         paragraph = doc.add_paragraph(style=style)
+        if style=="Heading 2":
+            paragraph.paragraph_format.space_before = Pt(7)
+            paragraph.paragraph_format.space_after = Pt(3)
+            paragraph.paragraph_format.keep_with_next = True
+        if line.strip().startswith("$$"):
+            paragraph.paragraph_format.keep_together = True
+            paragraph.alignment = 1
         for value, delimiter in paper_math.pieces(line):
             if delimiter:
                 paper_math.append(paragraph,value,delimiter)
@@ -259,6 +275,7 @@ def word(board, compiled, items, profile=None, log=""):
 
     def add_reference(line):
         paragraph = doc.add_paragraph()
+        paragraph.paragraph_format.keep_together = True
         for part in re.split(r"(https?://[^\s<>，。；]+)",line):
             if not part.startswith(("https://","http://")):
                 paragraph.add_run(part)
@@ -273,29 +290,43 @@ def word(board, compiled, items, profile=None, log=""):
             paragraph.add_run(part[len(target):])
 
     add_paragraph(text["title"],"Title").alignment = 1
-    doc.add_heading("Summary" if english else "摘要",1).alignment = 1
+    summary_heading = doc.add_heading("Summary" if english else "摘要",1)
+    summary_heading.alignment = 1
+    summary_heading.paragraph_format.keep_with_next = True
     for line in text["abstract"].splitlines():
-        add_paragraph(line)
+        if line.strip():
+            add_paragraph(line)
     add_paragraph(("Keywords: " if english else "关键词　")+text["keywords"])
-    doc.add_page_break()
     paths = board.files()
     remaining = list(compiled["figures"])
     total = 0
     for i,(field,title,_) in enumerate(SECTIONS[3:-1],1):
+        if field=="references" and not text[field].strip():
+            continue
         if english:
             title = ENGLISH[field]
             if field == "appendix" and not text[field]:
                 continue
         heading = doc.add_heading((f"{i}　" if field not in ("references","appendix") else "")+title,1)
-        if field == "appendix":
+        if i==1 or field == "appendix":
             heading.paragraph_format.page_break_before = True
-        for line_number,line in enumerate(text[field].splitlines()):
+        heading.paragraph_format.keep_with_next = True
+        lines = text[field].splitlines()
+        for line_number,line in enumerate(lines):
+            if not line.strip():
+                continue
             attached = [key for key in remaining if compiled["figure_placements"][key]==(field,line_number)]
             if field=="references":
                 add_reference(line)
             elif not (len(attached)==1 and line.strip()==compiled["figure_labels"][attached[0]]):
                 paragraph = add_paragraph(line)
-                if attached:
+                if field=="appendix" and re.match(r"^[\w.-]+ = ",line):
+                    paragraph.paragraph_format.space_after = Pt(2)
+                    paragraph.paragraph_format.line_spacing = 1.1
+                    paragraph.paragraph_format.keep_together = True
+                    for run in paragraph.runs:
+                        run.font.size = Pt(10.5)
+                if attached or (line_number+1<len(lines) and lines[line_number+1].strip().startswith("$$")):
                     paragraph.paragraph_format.keep_with_next = True
             for key in attached:
                 label = compiled["figure_labels"][key]
@@ -313,14 +344,14 @@ def word(board, compiled, items, profile=None, log=""):
                     shape.width = int(shape.width * Cm(19) / shape.height)
                     shape.height = Cm(19)
                 doc.paragraphs[-1].alignment = 1
+                doc.paragraphs[-1].paragraph_format.line_spacing = 1.0
                 doc.paragraphs[-1].paragraph_format.keep_with_next = True
                 doc.add_paragraph(label+"　"+item["text"],style="Caption").alignment = 1
                 remaining.remove(key)
     if remaining:
         raise ValueError("图片请在正文段落中首次引用")
     if english and profile["ai"] == "yes":
-        doc.add_page_break()
-        doc.add_heading(mcm.AI_TITLE,1)
+        doc.add_heading(mcm.AI_TITLE,1).paragraph_format.page_break_before = True
         for line in log.strip().splitlines():
             doc.add_paragraph(line)
     stream = io.BytesIO()

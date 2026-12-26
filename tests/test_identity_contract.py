@@ -46,6 +46,33 @@ def auth_ctx(token: str) -> Context:
 
 
 class RuntimeRegistryTests(unittest.TestCase):
+    def test_fixed_seats_discard_legacy_redirects_on_fresh_registration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp,"renames.json").write_text(json.dumps({"codex-3":"codex","codex-1":"codex"}))
+            registry = RuntimeRegistry(data_dir=tmp)
+            registry.seed({"codex": {"label":"Codex"}})
+            registry.fixed_members = frozenset(["codex-1","codex-2","codex-3"])
+            for _ in range(3):
+                registry.register("codex")
+            for seat in registry.fixed_members:
+                self.assertEqual(registry.resolve_name(seat),seat)
+            self.assertEqual(registry.resolve_name("codex"),"codex-1")
+
+    def test_last_modeling_judge_keeps_its_seat_when_peers_disconnect(self):
+        for fixed in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                registry = RuntimeRegistry(data_dir=tmp)
+                registry.seed({"codex": {"label": "Codex"}})
+                if fixed:
+                    registry.fixed_members = frozenset(["codex-1","codex-2","codex-3"])
+                for _ in range(3):
+                    judge = registry.register("codex")
+                for name in ("codex-1","codex-2"):
+                    registry.deregister(name,reclaimable=True)
+                remaining = registry.resolve_token(judge["token"])
+                self.assertEqual(remaining["name"],"codex-3" if fixed else "codex")
+                self.assertEqual(remaining["slot"],3 if fixed else 1)
+
     def test_registers_active_instances_and_resolves_current_name_from_token(self):
         with tempfile.TemporaryDirectory() as tmp:
             registry = RuntimeRegistry(data_dir=tmp)

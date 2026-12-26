@@ -46,6 +46,12 @@ class DeliveryTests(unittest.TestCase):
         mock.start()
         self.addCleanup(mock.stop)
 
+    def test_summary_problem_is_separate_from_operator_instructions(self):
+        summary="".join("【"+h+"】正文" for h in delivery.HEADINGS)
+        self.assertEqual(report.sections(summary+"【问题重述】求最佳调度。")["问题重述"],"求最佳调度。")
+        with self.assertRaisesRegex(ValueError,"派工"):
+            report.sections(summary+"【问题重述】仅一次派工")
+
     def test_guards(self):
         with self.assertRaisesRegex(ValueError,"配置已更新"):
             delivery.launch(self.board,"q1",0)
@@ -109,6 +115,8 @@ class DeliveryTests(unittest.TestCase):
         report.assemble(b,task)
         status=report.result(b,task)
         self.assertEqual(status["state"],"待人工验收",status)
+        self.assertEqual(status["draft"]["problem"],"正文")
+        self.assertEqual(status["report"]["problemSource"],"title")
         self.assertFalse((self.base/"manuscript.json").exists())
         with zipfile.ZipFile(io.BytesIO(report.result(b,task,True).body)) as z:
             self.assertNotIn("inputs/value.txt",z.namelist())

@@ -99,6 +99,39 @@ def verify_text(data, name):
         raise ValueError("交付文件含本机绝对路径，请改为相对路径后重新交付 · "+name)
 
 
+def check_flow(data):
+    """Verify pagination constraints in new managed drafts, without guessing page numbers."""
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    m = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+    with zipfile.ZipFile(io.BytesIO(data)) as doc:
+        body = ElementTree.fromstring(doc.read("word/document.xml")).find(w+"body")
+    paragraphs = body.findall(w+"p")
+    counts = dict(headings=0, captions=0, displays=0)
+    def enabled(p, key):
+        prop = p.find(w+"pPr/"+w+key)
+        return prop is not None and prop.get(w+"val","1") not in ("false","0","off")
+    def style(p):
+        node = p.find(w+"pPr/"+w+"pStyle")
+        return node.get(w+"val") if node is not None else ""
+    for i,p in enumerate(paragraphs):
+        following = paragraphs[i+1] if i+1<len(paragraphs) else None
+        if style(p) in ("Heading1","Heading2"):
+            if (following is None or not enabled(p,"keepNext") or enabled(following,"pageBreakBefore")
+                    or not ("".join(following.itertext()).strip() or following.find(".//"+w+"drawing") is not None)):
+                raise ValueError("章节标题缺少后续内容或分页保护")
+            counts["headings"] += 1
+        if p.find(".//"+w+"drawing") is not None:
+            if (following is None or not enabled(p,"keepNext") or style(following)!="Caption"
+                    or enabled(following,"pageBreakBefore")):
+                raise ValueError("插图与图注缺少同页保护")
+            counts["captions"] += 1
+        if p.find(m+"oMathPara") is not None:
+            if not enabled(p,"keepLines"):
+                raise ValueError("独立公式缺少分页保护")
+            counts["displays"] += 1
+    return counts
+
+
 def check_document(data, name):
     with zipfile.ZipFile(io.BytesIO(data)) as doc:
         for entry in doc.infolist():

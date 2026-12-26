@@ -44,6 +44,7 @@ class RuntimeRegistry:
         self._reclaimable: dict[str, Instance] = {}  # name → deregistered Instance, recoverable on reconnect
         self._on_change_cbs: list = []
         self._data_dir = Path(data_dir)
+        self.fixed_members = frozenset()
         self._load_renames()
         self._load_instances()
 
@@ -218,6 +219,8 @@ class RuntimeRegistry:
                     slot1.label = f"{base_cfg.get('label', base.capitalize())} 1"
                     # Color stays the same (slot 1 = base color)
                     self._instances[new_s1_name] = slot1
+                    if new_s1_name in self.fixed_members:
+                        self._renames.pop(new_s1_name, None)
                     self._renames[base] = new_s1_name
                     renamed_slot1 = {"old": base, "new": new_s1_name}
 
@@ -238,6 +241,9 @@ class RuntimeRegistry:
             state = "active"
             inst = Instance(name=name, base=base, slot=slot, label=lbl, color=color, state=state)
             self._instances[name] = inst
+            if name in self.fixed_members:
+                # Older rooms may still redirect this seat to the last survivor.
+                self._renames.pop(name, None)
             # Fresh registration (plus any slot-1 rename above) supersedes reclaimable
             # identities sharing those names/(base, slot) coordinates — including custom
             # aliases that don't match `name`. Enforces fresh-wins by coordinate, not name.
@@ -280,7 +286,8 @@ class RuntimeRegistry:
             # If family drops to 1 instance with a numbered name, rename back to base
             renamed_back = None
             family = [i for i in self._instances.values() if i.base == base]
-            if len(family) == 1:
+            # A modeling seat can still owe a response under its numbered name.
+            if len(family) == 1 and family[0].name not in self.fixed_members:
                 remaining = family[0]
                 r_base, r_slot = self._parse_name(remaining.name)
                 if r_base == base and remaining.name != base:

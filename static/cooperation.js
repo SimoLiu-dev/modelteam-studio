@@ -154,8 +154,57 @@
         }
         return actions.filter(a=>a.kind==='risk').length;
     }
+    let impact=null;
+    const questionNames=items=>items.map(q=>({review:'深度审题',judgeTask:'独立评审'}[q]||'第 '+q.slice(1)+' 问')).join('、');
+    function renderImpact(section,plan){
+        const panel=add(section,'div','','co-impact');
+        panel.setAttribute('role','region');
+        panel.setAttribute('aria-label','变更影响');
+        const head=add(panel,'div','','co-recovery-head');
+        add(head,'b',plan.rerun.length?'重跑 '+plan.rerun.length+' 问 · 预计 '+plan.turns+' 个模型回合':'未发现需要重跑的变更');
+        const close=add(head,'button','收起预览','co-link');
+        close.onclick=()=>{impact=null;panel.remove();section.querySelector('.co-preview').focus();};
+        if(!plan.rerun.length){
+            add(panel,'p','本次只做了本地核对，没有唤醒智能体。');
+            return;
+        }
+        const list=add(panel,'ul','');
+        for(const q of plan.rerun)add(list,'li',questionNames([q])+' · '+plan.reasons[q]);
+        if(plan.retained.length)add(panel,'p','保留已核验成果 · '+questionNames(plan.retained));
+        if(plan.pending.length)add(panel,'p','继续未完成任务 · '+questionNames(plan.pending));
+        const stages=[plan.review?'重新深度审题':'',plan.judge?'重新独立评审':'','合稿打包'].filter(Boolean);
+        add(panel,'p',stages.join(' · ')+'。估算不含重试及额外返工。');
+        const stopped=plan.interrupted.length?'将终止重启前已中断的回合（'+questionNames(plan.interrupted)+'）。':'';
+        if(stopped)add(panel,'p',stopped,'co-recovery-warning');
+        let deadline;
+        if(plan.deadline*1000<=Date.now()){
+            const label=add(panel,'label','原计划已截止，请设置新的截止时间');
+            deadline=add(label,'input','');
+            deadline.type='datetime-local';
+            deadline.required=true;
+            deadline.oninput=()=>deadline.setCustomValidity('');
+            deadline.onchange=()=>panel.scrollIntoView({block:'nearest'});
+        }
+        const start=add(panel,'button','按变更重跑','co-recovery-primary');
+        start.onclick=async()=>{
+            const body={action:'rerun',revision:plan.revision,token:plan.token};
+            if(deadline){
+                body.deadline=Math.floor(new Date(deadline.value).getTime()/1000);
+                if(body.deadline<=Date.now()/1000)deadline.setCustomValidity('请设置将来的截止时间');
+                if(!deadline.reportValidity())return;
+            }
+            const message='重新执行'+questionNames(plan.rerun)+'，'+(plan.pending.length?'继续未完成任务，':'')+
+                '预计 '+plan.turns+' 个模型回合。'+stopped+'将唤醒智能体、执行代码并覆盖相关同名产物，请确认项目可信且已备份。';
+            if(await window.mtConfirm(message,{title:'按变更范围重跑',confirmLabel:'确认重跑'})){
+                start.disabled=true;
+                await refresh(body,'/api/series');
+                start.disabled=false;
+            }
+        };
+    }
     function recovery(data){
         const section=$('recovery');
+        if(!data?.canPreview||impact?.revision!==data.revision)impact=null;
         section.hidden=!data;
         if(!data){section.replaceChildren();return;}
         const expanded=section.querySelector('details')?.open;
@@ -165,6 +214,11 @@
         add(title,'h3','竞赛续跑');
         chip(title,data.state,data.state==='待人工验收'?'ok':'');
         add(heading,'p',data.name);
+        if(data.rerun){
+            const reused=data.rerun.retained.length?' · 复用'+questionNames(data.rerun.retained):'';
+            const extra=data.rerun.judgeRerun?.length?' · 评委追加'+questionNames(data.rerun.judgeRerun):'';
+            add(section,'p','本轮重跑'+questionNames(data.rerun.rerun)+reused+extra,'co-recovery-reason');
+        }
         if(data.reason&&['已暂停','需处理'].includes(data.state))add(section,'p',data.reason,'co-recovery-reason');
 
         const estimate=data.partial?'已知步骤约 '+data.turns+' 回合':'预计 '+data.turns+' 个模型回合';
@@ -192,6 +246,17 @@
                 await refresh({action:'resume',revision:data.revision},'/api/series');
             }
         };
+        if(data.canPreview){
+            const preview=add(footer,'button',impact?'重新预览':'预览变更','co-preview');
+            preview.onclick=async()=>{
+                preview.disabled=true;
+                preview.textContent='正在核对文件…';
+                await refresh({action:'impact',revision:data.revision},'/api/series');
+                preview.disabled=false;
+                preview.textContent=impact?'重新预览':'预览变更';
+            };
+            if(impact)renderImpact(section,impact);
+        }
         if(data.retained.length||data.steps.length){
             const details=add(section,'details','');
             details.open=!!expanded;
@@ -352,17 +417,28 @@
         try{
             let message='';
             if (body){
+                if(body.action==='impact'||body.action==='rerun')impact=null;
                 const res=await fetch(path,{headers,method:'POST',body:JSON.stringify(body)});
                 if(!res.ok)message=(await res.json()).detail||'操作失败';
                 else if(path==='/api/series'){
                     const result=await res.json();
-                    if(result.state==='需处理')message=result.reason;
+                    if(body.action==='impact')impact=result;
+                    else if(result.state==='需处理')message=result.reason;
                 }
                 else if(body.action==='limits') $('budget').open=false;
             }
             const res=await fetch('/api/cooperation',{headers,cache:'no-store'});
             if(!res.ok)throw Error('请重新启动新版房间');
             render(await res.json());
+            if(body?.action==='impact'&&impact){
+                const panel=$('recovery').querySelector('.co-impact');
+                panel.querySelector('button').focus({preventScroll:true});
+                panel.scrollIntoView({block:'nearest'});
+            }
+            if(message&&path==='/api/series'){
+                add($('recovery'),'p',message,'co-recovery-warning').setAttribute('role','alert');
+                window.mtToast?.(message);
+            }
             $('sync').textContent=message||'更新于 '+new Date().toLocaleTimeString();
         }catch(e){$('sync').textContent=String(e.message)}
         finally{busy=false;}
@@ -375,5 +451,5 @@
     open.onclick=()=>{box.showModal();box.querySelector('.co-body').scrollTop=0;refresh()};
     $('close').onclick=()=>box.close();
     $('refresh').onclick=()=>refresh();
-    setInterval(()=>{if(box.open&&!document.hidden&&!box.querySelector('article button:focus,article select:focus,#co-next button:focus,#co-matrix button:focus,#co-recovery :is(button,summary):focus'))refresh()},5000);
+    setInterval(()=>{if(box.open&&!document.hidden&&!document.querySelector('#mt-confirm[open]')&&!box.querySelector('article button:focus,article select:focus,#co-next button:focus,#co-matrix button:focus,#co-recovery :is(button,summary,input):focus'))refresh()},5000);
 })();

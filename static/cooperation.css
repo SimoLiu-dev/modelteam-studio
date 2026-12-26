@@ -44,8 +44,16 @@
 #co-room .co-recovery-grid dd {margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
 #co-room .co-recovery-warning {color:var(--warning);font-size:13px;margin:4px 0}
 #co-room .co-recovery-footer button {margin-left:auto;font-size:13px}
-#co-room .co-recovery-footer .co-recovery-primary {color:var(--text-on-accent);background:var(--accent);border-color:var(--accent)}
-#co-room .co-recovery-footer .co-recovery-primary:hover {opacity:.85}
+#co-room .co-recovery-footer button+button {margin-left:0}
+#co-room #co-recovery .co-recovery-primary {color:var(--text-on-accent);background:var(--accent);border-color:var(--accent)}
+#co-room #co-recovery .co-recovery-primary:hover {opacity:.85}
+#co-room .co-impact {margin-top:12px;padding:12px 14px;background:var(--bg-subtle);border-radius:10px;overflow-wrap:anywhere;font-size:13px}
+#co-room .co-impact .co-recovery-head {justify-content:space-between}
+#co-room .co-impact ul {margin:6px 0;padding-left:1.5em}
+#co-room .co-impact p {margin:4px 0;color:var(--text-muted)}
+#co-room .co-impact .co-recovery-warning {color:var(--warning)}
+#co-room .co-impact input {display:block;width:100%;max-width:18rem;box-sizing:border-box;min-width:0}
+#co-room .co-impact .co-recovery-primary {margin-top:8px}
 #co-recovery details {margin-top:8px;font-size:13px}
 #co-room .co-recovery-lists {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin-top:6px}
 #co-room .co-recovery-lists :is(ol,ul) {margin:4px 0 0;padding-left:1.5em;color:var(--text-muted);overflow-wrap:anywhere}
