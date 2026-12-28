@@ -194,6 +194,11 @@ test('programmer: code workspace, experiment modes, and preflight', async ({ pag
         }
         await tapAfterScrolling(lab.getByText('预览实验计划'));
         await expect(lab.getByText('自主科研（最多 2 回合）')).toBeVisible();
+        await lab.getByLabel('指标设计').selectOption('1');
+        await expect(lab).toContainText('受限 Python');
+        if(mode==='monte-carlo')await expect(lab.getByText('自主科研（最多 2 回合）')).toBeDisabled();
+        else await expect(lab.getByText('自主科研（最多 2 回合）')).toBeEnabled();
+        await lab.getByLabel('指标设计').selectOption('0');
         if(mode==='monte-carlo')await expect(lab).toContainText('基准 / 调度');
         await lab.getByLabel('自动补充复评上限').selectOption('2');
         await expect(lab.getByText('自主科研（最多 4 回合）')).toBeVisible();
@@ -205,6 +210,16 @@ test('programmer: code workspace, experiment modes, and preflight', async ({ pag
         if(mode==='monte-carlo')await expect(lab).toContainText('区间下界');
         await expect(lab).not.toContainText('undefined');
         await expectNoHorizontalOverflow(page,overflowScopes);
+        if(mode==='monte-carlo' && process.env.MODELTEAM_TEST_RESEARCH==='1'){
+            await tapAfterScrolling(lab.getByText('生成科研图并联动论文'));
+            await expect(lab).toContainText('已生成图表及论文证据',{timeout:15000});
+            await tapAfterScrolling(lab.getByRole('button',{name:'实验历史',exact:true}));
+            await tapAfterScrolling(lab.getByText('锁定当前论文版本'));
+            await expect(lab).toContainText('论文已锁定');
+            await tapAfterScrolling(lab.getByText('解除论文锁定'));
+            await expect(lab).toContainText('锁定当前论文版本');
+            await expectNoHorizontalOverflow(page,'#pg, #pg-research, #pg-research > div');
+        }
     }
     await tapAfterScrolling(lab.locator('summary').first());
     await expectInViewport(preflight);
@@ -323,6 +338,24 @@ test('paper: focus writing, section navigation, preview, and saved draft', async
         await expectNoHorizontalOverflow(page,overflowScopes);
         await tapAfterScrolling(save);
     }
+});
+
+test('dashboard: shared project budget saves zero and clears a limit', async ({page})=>{
+    await tapAfterScrolling(page.getByRole('button',{name:'项目驾驶舱',exact:true}));
+    const label=page.locator('#co-quota-label');
+    await expect(label).toContainText('已用');
+    await tapAfterScrolling(label);
+    const cap=page.getByLabel('项目总上限');
+    const save=page.getByRole('button',{name:'保存项目额度'});
+    await cap.fill('0');
+    await tapAfterScrolling(save);
+    await expect(label).toContainText('剩余 0 回合');
+    await tapAfterScrolling(label);
+    await expect(cap).toHaveValue('0');
+    await expectNoHorizontalOverflow(page,'#co-room,#co-project-budget,#co-quota-form');
+    await cap.fill('');
+    await tapAfterScrolling(save);
+    await expect(label).not.toContainText('剩余');
 });
 
 test('dashboard: preview affected questions and confirm only the checked round', async ({ page }, testInfo) => {

@@ -251,7 +251,7 @@ class Research(unittest.TestCase):
         self.assertEqual(len(self.board.engine.tasks),1)
         self.assertNotIn("report",state)
 
-    def start_continuous_team(self,auto=2,local=4,unstructured=False):
+    def start_continuous_team(self,auto=2,local=4,unstructured=False,design=False):
         from model_board import install as install_board
         from store import MessageStore
         import team_roles
@@ -267,8 +267,10 @@ class Research(unittest.TestCase):
         params=dict(options=opts,token=plan["token"],modelBudget=2,supplementBudget=local)
         for invalid in (-1,True,4):
             self.assertEqual(self.call("team-start",autoBudget=invalid,**params).status_code,400)
-        state=self.call("team-start",autoBudget=auto,**params).json()
+        state=self.call("team-start",autoBudget=auto,design=design,**params).json()
         self.assertEqual(state["modelBudget"],2+auto)
+        if design:
+            return state
         if unstructured:
             return self.reply_research("plan",dict(hypothesis="方案 B 的成本在全部水平更高",claim="higher",
                       criterion="逐水平核对均值差和范围下界",limitation="场景数量不足以代表总体"))
@@ -289,6 +291,105 @@ class Research(unittest.TestCase):
     def ask_bootstrap(self,role,draws):
         return self.reply_research(role,dict(decision="补充",note="用配对重采样检查区间端点是否稳定",
                                   supplement=dict(kind="bootstrap",draws=draws)))
+
+    def design_proposal(self):
+        return dict(hypothesis="在给定的成本系数下方案 B 的加权成本始终更高",
+                    criterion="两个端点的均值、删一和重采样下界都要大于零",
+                    claim="higher",requireCI=True,limitation="线性成本模型只作场景检验",
+                    rules=[dict(start=.5,end=2,op=">",threshold=0)],
+                    labels=dict(parameter="费用系数",outcome="情景成本",unit="元"),
+                    program=dict(code="weighted = x * z\nresult = weighted + col('load')",
+                        method="固定原负荷，以系数缩放成本并加入固定费用",
+                        tests=[dict(x=2,z=.5,cols={"load":1},expected=2),dict(x=4,z=2,cols={"load":1},expected=9)],
+                        sweep=dict(baseline=1,levels=[.5,1,2])))
+
+    def test_design_sweep_review_and_offline_replay(self):
+        from solver import ENV
+        if not ENV.is_file():
+            self.skipTest("local plotting environment unavailable")
+        self.start_continuous_team(auto=1,design=True)
+        state=self.reply_research("plan",self.design_proposal())
+        self.assertEqual(state["phase"],"复核",state.get("reason"))
+        report=state["report"]
+        self.assertEqual([report["results"][j]["delta"] for j in report["jobs"]],[1.25,2.5,5])
+        self.assertIn("模拟",report["detail"])
+        self.assertEqual(self.ask_bootstrap("review",500)["phase"],"复评")
+        finished=self.reply_research("final",dict(decision="通过",note="指标定义符合假设，推演范围仅限三个模拟水平"))
+        self.assertEqual(finished["phase"],"已完成",finished.get("reason"))
+        self.assertEqual(self.board.engine.usage()["used"],3)
+        receipt=finished["publication"]
+        self.assertIn("情景模拟",research_artifacts.manuscript_evidence(self.board,receipt)["summary"])
+        reopened=self.call("history-open",version=receipt["version"])
+        self.assertEqual(reopened.status_code,200,reopened.text)
+        self.assertEqual(reopened.json()["report"]["options"]["program"],self.design_proposal()["program"])
+        self.assertEqual(self.call("team-audit",id=finished["id"],version=receipt["version"]).status_code,200)
+
+    def test_invalid_design_stops_before_reviewer(self):
+        self.start_continuous_team(design=True)
+        proposal=self.design_proposal()
+        proposal["program"]["tests"][0]["expected"]=7
+        state=self.reply_research("plan",proposal)
+        self.assertEqual(state["phase"],"阻塞")
+        self.assertIn("自测",state["reason"])
+        self.assertEqual(self.board.engine.usage()["used"],1)
+        self.assertEqual(len(self.board.engine.tasks),1)
+
+    def test_quota_resume_reuses_simulation_and_does_not_duplicate_review(self):
+        self.start_continuous_team(design=True,auto=1)
+        e=self.board.engine
+        settings=dict(total=2,revision=0,seats=dict.fromkeys(e.team["members"]))
+        e.set_quota(settings)
+        self.reply_research("plan",self.design_proposal())
+        waiting=self.ask_bootstrap("review",500)
+        self.assertEqual(waiting["phase"],"需处理")
+        self.assertIn("项目剩余",waiting["reason"])
+        self.assertEqual(self.call(options=waiting["plan"]["options"]).json()["remainingTurns"],0)
+        self.assertEqual(self.call("team-resume").json()["tasks"],waiting["tasks"])
+        e.set_quota(dict(settings,total=3,revision=1))
+        resumed=self.call("team-resume").json()
+        self.assertEqual(resumed["phase"],"复评")
+        self.assertEqual(resumed["supplement"],waiting["supplement"])
+        self.assertEqual(len(e.tasks),3)
+        self.assertEqual(e.usage()["used"],2)
+
+    def test_metric_code_limits_and_recompute(self):
+        program=dict(code="a = abs(x)\nresult = sqrt(a) if a > 1 else x",
+                     method="大值开方，小值保留",tests=[dict(x=1,cols={},expected=1),dict(x=-4,cols={},expected=2)])
+        opts=dict(self.continuous_data(),program=program,labels=dict(outcome="变换成本"))
+        result=self.execute(options=opts)
+        self.assertEqual(research.recompute(self.file.read_bytes(),result),result["results"])
+        for code in ("import os\nresult=x","result = x.__class__","result = x if x>0 else open('f')",
+                     "result = col('method') + x","result = x/0","result = 10**1000000+x",
+                     "result = [x]*10000","result = x\nresult = x","result = 0","result = "+"x+"*70+"x"):
+            self.assertEqual(self.call(options=dict(opts,program=dict(program,code=code))).status_code,400,code)
+
+    def test_version_pin_switch_compare_and_changed_assets(self):
+        from solver import ENV
+        if not ENV.is_file():
+            self.skipTest("local plotting environment unavailable")
+        for name in ("results","figures","paper"):
+            (self.root/name).mkdir()
+        opts=self.continuous_data()
+        def publish(o):
+            data=self.execute(options=o)
+            return self.call("publish",options=o,source=data["source"],sha256=data["sha256"]).json()
+        a=publish(opts)["version"]
+        self.assertEqual(self.call("history-pin",version=a,active=a,pin=None).json()["pin"],a)
+        second=publish(dict(opts,mode="monte-carlo",draws=500,seed=19))
+        b=second["version"]
+        self.assertTrue(second["archived"])
+        data=self.call("history").json()
+        self.assertEqual((data["active"],len(data["versions"])),(a,2))
+        self.assertEqual(self.call("history-select",version=b,active=a,pin=a).status_code,400)
+        rows=self.call("history-compare",version=a,other=b).json()["rows"]
+        self.assertEqual(rows[0]["cells"][0]["delta"],rows[0]["cells"][1]["delta"])
+        self.assertEqual(self.call("history-unpin",version=a,active=a,pin=a).status_code,200)
+        self.assertEqual(self.call("history-select",version=b,active=a,pin=None).json()["active"],b)
+        self.assertEqual(self.call("history-select",version=a,active=a,pin=None).status_code,400)
+        self.assertEqual(self.call("history-select",version=a,active=b,pin=None).json()["active"],a)
+        (self.root/second["files"]["figure"]).write_bytes(b"modified")
+        self.assertEqual(self.call("history-select",version=b,active=a,pin=None).status_code,400)
+        self.assertEqual(self.call("history").json()["active"],a)
 
     def test_auto_rounds_keep_negative_findings_and_replay_history(self):
         from solver import ENV

@@ -99,10 +99,11 @@
 #co-room .co-seat {display:grid;grid-template-columns:1fr auto;gap:4px;border-bottom:1px solid var(--border);padding:12px 0}
 #co-room .co-seat small {grid-column:1/-1}
 #co-room aside p {font-size:13px;margin-top:14px}
-#co-budget {margin-top:18px}
-#co-budget label {display:flex;align-items:center;justify-content:space-between;margin:12px 0}
-#co-budget input {max-width:76px}
-#co-budget button {color:white;background:var(--accent)}
+#co-room :is(#co-budget,#co-project-budget) {margin-top:18px}
+#co-room :is(#co-budget,#co-project-budget) label {display:flex;align-items:center;justify-content:space-between;margin:12px 0}
+#co-room :is(#co-budget,#co-project-budget) input {max-width:76px}
+#co-budget button,#co-quota-form button:first-of-type {color:white;background:var(--accent)}
+#co-quota-form button {margin:0 4px 6px 0}
 @media(max-width:960px){
     #model-panel:has(#co-open) {grid-template-columns:repeat(5,minmax(0,1fr))}
     #model-panel:has(#co-open)>button::before {display:none}

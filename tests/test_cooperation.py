@@ -38,6 +38,56 @@ class CooperationTests(unittest.TestCase):
         self.assertIn("检验均值", e.claim(name, key)["prompt"])
         return e.post(name, ch, key, text)
 
+    def test_room_quota_survives_restart_and_preserves_used_counts(self):
+        e=self.engine()
+        settings=dict(total=2,seats={"codex-1":1,"codex-2":None},revision=0)
+        e.set_quota(settings)
+        self.start(e)
+        self.send(e,"codex-1","@codex-2 独立计算")
+        self.send(e,"codex-2","结果 7")
+        self.assertIsNone(e.claim("codex-1",self.take("codex-1")))
+        self.assertEqual(e.usage()["used"],2)
+        e=self.engine()
+        self.assertEqual(e.usage()["remaining"],0)
+        with self.assertRaises(ValueError):
+            e.set_quota(settings)
+        for cap in (False,-1,10001,2.5):
+            with self.assertRaises(ValueError):
+                e.set_quota(dict(settings,revision=1,total=cap))
+        e.set_quota(dict(settings,revision=1,total=5))
+        self.assertEqual(e.usage()["remaining"],3)
+        with self.assertRaisesRegex(ValueError,"codex-1"):
+            e.check_quota("codex-1")
+        e.set_quota(dict(settings,revision=2,reset=True))
+        self.assertEqual(e.usage()["used"],0)
+        self.assertEqual(next(iter(e.tasks.values()))["used"],2)
+
+    def test_room_last_claim_concurrency(self):
+        from concurrent.futures import ThreadPoolExecutor
+        e=self.engine()
+        e.set_quota(dict(total=1,seats=dict.fromkeys(e.team["members"]),revision=0))
+        for q in ("q1","q2"):
+            self.start(e,q)
+        keys=[self.take("codex-1") for i in range(2)]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            claimed=list(pool.map(lambda k:e.claim("codex-1",k),keys))
+        self.assertEqual(sum(bool(x) for x in claimed),1)
+        self.assertEqual(e.usage()["remaining"],0)
+        self.assertEqual(sum(t["used"] for t in e.tasks.values()),1)
+
+    def test_direct_and_managed_turns_share_one_meter(self):
+        e=self.engine()
+        e.set_quota(dict(total=2,seats={"codex-1":1,"codex-2":None},revision=0))
+        e.direct_claim("codex-1")
+        e=self.engine()
+        with self.assertRaisesRegex(ValueError,"codex-1"):
+            e.direct_claim("codex-1")
+        e.direct_claim("editor-gpt")
+        self.assertEqual(e.usage()["counts"],{"codex-1":1,"editor-gpt":1})
+        self.start(e)
+        self.assertIsNone(e.claim("codex-1",self.take("codex-1")))
+        self.assertEqual(e.usage()["remaining"],0)
+
     def test_two_seat_persistence_and_human_review(self):
         e = self.engine()
         self.assertIsNone(e.start("user","@codex-1 普通聊天","q1"))

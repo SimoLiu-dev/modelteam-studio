@@ -5,6 +5,7 @@
 #pg #pg-research textarea { resize:vertical; }
 #pg #pg-research :is(label,button,details,small) { display:block; margin-top:9px; }
 #pg #pg-research button { white-space:normal; }
+#pg #pg-research pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; background:var(--accent-soft); border-radius:8px; }
 #pg .primary { background:var(--accent); color:var(--text-on-accent); border-color:var(--accent); }
 #pg { width:min(960px,94vw); max-height:90dvh; padding:0; color:var(--text-muted); background:var(--bg-header); border:1px solid var(--border-strong); border-radius:var(--mt-radius-dialog); font:14px/1.55 var(--ui-font); }
 #pg[open] { display:flex; flex-direction:column; margin:auto; }

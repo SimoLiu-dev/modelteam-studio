@@ -91,6 +91,20 @@ class TestCodeWorkspace(unittest.TestCase):
             reply = local.post("/api/code/gpt",json={"action":"ask","question":"Q"})
             self.assertEqual(reply.json()["answer"],"ok")
 
+    def test_room_quota_stops_gpt_before_model_call(self):
+        from cooperation import Engine
+        from store import MessageStore
+        self.board.store=MessageStore(self.root/"messages.jsonl")
+        e=self.board.engine=Engine(self.board)
+        e.set_quota(dict(total=1,seats=dict.fromkeys(e.team["members"]),revision=0))
+        app=FastAPI()
+        ide.install(app,self.board)
+        local=TestClient(app,client=("127.0.0.1",12345))
+        with patch.object(ide,"suggest",return_value={"answer":"ok","code":""}) as suggest:
+            for status in (200,429):
+                self.assertEqual(local.post("/api/code/gpt",json={"action":"ask","question":"test"}).status_code,status)
+            self.assertEqual(suggest.call_count,1)
+
     @patch.object(ide.shutil, "which", return_value="codex")
     def test_gpt_isolation(self, _):
         def run(cmd, **options):

@@ -179,6 +179,9 @@ def complete_solver_turns(page, data, team, http):
         return json.load(urllib.request.urlopen(req, timeout=10))
 
     tokens={name:post("register",dict(base=team_roles.provider(name)))["token"] for name in team["members"]}
+    # Exercise the exact quota handshake used for unmanaged chat and review wakes.
+    import cooperation
+    assert not cooperation.direct_quota(urllib.parse.urlsplit(page).port,tokens[team["leader"]])
     import knowledge
     import asyncio
     from mcp import ClientSession

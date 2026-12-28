@@ -608,6 +608,13 @@ def _queue_watcher(get_identity_fn, inject_fn, *, native=False, is_multi_instanc
                                  lambda job: inject_fn(clean,channel,[dict(first,assignment=job)]))
                         room_io.finish(queue_file,lines)
                         continue
+                    if os.environ.get("AGENTCHATTR_MODEL_PROJECT"):
+                        from cooperation import direct_quota
+                        reason=direct_quota(server_port,get_token_fn())
+                        if reason:
+                            room_io.finish(queue_file,lines,reason)
+                            print(reason,flush=True)
+                            continue
                     try:
                         if native:
                             reason = inject_fn(clean, channel, [json.loads(line) for line in lines])

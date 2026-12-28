@@ -156,6 +156,11 @@ def install(app, board):
             if not slot.acquire(blocking=False):
                 raise HTTPException(429, "本房间有 GPT 请求正在处理，请稍后再试。")
             try:
+                if getattr(board,"engine",None):
+                    try:
+                        board.engine.direct_claim("editor-gpt")
+                    except ValueError as exc:
+                        raise HTTPException(429,str(exc)) from exc
                 return suggest(message)
             finally:
                 slot.release()

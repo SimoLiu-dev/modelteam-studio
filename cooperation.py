@@ -124,6 +124,9 @@ class Engine:
         settings = self.folder/"limits.json"
         if settings.exists():
             self.limits.update(room_io.read_snapshot(settings))
+        self.quota_file=self.folder/"project-quota.json"
+        self.quota=(room_io.read_snapshot(self.quota_file) if self.quota_file.exists()
+                    else dict(epoch="initial",revision=0,total=None,seats={}))
         for path in self.folder.glob("task-*.json"):
             task = room_io.read_snapshot(path)
             self.tasks[task["uid"]] = task
@@ -163,6 +166,54 @@ class Engine:
         with self.lock:
             room_io.atomic(self.folder/"limits.json",json.dumps(limits))
             self.limits = dict(limits)
+
+    def usage(self):
+        # Claims and their meter share one atomic task snapshot, also on retries.
+        with self.lock:
+            counts=dict(self.quota.get("direct",{}))
+            for task in self.tasks.values():
+                meter=task.get("meter",{})
+                if meter.get("epoch")==self.quota["epoch"]:
+                    for name,n in meter["counts"].items():
+                        counts[name]=counts.get(name,0)+n
+            used=sum(counts.values())
+            cap=self.quota["total"]
+            return dict(**self.quota,counts=counts,used=used,remaining=None if cap is None else max(0,cap-used))
+
+    def set_quota(self,body):
+        with self.lock:
+            if type(body.get("revision")) is not int or body["revision"]!=self.quota["revision"]:
+                raise ValueError("项目额度已修改，请刷新驾驶舱")
+            total,seats=body.get("total"),body.get("seats")
+            if ("total" not in body or not isinstance(seats,dict) or set(seats)!=set(self.team["members"])
+                    or any(n is not None and (type(n) is not int or not 0<=n<=10000)
+                           for n in [total,*seats.values()]) or type(body.get("reset",False)) is not bool):
+                raise ValueError("项目及席位回合上限为 0–10000，留空不限")
+            updated=dict(epoch=fresh() if body.get("reset") else self.quota["epoch"],
+                         direct={} if body.get("reset") else self.quota.get("direct",{}),
+                         revision=self.quota["revision"]+1,total=total,
+                         seats={**self.quota["seats"],**seats})
+            room_io.atomic(self.quota_file,json.dumps(updated))
+            self.quota=updated
+
+    def direct_claim(self,name):
+        """Room chat, model reviews and editor requests have no managed task."""
+        with self.lock:
+            self.check_quota(name)
+            direct=dict(self.quota.get("direct",{}))
+            direct[name]=direct.get(name,0)+1
+            updated=dict(self.quota,direct=direct)
+            room_io.atomic(self.quota_file,json.dumps(updated))
+            self.quota=updated
+
+    def check_quota(self,*names):
+        info=self.usage()
+        if info["remaining"] is not None and info["remaining"]<len(names):
+            raise ValueError("项目剩余回合不足，请在驾驶舱调整项目额度")
+        for name in set(names):
+            cap=info["seats"].get(name)
+            if cap is not None and info["counts"].get(name,0)+names.count(name)>cap:
+                raise ValueError(name+" 剩余回合不足，请在驾驶舱调整席位额度")
 
     def start(self, sender, text, channel, *, source=None, **kwargs):
         from model_board import START
@@ -298,6 +349,17 @@ class Engine:
                 if problems:
                     message += ("\n本机文件核验发现异常，优先处理以下问题，有返工预算时请指定原责任人修正，"
                                 "否则在结论中说明阻塞。\n" + "\n".join(problems))
+            try:
+                self.check_quota(name)
+            except ValueError as exc:
+                s.update(status="失败",reason=str(exc)+"后重派")
+                t["state"]="待处理"
+                self._save(t)
+                return None
+            if t.get("meter",{}).get("epoch")!=self.quota["epoch"]:
+                t["meter"]=dict(epoch=self.quota["epoch"],counts={})
+            counts=t["meter"]["counts"]
+            counts[name]=counts.get(name,0)+1
             s.update(status="执行中",reason="",claimed=time.time())
             t["used"]+=1
             self._save(t)
@@ -562,6 +624,12 @@ def install(app,board):
         inst=registry.resolve_token(auth[7:]) if registry and auth.lower().startswith("bearer ") else None
         if not inst:
             raise HTTPException(403,"需要已注册的席位")
+        if body.get("action")=="direct":
+            try:
+                engine.direct_claim(inst["name"])
+                return {"allowed":True}
+            except ValueError as exc:
+                return {"allowed":False,"reason":str(exc)}
         key=body.get("turn_id")
         if body.get("action")=="claim":
             job = engine.claim(inst["name"],key)
@@ -608,7 +676,7 @@ def install(app,board):
             series=getattr(board,"series",None)
             changed={r["uid"] for r in board_rows if r["status"]=="文件变动"}
             recovery=series.recovery(changed) if series else None
-        return dict(tasks=tasks,limits=engine.limits,team=board.team,recovery=recovery,
+        return dict(tasks=tasks,limits=engine.limits,quota=engine.usage(),team=board.team,recovery=recovery,
                     seats={n:dict(online=mcp_bridge.is_online(n),busy=mcp_bridge.is_active(n))
                            for n in board.team["members"]},
                     stages=stages)
@@ -618,6 +686,8 @@ def install(app,board):
         try:
             if body.get("action")=="limits":
                 engine.configure(body.get("limits"))
+            elif body.get("action")=="quota":
+                engine.set_quota(body)
             else:
                 if not isinstance(body.get("uid"),str) or type(body.get("updated")) not in (float,int):
                     raise ValueError("缺少任务版本")
@@ -625,6 +695,24 @@ def install(app,board):
             return {"ok":True}
         except ValueError as exc:
             raise HTTPException(409,str(exc)) from exc
+
+
+def direct_quota(port,token):
+    """Return a queue failure reason instead of starting an unmetered model."""
+    import urllib.request
+    try:
+        req=urllib.request.Request(f"http://127.0.0.1:{port}/api/cooperation/turn",
+            data=b'{"action":"direct"}',
+            headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=15) as response:
+            result=json.load(response)
+        if isinstance(result,dict) and result.get("allowed") is True:
+            return ""
+        if isinstance(result,dict) and result.get("reason"):
+            return result["reason"]
+    except (OSError,ValueError):
+        pass
+    return "无法核对项目额度，未调用模型，请检查服务后重试"
 
 
 def run_turn(port, token, event, execute):

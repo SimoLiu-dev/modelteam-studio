@@ -135,8 +135,12 @@ def load_delivery(path):
         if manifest.get("research"):
             tools=manifest.get("research_tools",{})
             expected_tools={"replay/"+name for name in ("research.py","research_artifacts.py","research_replay.py","room_io.py")}
-            if set(tools)!=expected_tools:
+            if set(tools) not in (expected_tools,expected_tools|{"replay/research_code.py"}):
                 raise ValueError("科研复现工具缺失")
+            if "replay/research_code.py" not in tools and any(
+                    "program" in json.loads(archive.read("research/"+s["files"]["report"]))["report"]["options"]
+                    for s in manifest["research"].values()):
+                raise ValueError("缺少自编指标复现工具")
             for name,fingerprint in tools.items():
                 read_checked(archive,name,fingerprint)
             import research_replay

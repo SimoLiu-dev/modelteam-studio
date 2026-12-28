@@ -410,6 +410,13 @@ def main():
                         room_io.finish(qf,batch)
                         continue
                     marker=first.get("review_key")
+                    if modeling:
+                        from cooperation import direct_quota
+                        reason=direct_quota(server_port,get_token())
+                        if reason:
+                            room_io.finish(qf,batch,reason)
+                            print(reason,flush=True)
+                            continue
                     delivery = (room_io.Delivery(data_dir/"agentchattr_log.jsonl", current_name,
                                                  channel, [json.loads(line) for line in batch])
                                 if modeling and not marker else None)

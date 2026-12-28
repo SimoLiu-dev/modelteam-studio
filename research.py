@@ -140,6 +140,22 @@ def paired_grid(rows, options, *, binary):
     fields = [p, y, v, *scenario]
     require(len(set(fields)) == len(fields) and set(fields) <= rows[0].keys(), "参数、结果、方案和场景须选不同的有效列")
     filters = parse_filters(options["filters"],rows[0])
+    sweep=None
+    if "program" in options:
+        import research_code
+        require(not binary and options["mode"] in CONTINUOUS,"自编指标仅支持连续配对实验")
+        try:
+            transform,columns=research_code.prepare(options["program"],rows[0].keys()-{v,y,*scenario,*filters})
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from exc
+        sweep=options["program"].get("sweep")
+        if sweep:
+            require(options.get("labels",{}).get("parameter"),"模拟须标明扰动参数名称")
+            # Check the original pairing independently before projecting a baseline.
+            original={k:v for k,v in options.items() if k!="program"}
+            observed,_,_,ids=paired_grid(rows,original,binary=False)
+            require(sweep["baseline"] in {float(k.rsplit("=",1)[1]) for k in observed},"基准水平不存在")
+            require(len(ids)*2*len(sweep["levels"])<=20000,"模拟实验超过 2 万行")
     if not binary:
         require(y not in filters,"不能用待分析的连续指标筛选样本")
     grid = {}
@@ -150,18 +166,28 @@ def paired_grid(rows, options, *, binary):
         level, variant = number(row[p]), row[v]
         case = tuple(row[k] for k in scenario)
         value = number(row[y])
+        if sweep and level!=sweep["baseline"]:
+            continue
         require(variant and len(variant) <= 80 and all(case),"场景和方案不能为空")
         require(not binary or value in (0,1),"命中结果只允许 0 或 1")
         variants.add(variant)
-        cell = grid.setdefault(level, {}).setdefault(variant, {})
-        require(case not in cell, "同一参数和方案下场景重复，请补充场景列或筛选条件")
-        cell[case] = int(value) if binary else value
+        for z in (sweep["levels"] if sweep else [level]):
+            cell = grid.setdefault(float(z), {}).setdefault(variant, {})
+            require(case not in cell, "同一参数和方案下场景重复，请补充场景列或筛选条件")
+            if "program" in options:
+                try:
+                    cell[case]=transform(value,{k:number(row[k]) for k in columns},z)
+                except ValueError as exc:
+                    raise HTTPException(400,str(exc)) from exc
+            else:
+                cell[case] = int(value) if binary else value
     require(len(variants) == 2 and 2 <= len(grid) <= 32, "筛选后须有两种方案和 2–32 个参数水平")
     left, right = sorted(variants)
     cases = next(iter(next(iter(grid.values())).values())).keys()
     require(len(cases) >= 2 and all(group.keys() == variants and all(d.keys() == cases for d in group.values())
                                     for group in grid.values()), "各水平两方案须覆盖相同的至少两个场景")
-    jobs = {f"{p}={level!r}": grid[level] for level in sorted(grid)}
+    parameter="z" if sweep else p
+    jobs = {f"{parameter}={level!r}": grid[level] for level in sorted(grid)}
     return jobs,left,right,sorted(cases)
 
 
@@ -194,6 +220,16 @@ def continuous(rows, options):
     mc=options["mode"]=="monte-carlo"
     detail=(f"A={left}，B={right}。按 {options['parameter']} 分组，每组 {n} 个配对场景。"
             f"以 {options['outcome']} 的 B−A 配对均值差比较，保留原单位。正值仅表示 B 较大。")
+    if "program" in options:
+        program=options["program"]
+        labels=validate_labels(options.get("labels",{}))
+        require(labels.get("outcome"),"自编指标需要标注新指标名称")
+        detail=(f"A={left}，B={right}。按 {options['parameter']} 分组，每组 {n} 个配对场景。"
+                f"以自编指标 {labels['outcome']} 的 B−A 配对均值差比较。{program['method']} "
+                f"通过 {len(program['tests'])} 个自测，代码指纹 {digest(program)[:12]}。")
+        if "sweep" in program:
+            detail=detail.replace(f"按 {options['parameter']} 分组",
+                f"按 {labels['parameter']} 模拟分组（固定 {options['parameter']}={program['sweep']['baseline']}）")
     if mc:
         draws,seed=options["draws"],options["seed"]
         require(type(draws) is int and 200<=draws<=5000,"蒙特卡洛重复次数应为 200–5000")
@@ -589,6 +625,8 @@ def verify_publication(raw,q,report,review):
     decision=review.get("initialReview")
     def verify_claim(item,verdict):
         if item["options"]["mode"] in CONTINUOUS:
+            require(item["options"].get("program")==review["proposal"].get("program"),
+                    "自编指标与预设实验不一致")
             require(verdict.get("proposal")==review.get("proposal") and
                     assess(item,review["proposal"])==verdict.get("assessment"),
                     "方向判据或预设假设与实测记录不一致")
@@ -659,6 +697,9 @@ def handle(board, q, body):
     options["mode"] = opts["mode"]
     if options["mode"] in CONTINUOUS and "labels" in opts:
         options["labels"]=validate_labels(opts["labels"])
+    if "program" in opts:
+        require(options["mode"] in CONTINUOUS,"仅连续指标支持自编实验")
+        options["program"]=opts["program"]
     if options["mode"]=="monte-carlo":
         options.update(draws=opts.get("draws",1000),seed=opts.get("seed",181))
     if series:
@@ -705,6 +746,10 @@ def install(app, board):
         with board.lock:
             try:
                 require(re.fullmatch(r"q[1-9][0-9]{0,2}", q), "无效分题")
+                if body.get("action") in ("history","history-open","history-compare","history-pin",
+                                          "history-unpin","history-select"):
+                    import research_history
+                    return research_history.handle(board,q,body)
                 if body.get("action")=="team-audit":
                     import research_team
                     return research_team.audit(board,q,body)
@@ -717,8 +762,14 @@ def install(app, board):
                     plan=handle(board,q,params)
                     require(plan["sha256"]==body.get("sha256"),"源数据已变化，请重新运行")
                     report=handle(board,q,dict(params,action="run",token=plan["token"]))
-                    return research_artifacts.publish(board,q,report)
-                return handle(board, q, body)
+                    result=research_artifacts.publish(board,q,report)
+                    if research_artifacts.current(board,q)!=result:
+                        return dict(result,archived=True)
+                    return result
+                result=handle(board,q,body)
+                if body.get("action")=="plan" and board.engine:
+                    result["remainingTurns"]=board.engine.usage()["remaining"]
+                return result
             except (UnicodeError, csv.Error):
                 raise HTTPException(400, "请使用 UTF-8 编码的规范 CSV")
             except OSError:

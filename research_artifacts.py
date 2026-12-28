@@ -240,22 +240,22 @@ def publish(board, q, report, review=None):
                 finally:
                     Path(temp).unlink(missing_ok=True)
             manifest["hashes"][key] = hash_file(target)
-        pointer = root/"results"/f"{q}_research.json"
-        if pointer.is_symlink():
-            raise ValueError("科研登记路径异常")
-        room_io.atomic(pointer, research.encode(manifest))
+        import research_history
+        research_history.register(board,q,manifest)
         return manifest
 
 
-def current(board, q):
+def current(board, q, archived=None):
     import research
     paths = board.files()
-    pointer = paths.get(f"results/{q}_research.json")
+    pointer = paths.get(f"results/{q}_receipt_{archived}.json" if archived else f"results/{q}_research.json")
     if not pointer:
         return None
     try:
         obj = room_io.read_snapshot(pointer)
         version = obj["version"]
+        if archived and version!=archived:
+            return None
         import re
         if not re.fullmatch(r"[a-f0-9]{16}",version):
             return None
@@ -306,7 +306,8 @@ def acceptance_scope(report,check):
         return "、".join(f"{r['level']:g}" for r in group) + (" "+unit if unit else "")
     tested=[r for r in levels if r["status"]!="observed"]
     observed=[r for r in levels if r["status"]=="observed"]
-    scope=f"预设验收覆盖{report['chart']['parameter']}为 {describe(tested)} 的实测水平。"
+    kind="模拟" if report["options"].get("program",{}).get("sweep") else "实测"
+    scope=f"预设验收覆盖{report['chart']['parameter']}为 {describe(tested)} 的{kind}水平。"
     failed=[r for r in tested if r["status"]=="failed"]
     if failed:
         scope+=f"其中 {describe(failed)} 未达到预设阈值。"
@@ -330,6 +331,8 @@ def continuous_sections(report,review):
     n=rows[0][1]["count"]
     detail=(f"比较{a}（A）与{b}（B），以{quantity(outcome,unit)}为指标。"
             f"{len(rows)} 档{param}共用 {n} 个场景。差值按 B−A 计算。")
+    if "program" in report["options"]:
+        detail+="指标计算方法如下。"+report["options"]["program"]["method"]+"。"
     if mc:
         detail+=(f"按场景同步有放回重采样 {report['options']['draws']} 次，随机种子为 {report['options']['seed']}。"
                  "逐水平取配对均值差的第 2.5 和 97.5 百分位数。正差比例只描述重采样频率。")
@@ -379,8 +382,14 @@ def continuous_sections(report,review):
                      +"的假设"+verdict)
     else:
         conclusion+=verdict
+    sweep=report["options"].get("program",{}).get("sweep")
+    if sweep:
+        basis=f"固定原参数 {report['options']['parameter']}={sweep['baseline']:g}，以下为情景模拟结果。"
+        summary=basis+summary
+        detail=basis+detail
+        conclusion+="该推演仅适用于所设扰动模型，仍需外部数据验证。"
     return dict(summary=summary,discussion=scope+discussion,conclusion=conclusion,
-                caption=f"不同{quantity(param,xunit)}下{a}与{b}的{quantity(outcome,unit)}均值及差值的{interval}",
+                caption=("情景模拟 · " if sweep else "")+f"不同{quantity(param,xunit)}下{a}与{b}的{quantity(outcome,unit)}均值及差值的{interval}",
                 text=detail+"\n"+continuous_text(report)+"\n"+check.get("text",""))
 
 

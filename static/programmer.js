@@ -332,7 +332,7 @@
             el.value=value??'';
             return el;
         }
-        function results(data) {
+        function results(data,archived=false) {
             const names={window:'窗口',mae:'MAE',naive:'基线 MAE',seed:'种子',A:'A 命中',B:'B 命中',
                 mean_a:'A 均值',mean_b:'B 均值',delta:'均值差',loo_low:'删一最低',loo_high:'删一最高',
                 ci_low:'95% 区间下界',ci_high:'95% 区间上界',positive_fraction:'正差比例',
@@ -352,9 +352,73 @@
                     names[key]+' '+Number(n.toPrecision(6))).join(' · '));
             }
             add(output,'button','下载实验报告 JSON').onclick=()=>downloadRecord(data,q+'-research.json');
+            if(archived)return;
             add(output,'button','生成科研图并联动论文').onclick=()=>requestLab(
                 {action:'publish',source:data.source,options:data.options,sha256:data.sha256},
-                publication=>add(output,'p','已生成图表及论文证据 · '+publication.files.figure));
+                publication=>add(output,'p',(publication.archived?'论文版本已锁定，已存入实验历史':'已生成图表及论文证据')+' · '+publication.files.figure));
+        }
+        function showProgram(program){
+            if(!program)return;
+            if(typeof program.code!=='string'||!Array.isArray(program.tests)||
+               program.tests.some(t=>!t||typeof t!=='object')||
+               (program.sweep&&!Array.isArray(program.sweep.levels)))return;
+            const panel=add(output,'details','');
+            add(panel,'summary','实验代码与自测 · '+program.tests.length+' 组');
+            add(panel,'p',program.method);
+            if(program.sweep)add(panel,'small','情景模拟 · 基准 '+program.sweep.baseline+' · z = '+program.sweep.levels.join('、'));
+            add(panel,'pre',program.code);
+            for(const t of program.tests)add(panel,'small','x = '+t.x+(t.z===undefined?'':' · z = '+t.z)+' · '+JSON.stringify(t.cols)+' → '+t.expected);
+            add(panel,'button','下载代码与自测 JSON').onclick=()=>downloadRecord(program,q+'-metric.json');
+        }
+        function historyButton(parent){
+            add(parent,'button','实验历史').onclick=()=>requestLab({action:'history'},historyView);
+        }
+        function historyView(data){
+            const {active,pin,versions}=data;
+            add(output,'p','实验历史 · '+versions.length+' 个版本');
+            if(!versions.length){add(output,'small','生成科研图后会保留版本。');return;}
+            const change=(action,version)=>requestLab({action,version,active,pin},historyView);
+            if(pin){
+                add(output,'small','论文已锁定 '+pin+'，新结果仅保存到历史。');
+                add(output,'button','解除论文锁定').onclick=()=>change('history-unpin',pin);
+            }else if(active){
+                add(output,'button','锁定当前论文版本').onclick=()=>change('history-pin',active);
+            }
+            for(const row of versions){
+                const panel=add(output,'details','');
+                const version=row.version;
+                const verdict={pending:'待补充',passed:'符合假设',failed:'未达到判据'}[row.status];
+                add(panel,'summary',(active===version?'当前 · ':'')+new Date(row.time*1000).toLocaleString()+
+                    (row.custom?' · 自编指标':'')+' · '+version.slice(0,8));
+                add(panel,'p',row.title);
+                add(panel,'small',[row.decision,verdict,version].filter(Boolean).join(' · '));
+                add(panel,'button','复算并查看').onclick=()=>requestLab({action:'history-open',version},item=>{
+                    historyButton(output);
+                    showProgram(item.report.options.program);
+                    results(item.report,true);
+                    add(output,'button','下载版本记录').onclick=()=>downloadRecord(item,q+'-'+version+'.json');
+                });
+                if(active && active!==version)
+                    add(panel,'button','与当前版本对比').onclick=()=>requestLab(
+                        {action:'history-compare',version:active,other:version},comparison=>{
+                            historyButton(output);
+                            const c=comparison.chart;
+                            add(output,'p',c.outcome+' · B−A '+c.unit+' · 当前 / 所选');
+                            const fmt=n=>Number(n.toPrecision(6));
+                            for(const r of comparison.rows){
+                                add(output,'b',c.parameter+' '+r.level+' '+c.parameterUnit);
+                                for(const [i,v] of r.cells.entries()){
+                                    const ci=v.ci_low!==undefined;
+                                    add(output,'small',(i?'所选':'当前')+' · '+fmt(v.delta)+(ci?' · 95% 区间 ':' · 删一范围 ')+
+                                        [fmt(ci?v.ci_low:v.loo_low),fmt(ci?v.ci_high:v.loo_high)].join(' 至 '));
+                                }
+                            }
+                        });
+                if(!pin && active!==version)add(panel,'button','切换为论文版本').onclick=async()=>{
+                    if(await window.mtConfirm('将复算所选版本并切换论文证据。原有引用可能失效，请在论文手重新成稿或更新引用。'))
+                        change('history-select',version);
+                };
+            }
         }
         function downloadRecord(data,name){
             const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -389,6 +453,7 @@
                 add(output,'p',data.proposal.hypothesis);
                 add(output,'small','验收标准 · '+data.proposal.criterion);
                 add(output,'small','局限 · '+data.proposal.limitation);
+                showProgram(data.proposal.program);
             }
             const history=data.history||[];
             const labels={...data.proposal?.labels,...data.plan.options.labels};
@@ -482,6 +547,7 @@
                 output.textContent=error.message;
                 if(['sources','inspect'].includes(body.action))add(output,'button','刷新文件列表').onclick=()=>inspect();
                 if(body.action.startsWith('team-'))add(output,'button','返回科研进度').onclick=()=>requestLab({action:'team-status'},teamStatus);
+                if(body.action.startsWith('history'))historyButton(output);
             } finally {form.inert=false;}
         }
         function inspect(source) {
@@ -489,6 +555,7 @@
                 form.replaceChildren();
                 if(!data.sources.length){
                     add(form,'p','请将 CSV 放到 inputs，或生成 results/'+q+'_results.csv。');
+                    historyButton(form);
                     add(form,'button','刷新数据').onclick=()=>inspect();
                     return;
                 }
@@ -500,7 +567,7 @@
         function loadColumns(file) {
             form.replaceChildren(file.parentElement);
             requestLab({action:'inspect',source:file.value},data=>{
-                add(form,'small',data.rows+' 行 · 仅运行内置算法 · 不调用模型');
+                add(form,'small',data.rows+' 行 · 预览与本地实验不调用模型');
                 const mode=field(form,'实验类型',[['forecast','滚动预测与抗噪性'],['paired','双方案参数敏感性'],
                     ['continuous','连续指标敏感性'],['monte-carlo','蒙特卡洛 · 配对重采样'],
                     ['fixed-policy-grid','固定基准策略敏感性']],data.options.mode);
@@ -563,6 +630,11 @@
                             context.maxLength=4000;context.rows=3;
                             context.placeholder='题意、场景来源、参数单位、选择策略和限制';
                             context.value=(get('goal')?.value||'').slice(0,4000);
+                            let design;
+                            if(['continuous','monte-carlo'].includes(mode.value)){
+                                design=field(output,'指标设计',[['0','沿用原指标'],['1','由规划席自编实验指标']],'0');
+                                design.onchange=updateBudget;
+                            }
                             const auto=field(output,'自动补充复评上限',[
                                 ['0','关闭 · 逐轮确认'],['1','1 回合'],['2','2 回合'],['3','3 回合']],'0');
                             const local=field(output,'自动补充实验总预算（0–32 项）',null,Math.min(32,plan.jobs.length*2));
@@ -574,16 +646,25 @@
                                 local.parentElement.style.display=n?'block':'none';
                                 hint.textContent=n?'评委提出可执行建议后自动补算和复评。通过、阻塞或预算不足时停止。':
                                     '先规划与独立复核，补充实验和复评另行确认。';
+                                const custom=design?.value==='1';
+                                const remaining=plan.remainingTurns;
+                                const short=Number.isInteger(remaining)&&remaining<2;
+                                launch.disabled=short || (custom && (plan.budget<plan.jobs.length||!!options.labels));
+                                if(custom)hint.textContent+=' 规划席将编写受限 Python 指标和自测，按新指标验收。留空图表名称和单位，至少预留 '+
+                                    plan.jobs.length+' 项本地实验预算。';
+                                if(Number.isInteger(remaining))hint.textContent+=' 项目剩余 '+remaining+' 回合。'+
+                                    (short?'不足两席，请调整驾驶舱额度或运行本地实验。':remaining<2+n?'复评可能因项目额度不足暂停。':'');
                                 launch.textContent='自主科研（最多 '+(2+n)+' 回合）';
                             }
                             auto.onchange=updateBudget;
                             updateBudget();
                             launch.onclick=()=>requestLab({...params,action:'team-start',token:plan.token,modelBudget:2,
                                 autoBudget:Number(auto.value),supplementBudget:Number(auto.value)?local.valueAsNumber:0,
-                                context:context.value},teamStatus);
+                                design:design?.value==='1',context:context.value},teamStatus);
                         });
                     };
                     add(settings,'button','查看自主科研进度').onclick=()=>requestLab({action:'team-status'},teamStatus);
+                    historyButton(settings);
                 }
                 mode.onchange=configure;
                 configure();

@@ -30,6 +30,14 @@
                   <p>填 0 关闭。返工和复查都计入唤醒次数。</p>
                   <button>保存设置</button></form>
               <p>一次唤醒指一个席位领取一次任务。模型内部调用与计费以服务商为准。</p></details>
+              <details id="co-project-budget"><summary id="co-quota-label">项目额度</summary>
+                <form id="co-quota-form">
+                  <p>协作、聊天唤醒、建模深审和编辑器 GPT 共享上限。按领取计数，失败不退回。留空不限，填 0 暂停新领取。</p>
+                  <div id="co-quota-inputs"></div>
+                  <button>保存项目额度</button>
+                  <button type="button" id="co-quota-reset">开始新周期</button>
+                </form>
+              </details>
               <p>从任务阶段生成草稿并发给总控，即可跟踪协作。任务正文、回报和汇总在本机独立存档，清空聊天不会删除。</p>
             </aside>
           </div>
@@ -274,7 +282,27 @@
             }
         }
     }
+    function quotaPanel(data){
+        const quota=data.quota;
+        if(!quota)return;
+        $('quota-label').textContent='项目额度 · 已用 '+quota.used+
+            (quota.remaining===null?' 回合':' · 剩余 '+quota.remaining+' 回合');
+        const panel=$('quota-inputs');
+        if($('project-budget').open && panel.dataset.revision===String(quota.revision))return;
+        panel.replaceChildren();
+        panel.dataset.revision=quota.revision;
+        function input(name,label,value){
+            const el=add(add(panel,'label',label),'input','');
+            el.name=name;el.type='number';el.min=0;el.max=10000;
+            el.placeholder='不限';el.value=value??'';
+        }
+        input('total','项目总上限',quota.total);
+        if(quota.counts['editor-gpt'])add(panel,'p','编辑器 GPT 已用 '+quota.counts['editor-gpt']+' 回合');
+        for(const name of data.team.members)
+            input(name,name+' · 已用 '+(quota.counts[name]||0),quota.seats[name]);
+    }
     function render(data){
+        quotaPanel(data);
         const {team,seats,tasks}=data;
         const active=tasks.filter(t=>['运行中','已暂停','待处理'].includes(t.state));
         const offline=t=>t.steps.filter(s=>s.status!=='已回报'&&!seats[s.agent]?.online).map(s=>s.agent);
@@ -426,6 +454,7 @@
                     else if(result.state==='需处理')message=result.reason;
                 }
                 else if(body.action==='limits') $('budget').open=false;
+                else if(body.action==='quota') $('project-budget').open=false;
             }
             const res=await fetch('/api/cooperation',{headers,cache:'no-store'});
             if(!res.ok)throw Error('请重新启动新版房间');
@@ -448,6 +477,16 @@
         const limits=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,Number(v)]));
         refresh({action:'limits',limits});
     };
+    async function saveQuota(reset){
+        const editor=$('quota-form');
+        if(!editor.reportValidity())return;
+        const {total,...seats}=Object.fromEntries([...new FormData(editor)].map(([k,v])=>[k,v===''?null:Number(v)]));
+        const revision=Number($('quota-inputs').dataset.revision);
+        if(reset && !await window.mtConfirm('保存当前上限，并把已用回合重新从零计算？原协作记录会保留，已领取的任务继续执行。'))return;
+        refresh({action:'quota',total,seats,revision,reset});
+    }
+    $('quota-form').onsubmit=e=>{e.preventDefault();saveQuota(false)};
+    $('quota-reset').onclick=()=>saveQuota(true);
     open.onclick=()=>{box.showModal();box.querySelector('.co-body').scrollTop=0;refresh()};
     $('close').onclick=()=>box.close();
     $('refresh').onclick=()=>refresh();

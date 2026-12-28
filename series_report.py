@@ -315,7 +315,7 @@ def merge(series):
             if research:
                 manifest["research"]=research
                 manifest["research_tools"]={}
-                for name in ("research.py","research_artifacts.py","research_replay.py","room_io.py"):
+                for name in ("research.py","research_code.py","research_artifacts.py","research_replay.py","room_io.py"):
                     payload=(Path(__file__).resolve().parent/name).read_bytes()
                     filename="replay/"+name
                     z.writestr(filename,payload)
