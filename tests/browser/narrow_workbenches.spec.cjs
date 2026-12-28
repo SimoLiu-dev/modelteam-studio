@@ -161,6 +161,51 @@ test('programmer: code workspace, experiment modes, and preflight', async ({ pag
         await tapAfterScrolling(lab.getByText('生成科研图并联动论文'));
         await expect(lab).toContainText('已生成图表及论文证据',{timeout:15000});
     }
+    await lab.getByLabel('数据文件').selectOption('inputs/strategies.csv');
+    await lab.getByLabel('实验类型').selectOption('fixed-policy-grid');
+    await lab.getByLabel('参数列').selectOption('level');
+    await lab.getByLabel('方案列').selectOption('variant');
+    await lab.getByLabel('命中列（0 或 1）').selectOption('outcome');
+    await lab.getByLabel('场景列（英文逗号分隔）').fill('case');
+    await lab.getByLabel('固定策略列（英文逗号分隔）').fill('policy');
+    await lab.getByLabel('基准参数值').fill('1');
+    await lab.getByLabel('基准选中策略筛选（可选）').fill('selected=1');
+    await tapAfterScrolling(lab.getByText('预览实验计划'));
+    await expect(lab).toContainText('新增 3 项');
+    await tapAfterScrolling(lab.getByText('运行本地实验'));
+    await expect(lab).toContainText('100 至 100 个百分点');
+    await expectNoHorizontalOverflow(page,overflowScopes);
+    await page.screenshot({path:testInfo.outputPath('research-fixed-policy-390px-125.png')});
+    await lab.getByLabel('数据文件').selectOption('inputs/values.csv');
+    await expect(lab.getByLabel('实验类型').locator('option[value="continuous"]')).toHaveCount(1);
+    for (const mode of ['continuous','monte-carlo']) {
+        await lab.getByLabel('实验类型').selectOption(mode);
+        await lab.getByLabel('参数列').selectOption('level');
+        await lab.getByLabel('方案列').selectOption('variant');
+        await lab.getByLabel('连续指标列').selectOption('cost');
+        await lab.getByLabel('场景列（英文逗号分隔）').fill('case');
+        if(mode==='monte-carlo'){
+            await lab.getByLabel('重采样次数').fill('500');
+            await lab.getByLabel('随机种子').fill('19');
+            await tapAfterScrolling(lab.getByText('图表名称与单位'));
+            await lab.getByLabel('指标单位').fill('元');
+            await lab.getByLabel('方案 A 名称').fill('基准');
+            await lab.getByLabel('方案 B 名称').fill('调度');
+        }
+        await tapAfterScrolling(lab.getByText('预览实验计划'));
+        await expect(lab.getByText('自主科研（最多 2 回合）')).toBeVisible();
+        if(mode==='monte-carlo')await expect(lab).toContainText('基准 / 调度');
+        await lab.getByLabel('自动补充复评上限').selectOption('2');
+        await expect(lab.getByText('自主科研（最多 4 回合）')).toBeVisible();
+        await expect(lab.getByLabel('自动补充实验总预算')).toBeVisible();
+        await tapAfterScrolling(lab.getByText('运行本地实验'));
+        await expect(lab).toContainText('方案排序随参数反转');
+        await tapAfterScrolling(lab.getByText(/逐项结果/));
+        await expect(lab).toContainText('均值差 6.5');
+        if(mode==='monte-carlo')await expect(lab).toContainText('区间下界');
+        await expect(lab).not.toContainText('undefined');
+        await expectNoHorizontalOverflow(page,overflowScopes);
+    }
     await tapAfterScrolling(lab.locator('summary').first());
     await expectInViewport(preflight);
     await expectNoHorizontalOverflow(page, overflowScopes);

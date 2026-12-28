@@ -665,6 +665,14 @@ def playwright_narrow(out, channel_only):
     with demo_room() as (_, project, url):
         if not channel_only:
             (project/"inputs/series.csv").write_text("period,value\n"+"".join(f"{i},{i}\n" for i in range(60)))
+            (project/"inputs/values.csv").write_text(
+                "level,variant,cost,case\n"+"".join(
+                    f"{level},{v},{i+.25+(i+1)*level*(v=='b')},{i}\n"
+                    for level in (-1,1) for v in ("a","b") for i in range(12)))
+            (project/"inputs/strategies.csv").write_text(
+                "level,variant,outcome,case,policy,selected\n"+"".join(
+                    f"{level},{variant},{int(policy=='slow' or variant=='b')},{case},{policy},{int(policy=='fast')}\n"
+                    for level in (1,2,3) for variant in ("a","b") for case in range(4) for policy in ("fast","slow")))
         # Browser tests share one room, including its writable draft and contest state.
         subprocess.run(["node", str(cli), "test", *specs, "--workers=1", "--reporter=list",
                         "--output", str(out.resolve())], cwd=ROOT / "tests" / "browser",

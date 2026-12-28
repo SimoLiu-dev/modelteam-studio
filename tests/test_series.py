@@ -1135,6 +1135,12 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(draft["problem"],"第一问 [@a]，第二问 [@a]，另一题 [@other]。")
         self.assertEqual(set(series_report._reference_entries(draft["references"])),{"a","other"})
 
+    def test_research_summaries_placed_under_correct_questions(self):
+        text="第 1 问\n第一问摘要。\n\n第 2 问\n第二问摘要。"
+        updated=series_report.append_question_summary(text,"q1","第一问补充实验。")
+        updated=series_report.append_question_summary(updated,"q2","第二问补充实验。")
+        self.assertEqual(updated,"第 1 问\n第一问摘要。\n第一问补充实验。\n\n第 2 问\n第二问摘要。\n第二问补充实验。")
+
     def test_formula_lead_flow_validation_checks_colon_intro_with_blank_line(self):
         self.action("start")
         self.finish("q1",4)

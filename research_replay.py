@@ -20,7 +20,7 @@ def verify(archive, supplements, questions, output=None):
             raise ValueError("科研复核意见与报告不一致")
         raw=questions[q][1][record["source"]]
         try:
-            research.recompute(raw,report)
+            research.verify_publication(raw,q,report,payload.get("review"))
         except research.HTTPException as exc:
             raise ValueError(str(exc.detail)) from exc
         if research_artifacts.csv_text(report).encode("utf8")!=archive.read("research/"+paths["data"]):
@@ -28,9 +28,10 @@ def verify(archive, supplements, questions, output=None):
         if output:
             folder=output/q
             folder.mkdir(parents=True,exist_ok=False)
-            if payload.get("plotVersion")!=research_artifacts.PLOT_VERSION:
+            version=payload.get("plotVersion")
+            if version not in ((3,research_artifacts.PLOT_VERSION) if "chart" in report else (2,)):
                 raise ValueError("绘图版本不一致")
-            research_artifacts.draw(report,folder)
+            research_artifacts.draw(report,folder,version)
             for name,label in [("figure.png","figure"),("figure.pdf","vector")]:
                 digest=hashlib.sha256((folder/name).read_bytes()).hexdigest()
                 print(q,name,"字节一致" if digest==record["hashes"][label] else "字节不同，请比对图面")

@@ -21,6 +21,8 @@ except ImportError:
 import room_io
 
 ENGINE = "0.18.0-1"
+GRID_ENGINE = "0.18.1-1"
+CONTINUOUS = ("continuous", "monte-carlo")
 LIMIT = 4 * 1024 * 1024
 
 
@@ -132,17 +134,14 @@ def forecast(rows, options):
         f"仅扰动历史输入，正态噪声标准差 {scale*.1:.6g}（训练标准差的 10%），种子从 180 开始。仅评估内置基线。")
 
 
-def paired(rows, options):
+def paired_grid(rows, options, *, binary):
     p, y, v = (options[k] for k in ("parameter", "outcome", "variant"))
     scenario = [k.strip() for k in options["scenario"].split(",")]
     fields = [p, y, v, *scenario]
     require(len(set(fields)) == len(fields) and set(fields) <= rows[0].keys(), "参数、结果、方案和场景须选不同的有效列")
-    filters = {}
-    for pair in options["filters"].split(",") if options["filters"] else []:
-        key, sep, val = pair.partition("=")
-        key, val = key.strip(), val.strip()
-        require(sep and val and key in rows[0] and key not in filters, "筛选格式为 列=值，多项用英文逗号分隔")
-        filters[key] = val
+    filters = parse_filters(options["filters"],rows[0])
+    if not binary:
+        require(y not in filters,"不能用待分析的连续指标筛选样本")
     grid = {}
     variants = set()
     for row in rows:
@@ -151,17 +150,187 @@ def paired(rows, options):
         level, variant = number(row[p]), row[v]
         case = tuple(row[k] for k in scenario)
         value = number(row[y])
-        require(variant and len(variant) <= 80 and all(case) and value in (0, 1), "场景和方案不能为空，结果只允许 0 或 1")
+        require(variant and len(variant) <= 80 and all(case),"场景和方案不能为空")
+        require(not binary or value in (0,1),"命中结果只允许 0 或 1")
         variants.add(variant)
         cell = grid.setdefault(level, {}).setdefault(variant, {})
         require(case not in cell, "同一参数和方案下场景重复，请补充场景列或筛选条件")
-        cell[case] = int(value)
+        cell[case] = int(value) if binary else value
     require(len(variants) == 2 and 2 <= len(grid) <= 32, "筛选后须有两种方案和 2–32 个参数水平")
     left, right = sorted(variants)
     cases = next(iter(next(iter(grid.values())).values())).keys()
     require(len(cases) >= 2 and all(group.keys() == variants and all(d.keys() == cases for d in group.values())
                                     for group in grid.values()), "各水平两方案须覆盖相同的至少两个场景")
     jobs = {f"{p}={level!r}": grid[level] for level in sorted(grid)}
+    return jobs,left,right,sorted(cases)
+
+
+def validate_labels(values):
+    fields={"parameter","parameterUnit","outcome","unit","a","b"}
+    require(isinstance(values,dict) and set(values)<=fields,"图表标签字段不正确")
+    for key,value in values.items():
+        require(isinstance(value,str) and value.isprintable() and len(value)<=
+                (12 if key in ("unit","parameterUnit") else 28) and
+                not any(c in value for c in ("[[","]]","$","\\","[@")),"图表名称或单位过长或含特殊标记")
+    labels={k:v.strip() for k,v in values.items() if v.strip()}
+    require(not labels.get("a") or labels["a"]!=labels.get("b"),"两种方案须使用不同名称")
+    return labels
+
+
+def chart_labels(report,review=None):
+    options=report["options"]
+    left,_,rest=report["detail"].removeprefix("A=").partition("，B=")
+    right=rest.partition("。按 ")[0]
+    labels=dict(parameter=options["parameter"],parameterUnit="",outcome=options["outcome"],unit="",a=left,b=right)
+    labels.update(validate_labels((review or {}).get("proposal",{}).get("labels",{})))
+    labels.update(validate_labels(options.get("labels",{})))
+    require(labels["a"]!=labels["b"],"图例名称重复，请分别填写两个方案名称")
+    return labels
+
+
+def continuous(rows, options):
+    jobs,left,right,cases=paired_grid(rows,options,binary=False)
+    n=len(cases)
+    mc=options["mode"]=="monte-carlo"
+    detail=(f"A={left}，B={right}。按 {options['parameter']} 分组，每组 {n} 个配对场景。"
+            f"以 {options['outcome']} 的 B−A 配对均值差比较，保留原单位。正值仅表示 B 较大。")
+    if mc:
+        draws,seed=options["draws"],options["seed"]
+        require(type(draws) is int and 200<=draws<=5000,"蒙特卡洛重复次数应为 200–5000")
+        require(type(seed) is int and 0<=seed<=2147483647,"随机种子须为 0–2147483647 的整数")
+        require(draws*n*len(jobs)<=3000000,"重采样超过 300 万个配对值，请减少重复次数或缩小实验范围")
+        detail+=(f"使用种子 {seed} 对场景有放回重采样 {draws} 次，各水平同步抽取相同场景。"
+                 "报告逐水平 95% 百分位区间（线性插值）及差值为正的重采样比例。")
+    else:
+        detail+="逐一移除一个完整场景，记录配对均值差范围。"
+
+    def run(job, done):
+        a,b=([jobs[job][variant][s] for s in cases] for variant in (left,right))
+        diffs=[y-x for x,y in zip(a,b)]
+        def without(value):
+            i=diffs.index(value)
+            return fmean(diffs[:i]+diffs[i+1:])
+        cell=dict(count=n,mean_a=fmean(a),mean_b=fmean(b),delta=fmean(diffs),
+                  loo_low=without(max(diffs)),loo_high=without(min(diffs)))
+        if mc:
+            # Reinitialise per level so sorting, partial cache hits and replay preserve pairing.
+            rng=random.Random(seed)
+            samples=sorted(fmean(rng.choices(diffs,k=n)) for _ in range(draws))
+            def percentile(p):
+                index=(draws-1)*p
+                lo=int(index)
+                return samples[lo]+(samples[lo+1]-samples[lo])*(index-lo)
+            cell.update(ci_low=percentile(.025),ci_high=percentile(.975),
+                        positive_fraction=sum(x>0 for x in samples)/draws)
+        return cell
+
+    def evaluate(done):
+        deltas=[cell["delta"] for cell in done.values()]
+        notes=[f"各水平 B−A 配对均值差为 {min(deltas):.6g} 至 {max(deltas):.6g}，单位与原指标相同。"]
+        if min(deltas)<0<max(deltas):
+            notes.append("方案排序随参数反转，请分别解释各水平。")
+        if mc:
+            notes.append("蒙特卡洛配对自助法假设场景独立且有代表性。区间逐水平计算，不保证同时覆盖。正差比例不代表方案胜出的概率。")
+            if any(c["ci_low"]<=0<=c["ci_high"] for c in done.values()):
+                notes.append("至少一个水平的 95% 区间包含零，方向尚不明确。")
+            if any(c["ci_low"]==c["ci_high"] for c in done.values()):
+                notes.append("存在零宽区间，请检查样本差异及场景多样性。")
+        if n<10:
+            notes.append("每组不足 10 个场景，仅作探索性比较，增加抽样次数不能替代新增场景。")
+        notes.append("逐场景剔除范围仅表示样本敏感性，不是置信区间。")
+        return notes
+    return list(jobs),run,evaluate,detail
+
+
+def rule_levels(plan,proposal):
+    """Resolve inclusive ranges to actual measured levels, never interpolated points."""
+    rules=proposal["rules"]
+    require(isinstance(rules,list) and 1<=len(rules)<=32 and type(proposal.get("requireCI",False)) is bool,
+            "请提供 1–32 条验收规则，requireCI 须为布尔值")
+    levels={float(job.rsplit("=",1)[1]):job for job in plan["jobs"]}
+    assigned={}
+    for rule in rules:
+        require(isinstance(rule,dict) and set(rule)=={"start","end","op","threshold"}
+                and rule["op"] in (">","<") and all(type(rule[k]) in (int,float)
+                and abs(rule[k])<=1e100 for k in ("start","end","threshold")),
+                "验收规则须包含数值起点、终点、阈值及严格比较符号")
+        start,end=rule["start"],rule["end"]
+        require(start in levels and end in levels and start<=end,"验收区间端点必须是已观测水平且顺序正确")
+        for level in levels:
+            if start<=level<=end:
+                require(level not in assigned,"验收规则不能重复覆盖同一参数水平")
+                assigned[level]=rule
+    expected={"higher":{">"},"lower":{"<"},"reversal":{"<",">"}}
+    require({r["op"] for r in rules}==expected[proposal["claim"]] and
+            all((r["threshold"]>=0 if r["op"]==">" else r["threshold"]<=0) for r in rules),
+            "验收规则方向或阈值与 B−A 假设不符")
+    return [(level,levels[level],assigned[level]) for level in sorted(assigned)]
+
+
+def assess(report,proposal):
+    """Test a predeclared direction without treating an approved review as a positive result."""
+    if report["options"]["mode"] not in CONTINUOUS:
+        return None
+    claim=proposal.get("claim")
+    labels={"higher":"全部水平 B 较大","lower":"全部水平 B 较小","reversal":"不同水平发生方向反转"}
+    require(isinstance(claim,str) and claim in labels,"连续指标假设须指定 higher、lower 或 reversal")
+    cells=list(report["results"].values())
+    mc=report["options"]["mode"]=="monte-carlo"
+    if "rules" in proposal:
+        checks=[]
+        pending=proposal.get("requireCI",False) and not mc
+        for level,job,rule in rule_levels(report,proposal):
+            c=report["results"][job]
+            larger=rule["op"]==">"
+            bounds=[c["delta"],c["loo_low" if larger else "loo_high"]]
+            if mc:
+                bounds.append(c["ci_low" if larger else "ci_high"])
+            limiting=(min if larger else max)(bounds)
+            threshold=rule["threshold"]
+            passed=limiting>threshold if larger else limiting<threshold
+            checks.append(dict(level=level,op=rule["op"],threshold=threshold,limiting=limiting,passed=passed))
+        supported=not pending and all(row["passed"] for row in checks)
+        status="pending" if pending else "passed" if supported else "failed"
+        verdict={"pending":"尚需逐水平 95% 重采样区间。","passed":"满足预设判据。","failed":"未满足预设判据。"}
+        scope="、".join((f"{r['start']:g}" if r["start"]==r["end"] else f"[{r['start']:g}, {r['end']:g}]")
+                       +f" 时 B−A {r['op']} {r['threshold']:g}" for r in proposal["rules"])
+        measures="均值差、删一范围和逐水平 95% 区间" if mc else "均值差和删一范围"
+        return dict(claim=claim,checks=checks,status=status,supported=supported,
+                    text=f"预设条件为参数取 {scope}。按{measures}核对，"
+                         f"{sum(c['passed'] for c in checks)}/{len(checks)} 个指定水平符合当前条件。"+verdict[status])
+    require("requireCI" not in proposal,"要求重采样区间时须同时提供规则")
+    low,high=("ci_low","ci_high") if mc else ("loo_low","loo_high")
+    positive=sum(c[low]>0 and c["delta"]>0 for c in cells)
+    negative=sum(c[high]<0 and c["delta"]<0 for c in cells)
+    supported={"higher":positive==len(cells),"lower":negative==len(cells),
+               "reversal":positive>0 and negative>0}[claim]
+    return dict(claim=claim,supported=supported,positive=positive,negative=negative,total=len(cells),
+                text=f"预设方向「{labels[claim]}」按逐水平{'95% 重采样区间' if mc else '删一范围'}核对，"
+                     f"严格为正 {positive} 组、严格为负 {negative} 组，共 {len(cells)} 组。"
+                     +("满足方向判据。" if supported else "未满足方向判据。"))
+
+
+def acceptance_rows(report, assessment):
+    """Keep every measured level, including those excluded by the predeclared rules."""
+    checks={c["level"]:c for c in assessment["checks"]}
+    rows=[]
+    for job in report["jobs"]:
+        level=float(job.rsplit("=",1)[1])
+        metrics=report["results"][job]
+        check=checks.get(level)
+        row=dict(level=level,metrics=metrics,status="observed")
+        if check:
+            direction="low" if check["op"]==">" else "high"
+            keys=("delta","loo_"+direction,"ci_"+direction)
+            status="pending" if assessment["status"]=="pending" else "passed" if check["passed"] else "failed"
+            row.update(status=status,op=check["op"],threshold=check["threshold"],limiting=check["limiting"],
+                       limitingMetrics=[k for k in keys if metrics.get(k)==check["limiting"]])
+        rows.append(row)
+    return rows
+
+
+def paired(rows, options):
+    jobs,left,right,cases=paired_grid(rows,options,binary=True)
 
     def run(job, done):
         a, b = (jobs[job][k] for k in (left, right))
@@ -177,7 +346,7 @@ def paired(rows, options):
             notes.append("方案排序随参数反转，建议在反转区间加密采样。")
         elif any(d["low_pp"] <= 0 <= d["high_pp"] for d in done.values()):
             notes.append("移除单个场景后可能打平或反转，请复核关键场景。")
-        if len(grid) < 3 or len(cases) < 10:
+        if len(jobs) < 3 or len(cases) < 10:
             notes.append("参数水平不足 3 个或场景不足 10 个，建议扩大样本。")
         return notes
 
@@ -186,14 +355,34 @@ def paired(rows, options):
 
 
 def cached(path, key):
-    if path.is_file() and path.stat().st_size < 65536:
+    for entry in cache_entries(path):
+        if entry["key"] == key:
+            return entry["results"]
+    return {}
+
+
+def cache_entries(path):
+    if path.is_file() and path.stat().st_size < 512*1024:
         try:
             data = json.loads(path.read_text(encoding="utf8"))
-            if data["key"] == key and digest(data["results"]) == data["checksum"]:
-                return data["results"]
+            if not isinstance(data,dict):
+                return []
+            entries=data.get("entries",[data])
+            if not isinstance(entries,list) or len(entries)>8:
+                return []
+            return [entry for entry in entries if isinstance(entry,dict)
+                    and isinstance(entry.get("key"),str)
+                    and isinstance(entry.get("results"),dict)
+                    and digest(entry["results"])==entry.get("checksum")]
         except (KeyError, TypeError, ValueError):
             pass
-    return {}
+    return []
+
+
+def remember(path,key,results):
+    entries=[entry for entry in cache_entries(path) if entry["key"]!=key]
+    entries.append(dict(key=key,results=results,checksum=digest(results)))
+    room_io.atomic(path,encode(dict(entries=entries[-8:])))
 
 
 def fixed_policy(rows, options):
@@ -229,17 +418,212 @@ def fixed_policy(rows, options):
         "跨 0.5、1、1.5 m 直接匹配已有仿真（h_s=0.01 s）。基准策略按场景选择，仍非外部验证。")
 
 
+def parse_filters(value, columns):
+    filters={}
+    for pair in value.split(",") if value else []:
+        key, sep, raw=pair.partition("=")
+        key, raw=key.strip(),raw.strip()
+        require(sep and raw and key in columns and key not in filters,
+                "筛选格式为 列=值，多项用英文逗号分隔")
+        filters[key]=raw
+    return filters
+
+
+def fixed_grid_rows(rows, options):
+    """Freeze one declared policy per variant and scenario; match every other level."""
+    p,y,v=(options[k] for k in ("parameter","outcome","variant"))
+    scenario=[k.strip() for k in options["scenario"].split(",")]
+    policy=[k.strip() for k in options["strategy"].split(",")]
+    fields=[p,y,v,*scenario,*policy]
+    columns=set(rows[0])
+    require(len(set(fields))==len(fields) and set(fields)<=columns,
+            "参数、结果、方案、场景和策略列须互不重复且真实存在")
+    reference=number(options["reference"])
+    filters=parse_filters(options["filters"],columns)
+    selectors=parse_filters(options["selected"],columns)
+    require(not {p,y}.intersection(filters) and not {p,y}.intersection(selectors)
+            and all(filters[k]==selectors[k] for k in filters.keys() & selectors.keys()),
+            "基准筛选条件不能包含扰动参数或结果，也不能与固定筛选矛盾")
+    selected, index, cases_by_level={}, {}, {}
+    for row in rows:
+        if any(row[k]!=val for k,val in filters.items()):
+            continue
+        level=number(row[p])
+        case=tuple(row[k] for k in [v,*scenario])
+        strategy=tuple(row[k] for k in policy)
+        require(all(case) and len(case[0])<=80 and any(strategy),"方案、场景和策略标识不能为空")
+        key=(level,case,strategy)
+        require(key not in index,"同参数、方案、场景和策略下存在重复记录")
+        index[key]=row
+        cases_by_level.setdefault(level,set()).add(case)
+        if level==reference and all(row[k]==val for k,val in selectors.items()):
+            require(case not in selected,"基准水平同一方案场景选出了多个策略，请完善选中筛选")
+            selected[case]=strategy
+    levels=sorted(cases_by_level)
+    require(reference in cases_by_level and 2<=len(levels)<=32,"需要有效基准值和 2–32 个参数水平")
+    require(set(selected)==cases_by_level[reference] and all(cases==set(selected) for cases in cases_by_level.values()),
+            "基准选中策略须覆盖全部方案场景，各参数水平须包含相同方案场景")
+    fixed=[]
+    for level in levels:
+        for case,strategy in selected.items():
+            require((level,case,strategy) in index,"参数水平缺少固定策略的对应仿真")
+            fixed.append(index[level,case,strategy])
+    return fixed
+
+
+def fixed_policy_grid(rows, options):
+    p=options["parameter"]
+    reference=number(options["reference"])
+    policy=[k.strip() for k in options["strategy"].split(",")]
+    fixed=fixed_grid_rows(rows,options)
+    jobs,run,evaluate,detail=paired(fixed,dict(options,mode="paired",filters=""))
+    return jobs,run,evaluate,detail.split("若各水平")[0]+(
+        f"在 {p}={reference:g} 按基准选中条件逐方案场景冻结策略列 {', '.join(policy)}，"
+        "跨各参数水平匹配完全相同的场景及策略。该检验仍基于当前样本，不能替代外部验证。")
+
+
+def worst_case(rows, options):
+    """Compare each variant's minimum hit rate across levels, with paired scenario deletion."""
+    p,y,v=(options[k] for k in ("parameter","outcome","variant"))
+    scenario=[k.strip() for k in options["scenario"].split(",")]
+    matched=fixed_grid_rows(rows,options)
+    grid={}
+    for row in matched:
+        case=tuple(row[k] for k in scenario)
+        value=number(row[y])
+        require(value in (0,1),"跨水平最坏情形要求二元结果")
+        grid.setdefault(number(row[p]),{}).setdefault(row[v],{})[case]=int(value)
+    variants=sorted(next(iter(grid.values())))
+    require(len(variants)==2,"最坏情形比较须有两个方案")
+    a,b=variants
+    # The paired analysis also verifies this invariant, but this function is replayable alone.
+    cases=set(next(iter(grid.values()))[a])
+    require(len(cases)>=2 and all(cells.keys()==set(variants) and
+            all(set(values)==cases and all(x in (0,1) for x in values.values()) for values in cells.values())
+            for cells in grid.values()),"跨水平最坏情形要求完整配对二元结果")
+    counts={level:{variant:sum(values.values()) for variant,values in cells.items()} for level,cells in grid.items()}
+    minima={variant:min(cell[variant] for cell in counts.values()) for variant in variants}
+    differences=[]
+    for case in cases:
+        lower={variant:min(counts[level][variant]-grid[level][variant][case] for level in grid)
+               for variant in variants}
+        differences.append(lower[b]-lower[a])
+    n=len(cases)
+    return dict(A_min=minima[a],B_min=minima[b],count=n,
+                delta_pp=100*(minima[b]-minima[a])/n,
+                synchronized_low_pp=100*min(differences)/(n-1),
+                synchronized_high_pp=100*max(differences)/(n-1),
+                positive_deletions=sum(d>0 for d in differences),
+                zero_deletions=sum(d==0 for d in differences),
+                negative_deletions=sum(d<0 for d in differences))
+
+
+def algorithm_for(mode):
+    if mode in CONTINUOUS:
+        return continuous
+    return {"forecast":forecast,"paired":paired,"fixed-policy":fixed_policy,
+            "fixed-policy-grid":fixed_policy_grid}[mode]
+
+
+def engine_for(mode):
+    if mode in CONTINUOUS:
+        return "continuous-1"
+    return GRID_ENGINE if mode=="fixed-policy-grid" else ENGINE
+
+
+def verify_reports(raw, q, report, prior=None):
+    """Verify both stages against the same source before review, publication or replay."""
+    for item in ([report, prior] if prior is not None else [report]):
+        require(item["question"]==q and item["source"]==report["source"],
+                "科研报告与当前小问或来源不一致")
+        recompute(raw,item)
+
+
+def next_options(original,review):
+    suggestion=review.get("supplement")
+    if suggestion is None:
+        require("固定" in review["note"] and original["mode"]=="paired",
+                         "评审意见没有可自动执行的结构化补充建议")
+        # Legacy v0.18.0 raptor proposals retain their original interpretation.
+        return dict(original,mode="fixed-policy")
+    require(isinstance(suggestion,dict),"补充建议格式错误")
+    kind=suggestion.get("kind")
+    if kind=="bootstrap":
+        draws=suggestion.get("draws")
+        require(original["mode"] in CONTINUOUS and type(draws) is int and
+                max(199,original.get("draws",0))<draws<=5000,
+                "重采样须基于连续指标，增加至 200–5000 次并保持原种子")
+        return dict(original,mode="monte-carlo",draws=draws,seed=original.get("seed",181))
+    if kind=="more-noise":
+        repeats=suggestion.get("repeats")
+        require(original["mode"]=="forecast" and type(repeats) is int
+                         and original["repeats"]<repeats<=20,"增加扰动须保持原预测设置并增加至最多 20 次")
+        return dict(original,repeats=repeats)
+    require(kind=="fixed-policy" and original["mode"]=="paired",
+                     "补充类型与原实验不匹配")
+    names=("strategy","reference","filters","selected")
+    if type(suggestion.get("reference")) in (int,float):
+        suggestion=dict(suggestion,reference=str(suggestion["reference"]))
+    require(all(isinstance(suggestion.get(k),str) and len(suggestion[k])<=512 for k in names),
+                     "固定策略补充缺少策略列、基准或筛选条件")
+    # Before executing the plan its columns and values are validated against the CSV.
+    # The split must retain exactly the original selection scope at the reference.
+    def pairs(value):
+        parsed=[p.partition("=") for p in value.split(",") if p.strip()]
+        require(all(sep and k.strip() and v.strip() for k,sep,v in parsed),"筛选格式无效")
+        return {(k.strip(),v.strip()) for k,_,v in parsed}
+    require(pairs(original["filters"])==pairs(suggestion["filters"])|pairs(suggestion["selected"]),
+                     "补充实验必须保留原有基准选择条件")
+    return dict(original,mode="fixed-policy-grid",**{k:suggestion[k].strip() for k in names})
+
+
+def verify_publication(raw,q,report,review):
+    review=review or {}
+    initial=review.get("initialReport")
+    verify_reports(raw,q,report,initial)
+    if "chart" in report:
+        require(report["chart"]==chart_labels(report,review),"科研图例或单位与原始配置不一致")
+    history=review.get("history",[])
+    require(isinstance(history,list) and len(history)<=2,"科研补充历史异常")
+    previous=initial
+    decision=review.get("initialReview")
+    def verify_claim(item,verdict):
+        if item["options"]["mode"] in CONTINUOUS:
+            require(verdict.get("proposal")==review.get("proposal") and
+                    assess(item,review["proposal"])==verdict.get("assessment"),
+                    "方向判据或预设假设与实测记录不一致")
+    if initial and decision:
+        verify_claim(initial,decision)
+    for item in history:
+        prior=item["report"]
+        require(previous and decision and decision["decision"]=="补充" and
+                prior["options"]==next_options(previous["options"],decision),"科研补充历史与原建议不一致")
+        verify_reports(raw,q,prior)
+        require(prior["source"]==report["source"],"科研补充历史来源不一致")
+        previous,decision=prior,item["review"]
+        verify_claim(previous,decision)
+    if decision:
+        require(previous and decision["decision"]=="补充" and
+                report["options"]==next_options(previous["options"],decision),"复评与补充设置不一致")
+    if review:
+        verify_claim(report,review)
+
+
 def recompute(raw, report):
-    require(digest(raw)==report["sha256"] and report["engine"]==ENGINE,"科研源表或算法版本不符")
+    require(digest(raw)==report["sha256"] and report["engine"]==engine_for(report["options"]["mode"]),
+            "科研源表或算法版本不符")
     _, rows=table(raw)
     options=report["options"]
-    algorithm={"forecast":forecast,"paired":paired,"fixed-policy":fixed_policy}[options["mode"]]
+    algorithm=algorithm_for(options["mode"])
     jobs, run, evaluate, detail=algorithm(rows,options)
     results={}
     for job in jobs:
         results[job]=run(job,results)
     require(jobs==report["jobs"] and results==report["results"] and detail==report["detail"]
             and evaluate(results)==report["notes"],"科研复算与报告不一致")
+    if "worst_case" in report:
+        require(options["mode"]=="fixed-policy-grid" and worst_case(rows,options)==report["worst_case"],
+                "跨水平最坏情形复算与报告不一致")
     return results
 
 
@@ -258,21 +642,33 @@ def handle(board, q, body):
     raw = snapshot(files[source])
     keys, rows = table(raw)
     if action == "inspect":
-        return dict(sources=sources, source=source, columns=keys, options=defaults(keys), rows=len(rows))
+        inspected=dict(sources=sources, source=source, columns=keys, options=defaults(keys), rows=len(rows))
+        if {"r_m","n","hit","D_m","beta_deg","alpha_deg","tau1_s","tau2_s","escape","best_hunt","best_escape","h_s"}<=set(keys):
+            inspected["fixedOptions"]=dict(inspected["options"],mode="fixed-policy-grid",
+                                          strategy="alpha_deg,tau1_s,tau2_s,escape",reference="1",
+                                          filters="h_s=0.01",selected="best_hunt=1,best_escape=1")
+        return inspected
     opts = body.get("options", defaults(keys))
-    require(isinstance(opts, dict) and opts.get("mode") in ("paired", "forecast","fixed-policy"), "请选择实验类型")
+    require(isinstance(opts, dict) and opts.get("mode") in ("paired", "forecast","fixed-policy","fixed-policy-grid",*CONTINUOUS), "请选择实验类型")
     series = opts["mode"] == "forecast"
     fields = ("time", "target") if series else ("parameter", "variant", "outcome", "scenario", "filters")
+    if opts["mode"]=="fixed-policy-grid":
+        fields+=("strategy","reference","selected")
     require(all(isinstance(opts.get(k), str) and len(opts[k]) <= 512 for k in fields), "实验设置不完整")
     options = {k: opts[k].strip() for k in fields}
     options["mode"] = opts["mode"]
+    if options["mode"] in CONTINUOUS and "labels" in opts:
+        options["labels"]=validate_labels(opts["labels"])
+    if options["mode"]=="monte-carlo":
+        options.update(draws=opts.get("draws",1000),seed=opts.get("seed",181))
     if series:
         require(options["time"] in keys and options["target"] in keys, "预测列不存在")
         options["repeats"] = opts.get("repeats", 3)
-    algorithm = {"forecast":forecast,"paired":paired,"fixed-policy":fixed_policy}[options["mode"]]
+    algorithm = algorithm_for(options["mode"])
     jobs, run, evaluate, detail = algorithm(rows, options)
-    info = dict(engine=ENGINE, question=q, source=source, sha256=digest(raw), options=options)
-    key = digest([ENGINE, q, source, info["sha256"], {k:v for k,v in options.items() if k != "repeats"}])
+    engine=engine_for(options["mode"])
+    info = dict(engine=engine, question=q, source=source, sha256=digest(raw), options=options)
+    key = digest([engine, q, source, info["sha256"], {k:v for k,v in options.items() if k != "repeats"}])
     path = board.path.parent / f"research-{q}.json"
     require(not path.is_symlink(), "无效缓存路径")
     previous = cached(path, key)
@@ -281,6 +677,8 @@ def handle(board, q, body):
     require(type(budget) is int and 0 <= budget <= 32, "新增实验预算应为 0–32")
     plan = dict(**info, detail=detail, jobs=jobs, new=len(missing), reused=len(jobs)-len(missing),
                 budget=budget, modelCalls=0)
+    if options["mode"] in CONTINUOUS:
+        chart_labels(plan)
     plan["token"] = digest(plan)
     if action == "plan":
         return plan
@@ -294,8 +692,11 @@ def handle(board, q, body):
     if board.files().get(source) != files[source] or snapshot(files[source]) != raw:
         raise HTTPException(409, "实验期间数据发生变化，请重新预览")
     if missing:
-        room_io.atomic(path, encode(dict(key=key, results=previous, checksum=digest(previous))))
-    return dict(**plan, results=selected, notes=notes)
+        remember(path,key,previous)
+    report=dict(**plan, results=selected, notes=notes)
+    if options["mode"]=="fixed-policy-grid":
+        report["worst_case"]=worst_case(rows,options)
+    return report
 
 
 def install(app, board):
@@ -304,7 +705,10 @@ def install(app, board):
         with board.lock:
             try:
                 require(re.fullmatch(r"q[1-9][0-9]{0,2}", q), "无效分题")
-                if body.get("action") in ("team-start","team-status","team-resume","team-supplement","team-recheck"):
+                if body.get("action")=="team-audit":
+                    import research_team
+                    return research_team.audit(board,q,body)
+                if body.get("action") in ("team-start","team-status","team-resume","team-supplement-plan","team-supplement","team-recheck","team-manual"):
                     import research_team
                     return research_team.action(board,q,body)
                 if body.get("action")=="publish":

@@ -1,7 +1,8 @@
 #pg #pg-research { min-width:0; margin-bottom:12px; padding:12px; border:1px solid var(--border); border-radius:12px; overflow-wrap:anywhere; }
 #pg #pg-research summary { cursor:pointer; color:var(--text); font-weight:600; }
-#pg #pg-research :is(input,select,button,label) { box-sizing:border-box; max-width:100%; min-width:0; }
-#pg #pg-research :is(input,select) { width:100%; }
+#pg #pg-research :is(input,select,textarea,button,label) { box-sizing:border-box; max-width:100%; min-width:0; }
+#pg #pg-research :is(input,select,textarea) { width:100%; }
+#pg #pg-research textarea { resize:vertical; }
 #pg #pg-research :is(label,button,details,small) { display:block; margin-top:9px; }
 #pg #pg-research button { white-space:normal; }
 #pg .primary { background:var(--accent); color:var(--text-on-accent); border-color:var(--accent); }

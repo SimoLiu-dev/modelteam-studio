@@ -97,6 +97,17 @@ def normalize_raptor_reference(draft):
     draft["references"]="\n".join(f"{key} | {value}" for key,value in entries.items() if key==primary or key not in keys)
 
 
+def append_question_summary(text,q,summary):
+    """Place a supplement under its own question even when multiple questions are combined."""
+    heading=re.search(r"(?m)^第 "+re.escape(q[1:])+r" 问$",text)
+    if not heading:
+        return text.rstrip()+"\n"+summary
+    after=re.search(r"(?m)^第 \d+ 问$",text[heading.end():])
+    end=heading.end()+after.start() if after else len(text)
+    head=text[:end].rstrip()+"\n"+summary
+    return head+"\n\n"+text[end:] if after else head
+
+
 def combine(data, parts):
     fields = dict(paper.EMPTY)
     fields["title"] = data["name"]
@@ -240,9 +251,14 @@ def merge(series):
         evidence=research_artifacts.manuscript_evidence(board,supplement)
         if supplement["review"]:
             draft["log"]+="\n科研实验独立复核 · "+supplement["review"]["seat"]+" · "+supplement["review"]["decision"]
+            if "discussion" in evidence and supplement["review"]["decision"]=="通过":
+                if supplement["review"]["assessment"].get("status")!="pending":
+                    for field,key in (("abstract","summary"),("discussion","discussion"),("conclusion","conclusion")):
+                        draft[field]=append_question_summary(draft[field],q,evidence[key])
+            elif evidence.get("summary") and supplement["review"]["decision"]=="通过":
+                for field in ("abstract","conclusion"):
+                    draft[field]=append_question_summary(draft[field],q,evidence["summary"])
             if evidence["mode"]=="fixed-policy" and supplement["review"]["decision"]=="通过":
-                draft["abstract"]+="\n"+evidence["summary"]
-                draft["conclusion"]+="\n"+evidence["summary"]
                 draft["discussion"]=draft["discussion"].replace(
                     "固定策略跨半径的稳健性尚待验证。",
                     "补充固定策略实验进一步检验了所选网格内的跨半径稳健性，仍需独立场景验证。")

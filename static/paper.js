@@ -236,6 +236,11 @@
         scope.disabled=false;
         $('items').replaceChildren();
         const researchItems=Object.entries(items).filter(([,item])=>['科研实验结论','科研实验图'].includes(item.label));
+        if(Object.values(items).some(item=>item.label==='科研摘要')){
+            const compose=put($('items'),'button','科研自动成稿');
+            compose.onclick=()=>request('compose');
+            put($('items'),'small','按当前小问筛选更新摘要、检验、讨论和结论。保留手写段落，预览后再保存。');
+        }
         if(researchItems.length){
             const importButton=put($('items'),'button','将科研成果加入检验与灵敏度分析');
             importButton.onclick=()=>{
@@ -287,7 +292,7 @@
         try{
             const res=await fetch('/api/manuscript',{method:'POST',cache:'no-store',
                 headers:{'Content-Type':'application/json','X-Session-Token':window.__SESSION_TOKEN__},
-                body:JSON.stringify({action,questions:qs(),profile:profile(),draft:data?.draft,revision:data?.revision})});
+                body:JSON.stringify({action,questions:qs(),question:scope.value,profile:profile(),draft:data?.draft,revision:data?.revision})});
             if(!res.ok)throw Error((await res.json()).detail||'请求失败');
             if(action==='word'){
                 const blob=await res.blob();
@@ -311,6 +316,13 @@
             $('qs').value=data.questions.join(' ');
             render();
             validate();
+            if(action==='compose'){
+                dirty=true;
+                select('abstract');page(false);
+                $('preview').scrollTop=0;
+                status('科研成稿预览 · 未保存 · '+data.compiled.errors.length+' 项引用错误',data.compiled.errors.length?'risk':'info');
+                return true;
+            }
             if(action==='load'){
                 select(field);side(true,false);
                 if(!data.revision && !data.compiled.errors.length && !Object.values(data.draft).some(v=>v.trim())){

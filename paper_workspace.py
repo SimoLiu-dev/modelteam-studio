@@ -37,6 +37,8 @@ ENGLISH = {
     "log":mcm.AI_TITLE,
 }
 TOKEN = re.compile(r"\[\[([^\]\n]+)\]\]|\[@([^\]\n]+)\]")
+RESEARCH_FIELDS={"科研摘要":"abstract","科研实验结论":"validation","科研实验图":"validation",
+                 "科研讨论":"discussion","科研结论":"conclusion"}
 KEY = re.compile(r"[A-Za-z0-9_-]{1,50}")
 
 
@@ -58,6 +60,11 @@ def collect(board, questions):
             add("科研实验结论", evidence["text"], source, research["version"])
             add("科研实验图", evidence["caption"],
                 research["files"]["figure"], research["hashes"]["figure"], research["files"]["figure"])
+            review=research.get("review") or {}
+            if ("discussion" in evidence and review.get("decision")=="通过" and
+                    review["assessment"].get("status")!="pending"):
+                for label,key in (("科研摘要","summary"),("科研讨论","discussion"),("科研结论","conclusion")):
+                    add(label,evidence[key],source,research["version"])
         elif f"results/{q}_research.json" in paths:
             notes.append(q+" 科研实验源数据或成果已变化，请重新发布后更新引用")
         path, record = modeler.load(board, q)
@@ -103,6 +110,25 @@ def collect(board, questions):
         elif f"results/{q}_experiment.json" in paths:
             notes.append(q+" "+result["reason"])
     return items, notes
+
+
+def compose_research(draft,items,questions):
+    """Update generated references only. The caller owns preview and explicit saving."""
+    updated=dict(draft)
+    for q in dict.fromkeys(questions):
+        keys={item["label"]:key for key,item in items.items() if item["q"]==q}
+        if not RESEARCH_FIELDS.keys()<=keys.keys():
+            raise ValueError(q+" 暂无可成稿的完整复核证据，请先完成复评或更新实验")
+        for label,field in RESEARCH_FIELDS.items():
+            token="[["+keys[label]+"]]"
+            pattern=r"\[\["+re.escape(q+":"+label+":")+r"[0-9a-f]{16}\]\]"
+            text,count=re.subn(pattern,lambda _:token,updated[field])
+            if not count:
+                text+=("\n" if text else "")+token
+            if len(text)>80000:
+                raise ValueError("科研成稿超出章节长度限制，请精简后重试")
+            updated[field]=text
+    return updated
 
 
 def compile_text(draft, items, profile=None, library=None):
@@ -398,7 +424,7 @@ def install(app, board):
                     raise ValueError("稿件路径异常")
                 saved = room_io.read_snapshot(path) if path.exists() else dict(revision=0,draft=EMPTY,questions=["q1"])
                 action = body.get("action")
-                if action not in ("load","save","check","word"):
+                if action not in ("load","save","check","word","compose"):
                     raise ValueError("未知操作")
                 data = saved if action=="load" else body
                 fallback = mcm.DEFAULT if path.exists() else mcm.NEW
@@ -417,6 +443,13 @@ def install(app, board):
                     room_io.atomic(path,json.dumps(dict(revision=rev,draft=draft,questions=qs,profile=profile),ensure_ascii=False))
                     return {"revision":rev}
                 items, notes = collect(board, list(dict.fromkeys(qs)))
+                if action=="compose":
+                    if body.get("revision")!=rev:
+                        raise HTTPException(409,"稿件已有新版本，请刷新后再成稿")
+                    target=body.get("question","")
+                    if target and target not in qs:
+                        raise ValueError("请选择稿件内的小问")
+                    draft=compose_research(draft,items,[target] if target else qs)
                 result = compile_text(draft,items,profile,getattr(board,"knowledge",None))
                 if action == "word":
                     if result["errors"]:
