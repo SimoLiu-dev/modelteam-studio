@@ -35,7 +35,7 @@ def start_task(board,q,state,role,seat,message):
     if seat not in board.review_online():
         raise ValueError("科研席位离线："+seat)
     board.engine.check_quota(seat)
-    stage = "对比实验" if role=="plan" else "复核"
+    stage = "对比实验" if role in ("plan","repair") else "复核"
     return board.engine.start("user", f"@{seat} 【{q} · {stage}】【自主科研】\n"+
                               message.replace("@","＠"), q, source=source)
 
@@ -139,6 +139,16 @@ def progress(board,q,state,*,recheck_verified=False):
                    'unit 为指标单位、a 和 b 分别为 A 和 B 的简短真实名称。名称最多28字，单位最多12字。'
                    '按原始 A/B 顺序使用题意确认的信息，未知字段省略，不猜单位。'
                    if p["options"]["mode"] in research.CONTINUOUS else "")
+            if p["options"]["mode"]=="arena":
+                extra+=("请根据题意与训练段趋势和滞后误差线索独立设计组合，不得将训练段线索当作验证成绩，严格按计划中的 minGain 百分比预设降幅，"
+                        "同时返回 candidates 数组，长度必须与计划相同。除内置上期基线外选择不同模型。"
+                        '每项格式 {"kind":"trend","window":7}，kind 可为 mean 移动平均、lag 季节滞后、'
+                        "trend 局部线性外推或 ridge 岭自回归。窗口为 2–20 整数，ridge 上限为 8。"
+                        '可选至多一项 {"kind":"formula","program":{"method":"说明计算依据与局限",'
+                        '"code":"result = 2*x - col(\'lag2\')","tests":[{"x":3,"cols":{"lag2":2},"expected":4},'
+                        '{"x":4,"cols":{"lag2":3},"expected":5}]}}。'
+                        "仅允许受限 Python 标量赋值，必须用上期值 x，col 仅支持 lag2、lag7、mean3、mean7，"
+                        "必须附 2–5 个覆盖全部所用列且输出不同的样例。不允许导入或读取未来。")
             if state.get("design"):
                 columns=research.handle(board,q,dict(action="inspect",source=p["source"]))["columns"]
                 extra+=("请自主设计一个与原指标不同、能回答题意的新指标，按新指标设定判据，在 labels 中给出 outcome 和单位。"
@@ -158,8 +168,16 @@ def progress(board,q,state,*,recheck_verified=False):
                    "严格返回 JSON {\"hypothesis\":\"...\",\"criterion\":\"...\",\"limitation\":\"...\"}；"
                    +extra+"不执行代码，不修改项目。以下为数据："+research.encode(
                        dict(plan=p,context=state.get("context",""))))
-            uid = state["tasks"].get("plan") or start_task(board,q,state,"plan",state["planner"],msg)
-            state["tasks"]["plan"]=uid
+            slot="repair" if state.get("repairRequest") else "plan"
+            if slot=="repair":
+                msg+=("上一版未通过本地预检，尚未运行验证和留出试验。仅修正候选配置或自测，"
+                      "只返回含 candidates 的 JSON，保留原假设、基线和验收门槛。"+
+                      research.encode(state["repairRequest"]))
+                if slot not in state["tasks"]:
+                    research.require(len(state["tasks"])+2<=state["modelBudget"],"修正后须为独立复核保留一回合")
+                    board.engine.check_quota(state["planner"],state["reviewer"])
+            uid = state["tasks"].get(slot) or start_task(board,q,state,slot,state["planner"],msg)
+            state["tasks"][slot]=uid
             save(board,q,state)
             task=board.engine.tasks[uid]
             if task["state"]!="待复核":
@@ -167,9 +185,32 @@ def progress(board,q,state,*,recheck_verified=False):
                     raise ValueError("规划回报未完成，请检查协作任务")
                 return state
             obj=response(task)
+            if slot=="repair":
+                obj=dict(state["proposal"],candidates=obj.get("candidates"))
             if not all(deep_review.valid_text(obj.get(k),500) for k in ("hypothesis","criterion","limitation")):
                 raise ValueError("实验假设、验收标准或局限缺失")
             state["proposal"]={k:obj[k] for k in ("hypothesis","criterion","limitation")}
+            if p["options"]["mode"]=="arena":
+                candidates=obj.get("candidates")
+                args["options"]=dict(p["options"],candidates=candidates)
+                try:
+                    research.require(isinstance(candidates,list) and len(candidates)==len(p["options"]["candidates"]),
+                                     "候选模型数量与计划不符，未派发评委")
+                    fresh=research.handle(board,q,dict(action="plan",**args))
+                except (HTTPException,ValueError) as exc:
+                    if slot!="plan" or not state.get("repair") or not state.get("autoBudget"):
+                        raise
+                    reason=str(exc.detail if isinstance(exc,HTTPException) else exc)
+                    state["repairRequest"]=dict(reason=reason[:200],candidates=research.encode(candidates)[:2400])
+                    save(board,q,state)
+                    return progress(board,q,state)
+                gain=p["options"]["minGain"]
+                state["proposal"].update(candidates=candidates,minGain=gain,
+                    criterion=f"按验证 MAE 选型，留出 MAE 须比上期值基线严格降低超过 {gain:g}%。",
+                    rationale=obj["criterion"])
+                research.require(fresh["sha256"]==p["sha256"] and fresh["new"]<=p["budget"],
+                                 "数据已变化或预测组合超出预算")
+                state["plan"]=p=fresh
             if p["options"]["mode"] in research.CONTINUOUS:
                 research.require(obj.get("claim") in ("higher","lower","reversal"),"规划席缺少可核验的方向 claim")
                 if state.get("structured"):
@@ -307,7 +348,7 @@ def progress(board,q,state,*,recheck_verified=False):
             save(board,q,state)
     except (ValueError, OSError, HTTPException, RuntimeError, KeyError) as exc:
         state["reason"]=str(exc.detail if isinstance(exc,HTTPException) else exc)[:300]
-        if state["phase"]=="规划" and state.get("structured") and isinstance(exc,HTTPException) and state.get("proposal"):
+        if state["phase"]=="规划" and state.get("structured") and isinstance(exc,(HTTPException,ValueError)) and state.get("proposal"):
             state["phase"]="阻塞"
             save(board,q,state)
             return state
@@ -341,7 +382,8 @@ def audit(board,q,body):
     paths=board.files()
     payload=room_io.read_snapshot(paths[receipt["files"]["report"]])
     report,review=payload["report"],payload["review"]
-    research.require(review and review.get("assessment",{}).get("checks") and
+    arena=report["options"]["mode"]=="arena"
+    research.require(review and (arena or review.get("assessment",{}).get("checks")) and
                      review==state.get("finalReview",state["review"]) and review["proposal"]==state["proposal"],
                      "缺少一致的结构化验收记录")
     raw=research.snapshot(paths[receipt["source"]])
@@ -359,12 +401,15 @@ def audit(board,q,body):
         check=decision["assessment"]
         rounds.append(dict(role=role,decision=decision["decision"],note=decision["note"],
                            supplement=decision.get("supplement"),options=item["options"],
-                           status=check["status"],levels=research.acceptance_rows(item,check)))
+                           status=check["status"],levels=[] if arena else research.acceptance_rows(item,check)))
+        if arena:
+            rounds[-1].update(results=item["results"],jobs=item["jobs"],verdict=check["text"])
     research.require(research_artifacts.current(board,q)==receipt,"复算期间成果已变化，请刷新进度")
     return dict(schema=1,question=q,version=receipt["version"],source=receipt["source"],
+                repairReason=state.get("repairRequest",{}).get("reason"),
                 sourceHash=receipt["sourceHash"],hashes=receipt["hashes"],planner=state["planner"],
                 reviewer=state["reviewer"],dispatched=len(state["tasks"]),modelBudget=state["modelBudget"],
-                proposal=review["proposal"],chart=report["chart"],rounds=rounds)
+                proposal=review["proposal"],chart=report.get("chart",{}),rounds=rounds)
 
 
 def action(board,q,body):
@@ -387,7 +432,11 @@ def _action(board,q,body):
     if op=="team-manual":
         research.require(state.get("autoBudget") and body.get("id")==state["id"],"科研任务已变化，请刷新进度")
         state["autoBudget"]=0
-        state["modelBudget"]=max(2,len(state["tasks"]))
+        state["modelBudget"]=max(2+int("repair" in state["tasks"]),len(state["tasks"]))
+        if state.get("repairRequest") and "repair" not in state["tasks"]:
+            state.update(phase="阻塞",reason="已停止自动修正，未追加派发。")
+            save(board,q,state)
+            return state
         # A recheck already committed for dispatch may still be waiting for an online seat.
         phase=state.get("resumePhase") if state["phase"]=="需处理" else state["phase"]
         if phase=="复评" and followup_role(state) not in state["tasks"]:
@@ -432,6 +481,8 @@ def _action(board,q,body):
     plan=research.handle(board,q,dict(body,action="plan"))
     design=body.get("design",False)
     research.require(type(design) is bool and "program" not in plan["options"],"自主科研须从原始指标开始")
+    if plan["options"]["mode"]=="arena":
+        research.require(plan["budget"]>=len(plan["jobs"]),"自主设计须为全部候选和扰动预留预算")
     if design:
         research.require(plan["options"]["mode"] in research.CONTINUOUS and plan["budget"]>=len(plan["jobs"]),
                          "自编实验须选连续指标，并为所有水平预留实验预算")
@@ -447,8 +498,11 @@ def _action(board,q,body):
     local=body.get("supplementBudget",0)
     research.require(type(auto) is int and 0<=auto<=3,"自动复评上限应为 0–3 回合")
     research.require(type(local) is int and 0<=local<=32,"自动补充实验总预算应为 0–32 项")
-    state=dict(id=uuid.uuid4().hex,phase="规划",plan=plan,planner=planner,reviewer=reviewer,design=design,
-               structured=plan["options"]["mode"] in research.CONTINUOUS,
+    repair=body.get("repair",False)
+    research.require(type(repair) is bool and (not repair or auto and plan["options"]["mode"]=="arena"),
+                     "仅多模型预测可以使用已授权的额外回合修正方案")
+    state=dict(id=uuid.uuid4().hex,phase="规划",plan=plan,repair=repair,planner=planner,reviewer=reviewer,design=design,
+               structured=plan["options"]["mode"] in (*research.CONTINUOUS,"arena"),
                tasks={},modelBudget=2+auto,autoBudget=auto,supplementBudget=local,supplementUsed=0,
                context=context.strip())
     save(board,q,state)

@@ -42,12 +42,16 @@ def require(condition, message):
 def snapshot(path):
     with path.open("rb") as stream:
         data = stream.read(LIMIT + 1)
-    require(len(data) <= LIMIT, "CSV 上限为 4 MiB")
+    require(len(data) <= LIMIT, "数据文件上限为 4 MiB")
     return data
 
 
-def table(data):
-    reader = csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
+def table(data,source=""):
+    if source.lower().endswith(".json"):
+        from research_lab import records
+        return records(data)
+    separator="\t" if source.lower().endswith(".tsv") else ","
+    reader = csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), delimiter=separator, strict=True)
     keys = [v.strip() for v in next(reader, [])]
     require(2 <= len(keys) <= 64 and len(set(keys)) == len(keys)
             and all(0 < len(k) <= 80 for k in keys), "需要 2–64 个非空且不重复的列名")
@@ -78,7 +82,7 @@ def defaults(keys):
     return dict(mode="forecast", time=keys[0], target=keys[1], repeats=3)
 
 
-def forecast(rows, options):
+def series_values(rows, options):
     t, y = options["time"], options["target"]
     require(t != y and len(rows) >= 40, "时间与目标列须不同，至少需要 40 行")
     try:
@@ -88,7 +92,11 @@ def forecast(rows, options):
     step = times[1] - times[0]
     require(step > 0 and all(math.isclose(b-a, step, rel_tol=1e-7)
                             for a, b in zip(times, times[1:])), "时间须递增且等间隔，可用整数期号或 ISO 日期")
-    values = [number(r[y]) for r in rows]
+    return [number(r[y]) for r in rows]
+
+
+def forecast(rows, options):
+    values = series_values(rows,options)
     a, b = len(rows)*3//5, len(rows)*4//5
     scale = pstdev(values[:a])
     repeats = options["repeats"]
@@ -305,6 +313,9 @@ def rule_levels(plan,proposal):
 
 def assess(report,proposal):
     """Test a predeclared direction without treating an approved review as a positive result."""
+    if report["options"]["mode"]=="arena":
+        from research_lab import verdict, TEST
+        return verdict(report["results"][TEST],report["options"]["minGain"])
     if report["options"]["mode"] not in CONTINUOUS:
         return None
     claim=proposal.get("claim")
@@ -555,6 +566,9 @@ def worst_case(rows, options):
 
 
 def algorithm_for(mode):
+    if mode=="arena":
+        from research_lab import arena
+        return arena
     if mode in CONTINUOUS:
         return continuous
     return {"forecast":forecast,"paired":paired,"fixed-policy":fixed_policy,
@@ -562,6 +576,8 @@ def algorithm_for(mode):
 
 
 def engine_for(mode):
+    if mode=="arena":
+        return "arena-1"
     if mode in CONTINUOUS:
         return "continuous-1"
     return GRID_ENGINE if mode=="fixed-policy-grid" else ENGINE
@@ -592,7 +608,7 @@ def next_options(original,review):
         return dict(original,mode="monte-carlo",draws=draws,seed=original.get("seed",181))
     if kind=="more-noise":
         repeats=suggestion.get("repeats")
-        require(original["mode"]=="forecast" and type(repeats) is int
+        require(original["mode"] in ("forecast","arena") and type(repeats) is int
                          and original["repeats"]<repeats<=20,"增加扰动须保持原预测设置并增加至最多 20 次")
         return dict(original,repeats=repeats)
     require(kind=="fixed-policy" and original["mode"]=="paired",
@@ -624,6 +640,12 @@ def verify_publication(raw,q,report,review):
     previous=initial
     decision=review.get("initialReview")
     def verify_claim(item,verdict):
+        if item["options"]["mode"]=="arena":
+            proposal=review.get("proposal") or {}
+            require(proposal==verdict.get("proposal") and
+                    proposal.get("candidates")==item["options"]["candidates"] and
+                    proposal.get("minGain")==item["options"]["minGain"] and
+                    assess(item,proposal)==verdict.get("assessment"),"预测方案、降幅或验收记录不一致")
         if item["options"]["mode"] in CONTINUOUS:
             require(item["options"].get("program")==review["proposal"].get("program"),
                     "自编指标与预设实验不一致")
@@ -650,8 +672,10 @@ def verify_publication(raw,q,report,review):
 def recompute(raw, report):
     require(digest(raw)==report["sha256"] and report["engine"]==engine_for(report["options"]["mode"]),
             "科研源表或算法版本不符")
-    _, rows=table(raw)
+    keys, rows=table(raw,report["source"])
     options=report["options"]
+    rows,prep=prepare_rows(keys,rows,options)
+    require(report.get("preparation")==prep,"数据清洗记录与原始表不一致")
     algorithm=algorithm_for(options["mode"])
     jobs, run, evaluate, detail=algorithm(rows,options)
     results={}
@@ -659,26 +683,45 @@ def recompute(raw, report):
         results[job]=run(job,results)
     require(jobs==report["jobs"] and results==report["results"] and detail==report["detail"]
             and evaluate(results)==report["notes"],"科研复算与报告不一致")
+    if "diagnostics" in report:
+        from research_diagnostics import assess as diagnose
+        require(options["mode"]=="arena" and report["diagnostics"]==diagnose(rows,options,results),
+                "留出稳定性诊断与复算不一致")
     if "worst_case" in report:
         require(options["mode"]=="fixed-policy-grid" and worst_case(rows,options)==report["worst_case"],
                 "跨水平最坏情形复算与报告不一致")
     return results
 
 
+def prepare_rows(keys,rows,options):
+    if "clean" not in options:
+        return rows,None
+    from research_lab import clean
+    cleaned=clean(keys,rows,options["clean"])
+    return cleaned,dict(before=len(rows),after=len(cleaned),sha256=digest(cleaned))
+
+
 def handle(board, q, body):
     require(re.fullmatch(r"q[1-9][0-9]{0,2}", q), "无效分题")
     action = body.get("action")
-    require(action in ("sources", "inspect", "plan", "run"), "无效操作")
+    require(action in ("sources", "inspect", "profile", "plan", "run"), "无效操作")
     files = board.files()
     result = f"results/{q}_results.csv"
-    sources = sorted((s for s in files if s == result or s.startswith("inputs/") and s.lower().endswith(".csv")),
-                     key=lambda s: (s != result, s))
+    sources = sorted((s for s in files if s == result or s.startswith("inputs/") and s.lower().endswith((".csv",".tsv",".json",".xlsx"))),
+                     key=lambda s: (s != result, not s.lower().endswith(".csv"), s))
     if action == "sources" or (not sources and action == "inspect"):
         return dict(sources=sources)
     source = body.get("source", sources[0] if sources else "")
-    require(source in sources, "请选择当前小问的结果 CSV 或 inputs 中的 CSV")
+    require(source in sources, "请选择当前小问的结果表或 inputs 中的 CSV、TSV、JSON")
     raw = snapshot(files[source])
-    keys, rows = table(raw)
+    require(not source.lower().endswith(".xlsx"),"请先选择 Excel 工作表并生成快照")
+    keys, rows = table(raw,source)
+    if action=="profile":
+        from research_lab import profile
+        recipe=body.get("clean",{})
+        cleaned,prep=prepare_rows(keys,rows,dict(clean=recipe))
+        return dict(source=source,sha256=digest(raw),clean=recipe,preparation=prep,
+                    **profile(keys,cleaned))
     if action == "inspect":
         inspected=dict(sources=sources, source=source, columns=keys, options=defaults(keys), rows=len(rows))
         if {"r_m","n","hit","D_m","beta_deg","alpha_deg","tau1_s","tau2_s","escape","best_hunt","best_escape","h_s"}<=set(keys):
@@ -687,14 +730,27 @@ def handle(board, q, body):
                                           filters="h_s=0.01",selected="best_hunt=1,best_escape=1")
         return inspected
     opts = body.get("options", defaults(keys))
-    require(isinstance(opts, dict) and opts.get("mode") in ("paired", "forecast","fixed-policy","fixed-policy-grid",*CONTINUOUS), "请选择实验类型")
-    series = opts["mode"] == "forecast"
+    require(isinstance(opts, dict) and opts.get("mode") in ("paired", "forecast","arena","fixed-policy","fixed-policy-grid",*CONTINUOUS), "请选择实验类型")
+    series = opts["mode"] in ("forecast","arena")
     fields = ("time", "target") if series else ("parameter", "variant", "outcome", "scenario", "filters")
     if opts["mode"]=="fixed-policy-grid":
         fields+=("strategy","reference","selected")
     require(all(isinstance(opts.get(k), str) and len(opts[k]) <= 512 for k in fields), "实验设置不完整")
     options = {k: opts[k].strip() for k in fields}
     options["mode"] = opts["mode"]
+    if "clean" in opts:
+        options["clean"]=opts["clean"]
+    rows,prep=prepare_rows(keys,rows,options)
+    if options["mode"]=="arena":
+        from research_lab import DEFAULT,training_signal
+        candidates=opts.get("candidates")
+        if "candidates" not in opts:
+            candidates=DEFAULT
+            if opts.get("time") in keys and opts.get("target") in keys:
+                signal=training_signal(series_values(rows,options))
+                if signal["lagMAE"]<.9*signal["naiveMAE"]:
+                    candidates=[dict(kind="lag",window=signal["lag"]),*DEFAULT[1:]]
+        options.update(candidates=candidates,minGain=opts.get("minGain",0))
     if options["mode"] in CONTINUOUS and "labels" in opts:
         options["labels"]=validate_labels(opts["labels"])
     if "program" in opts:
@@ -709,6 +765,8 @@ def handle(board, q, body):
     jobs, run, evaluate, detail = algorithm(rows, options)
     engine=engine_for(options["mode"])
     info = dict(engine=engine, question=q, source=source, sha256=digest(raw), options=options)
+    if prep:
+        info["preparation"]=prep
     key = digest([engine, q, source, info["sha256"], {k:v for k,v in options.items() if k != "repeats"}])
     path = board.path.parent / f"research-{q}.json"
     require(not path.is_symlink(), "无效缓存路径")
@@ -735,6 +793,9 @@ def handle(board, q, body):
     if missing:
         remember(path,key,previous)
     report=dict(**plan, results=selected, notes=notes)
+    if options["mode"]=="arena":
+        from research_diagnostics import assess as diagnose
+        report["diagnostics"]=diagnose(rows,options,selected)
     if options["mode"]=="fixed-policy-grid":
         report["worst_case"]=worst_case(rows,options)
     return report
@@ -746,6 +807,15 @@ def install(app, board):
         with board.lock:
             try:
                 require(re.fullmatch(r"q[1-9][0-9]{0,2}", q), "无效分题")
+                if body.get("action")=="external-replay":
+                    import research_external_replay
+                    return research_external_replay.replay(board,q,body)
+                if body.get("action") in ("external-preview","external-register","external-status"):
+                    import research_external
+                    return research_external.handle(board,q,body)
+                if body.get("action") in ("sheets","sheet-preview","sheet-import"):
+                    import research_excel
+                    return research_excel.handle(board,body)
                 if body.get("action") in ("history","history-open","history-compare","history-pin",
                                           "history-unpin","history-select"):
                     import research_history

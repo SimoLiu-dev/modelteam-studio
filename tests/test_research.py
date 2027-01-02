@@ -128,6 +128,10 @@ class Research(unittest.TestCase):
         self.assertIn("2 m/s 仅作观察，不参与假设验收",sections["discussion"])
         self.assertIn("3 m/s 未达到预设阈值",sections["discussion"])
         self.assertIn("2 个指定水平",sections["summary"])
+        report["proseVersion"]=3
+        revised=research_artifacts.continuous_sections(report,dict(assessment=check))
+        self.assertNotIn("实测水平",revised["discussion"])
+        self.assertIn("仅作观察",revised["discussion"])
 
     def test_cycling_chart_keeps_percentages_whole_and_keys_the_difference_axis(self):
         labels = dict(a="balanced（去程配能50%）", b="front（去程配能60%）")

@@ -161,6 +161,30 @@ test('programmer: code workspace, experiment modes, and preflight', async ({ pag
         await tapAfterScrolling(lab.getByText('生成科研图并联动论文'));
         await expect(lab).toContainText('已生成图表及论文证据',{timeout:15000});
     }
+    await tapAfterScrolling(lab.getByText('数据实验室 · 全表体检与清洗'));
+    await tapAfterScrolling(lab.getByText('检查全部记录'));
+    await expect(lab).toContainText('剩余重复');
+    await expectNoHorizontalOverflow(page,overflowScopes);
+    await lab.getByLabel('实验类型').selectOption('arena');
+    await tapAfterScrolling(lab.getByText('预览实验计划'));
+    await expect(lab).toContainText('验证 MAE 最小选型');
+    await tapAfterScrolling(lab.getByText('运行本地实验'));
+    await expect(lab).toContainText('留出 RMSE');
+    await tapAfterScrolling(lab.getByText('留出稳定性与异常影响'));
+    await expect(lab.getByText(/探索性 95% 区间/)).toBeVisible();
+    await expectNoHorizontalOverflow(page,overflowScopes);
+    await page.screenshot({path:testInfo.outputPath('arena-390px-125.png')});
+    if(process.env.MODELTEAM_TEST_RESEARCH==='1'){
+        await lab.getByLabel('数据文件').selectOption('inputs/series.xlsx');
+        await tapAfterScrolling(lab.getByRole('button',{name:'预览工作表',exact:true}));
+        await expect(lab).toContainText('表头第 2 行');
+        await expect(lab).toContainText('已按 date 转为升序');
+        await tapAfterScrolling(lab.getByRole('button',{name:'确认生成快照并分析',exact:true}));
+        await expect(lab.getByText('数据实验室 · 全表体检与清洗')).toBeVisible();
+        await expect(lab.getByLabel('数据文件')).toHaveValue(/^inputs\/sheet_[0-9a-f]{16}\.csv$/);
+        await expectNoHorizontalOverflow(page,overflowScopes);
+        await page.screenshot({path:testInfo.outputPath('excel-import-390px-125.png')});
+    }
     await lab.getByLabel('数据文件').selectOption('inputs/strategies.csv');
     await lab.getByLabel('实验类型').selectOption('fixed-policy-grid');
     await lab.getByLabel('参数列').selectOption('level');
@@ -652,4 +676,29 @@ test('contest: setup, schedule and stage cards, and safe confirmation actions', 
     await back.tap();
     await expect(contest).toBeHidden();
     await expect(dashboard).toBeVisible();
+});
+
+
+test('forecast evidence: confirm replay, cancel and verify at 390px', async ({page}, testInfo)=>{
+    test.skip(process.env.MODELTEAM_TEST_RESEARCH!=='1','Local solver environment required');
+    await tapAfterScrolling(page.getByRole('button',{name:'编程手',exact:true}));
+    const pg=page.getByRole('dialog',{name:'编程手',exact:true});
+    if(await pg.locator('#ide').isVisible())await tapAfterScrolling(pg.locator('#ide-experiment'));
+    const lab=pg.locator('#pg-research');
+    await tapAfterScrolling(lab.locator('summary').first());
+    await lab.getByLabel('数据文件').selectOption('inputs/z_forecast.csv');
+    await tapAfterScrolling(lab.getByRole('button',{name:'登记独立预测证据',exact:true}));
+    await tapAfterScrolling(lab.getByRole('button',{name:'确认登记并联动论文手',exact:true}));
+    const replay=lab.getByRole('button',{name:'独立目录复跑并核验',exact:true});
+    await tapAfterScrolling(replay);
+    const confirm=page.locator('#mt-confirm[open]');
+    await expect(confirm).toContainText('普通进程拥有本机用户权限');
+    await expectInViewport(confirm);
+    await tapAfterScrolling(confirm.locator('#mt-confirm-cancel'));
+    await expect(replay).toBeVisible();
+    await tapAfterScrolling(replay);
+    await tapAfterScrolling(confirm.locator('#mt-confirm-ok'));
+    await expect(lab).toContainText('复跑输出逐字节一致',{timeout:15000});
+    await expectNoHorizontalOverflow(page,'#pg, #pg-research');
+    await page.screenshot({path:testInfo.outputPath('forecast-replay-390px-125.png')});
 });

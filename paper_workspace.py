@@ -9,6 +9,8 @@ import experiments
 import mcm_report as mcm
 import modeler
 import paper_math
+import paper_research
+import research_external
 import room_io
 
 SECTIONS = [
@@ -42,7 +44,7 @@ RESEARCH_FIELDS={"科研摘要":"abstract","科研实验结论":"validation","�
 KEY = re.compile(r"[A-Za-z0-9_-]{1,50}")
 
 
-def collect(board, questions):
+def collect(board, questions, *, verify=()):
     paths, rows = board.files(), board.rounds()
     items, notes = {}, []
 
@@ -50,6 +52,7 @@ def collect(board, questions):
         digest = hashlib.sha256(json.dumps([source, version, text]).encode()).hexdigest()[:16]
         key = f"{q}:{label}:{digest}"
         items[key] = dict(label=label, q=q, text=str(text), source=source, image=image)
+        return key
 
     for q in questions:
         import research_artifacts
@@ -57,16 +60,39 @@ def collect(board, questions):
         if research:
             source = research["files"]["report"]
             evidence=research_artifacts.manuscript_evidence(board,research)
-            add("科研实验结论", evidence["text"], source, research["version"])
+            result_key=add("科研实验结论", evidence["text"], source, research["version"])
             add("科研实验图", evidence["caption"],
                 research["files"]["figure"], research["hashes"]["figure"], research["files"]["figure"])
             review=research.get("review") or {}
+            payload=room_io.read_snapshot(board.project/source)
+            report=payload["report"]
+            if q in verify:
+                from research import verify_publication, snapshot, HTTPException as ResearchError
+                try:
+                    verify_publication(snapshot(paths[research["source"]]),q,report,payload["review"])
+                except ResearchError as exc:
+                    raise ValueError(q+" 科研复算失败 · "+str(exc.detail)) from exc
+                if research_artifacts.current(board,q)!=research:
+                    raise ValueError(q+" 复算期间科研版本已变化")
             if ("discussion" in evidence and review.get("decision")=="通过" and
                     review["assessment"].get("status")!="pending"):
                 for label,key in (("科研摘要","summary"),("科研讨论","discussion"),("科研结论","conclusion")):
                     add(label,evidence[key],source,research["version"])
+                items[result_key]["facts"]=paper_research.facts(report)
+                for label,text in paper_research.sections(report,review,research["version"]).items():
+                    add(label,text,source,research["version"])
         elif f"results/{q}_research.json" in paths:
             notes.append(q+" 科研实验源数据或成果已变化，请重新发布后更新引用")
+        external=research_external.current(board,q)
+        if external:
+            from research_external_replay import current as replay_current
+            replay=replay_current(board,q,external)
+            for label, text in research_external.sections(external,replay).items():
+                key=add(label,text,external["descriptor"],external["version"])
+                if label=="远期预测方法" and external["definition"].get("reference"):
+                    items[key]["reference"]=external["definition"]["reference"]
+        elif research_external.receipt_path(board,q).exists():
+            notes.append(q+" 远期预测证据或关联文件已变化，请重新预览登记")
         path, record = modeler.load(board, q)
         if path.exists():
             c = modeler.validate(record["config"])
@@ -112,19 +138,36 @@ def collect(board, questions):
     return items, notes
 
 
-def compose_research(draft,items,questions):
+def compose_research(draft,items,questions,*,extended=False):
     """Update generated references only. The caller owns preview and explicit saving."""
     updated=dict(draft)
     for q in dict.fromkeys(questions):
         keys={item["label"]:key for key,item in items.items() if item["q"]==q}
-        if not RESEARCH_FIELDS.keys()<=keys.keys():
+        fields={**RESEARCH_FIELDS,**paper_research.EXTRA} if extended else RESEARCH_FIELDS
+        have_research=fields.keys()<=keys.keys()
+        external=research_external.EXTRA
+        external_fields=external if extended else {k:v for k,v in external.items() if v in ("abstract","validation","discussion","conclusion")}
+        have_external=external_fields.keys()<=keys.keys()
+        if not have_research and not have_external:
             raise ValueError(q+" 暂无可成稿的完整复核证据，请先完成复评或更新实验")
-        for label,field in RESEARCH_FIELDS.items():
+        available={**(fields if have_research else {}),**(external_fields if have_external else {})}
+        for label,field in available.items():
+            ref=items[keys[label]].get("reference")
+            if ref:
+                key,value=ref["key"],ref["text"]
+                existing=[line.partition("|")[2].strip() for line in updated["references"].splitlines()
+                          if line.partition("|")[0].strip()==key]
+                if existing and existing!=[value]:
+                    raise ValueError("参考文献键 "+key+" 已存在不同内容，请核对")
+                if not existing:
+                    updated["references"]+=("\n" if updated["references"] else "")+key+" | "+value
             token="[["+keys[label]+"]]"
             pattern=r"\[\["+re.escape(q+":"+label+":")+r"[0-9a-f]{16}\]\]"
             text,count=re.subn(pattern,lambda _:token,updated[field])
             if not count:
                 text+=("\n" if text else "")+token
+            if ref and not any("[@"+ref["key"]+"]" in value for field_name,value in updated.items() if field_name!="references"):
+                text=text.replace(token,token+" [@"+ref["key"]+"]",1)
             if len(text)>80000:
                 raise ValueError("科研成稿超出章节长度限制，请精简后重试")
             updated[field]=text
@@ -232,7 +275,12 @@ def compile_text(draft, items, profile=None, library=None):
             issues.append("图注含中文，请在 Word 中翻译并检查图内文字")
     if not any("[[" in draft[k] for k in ("methods","validation","conclusion")):
         issues.append("求解、检验和结论尚未关联项目证据")
-    return dict(text=rendered, figures=figures, figure_labels=labels, figure_placements=placements, issues=issues,
+    audit=paper_research.audit(draft,items,TOKEN)
+    for row in audit:
+        if row["status"]!="数值相符":
+            title=next(name for key,name,_ in SECTIONS if key==row["field"])
+            issues.append(title+" · "+row["q"]+" 手写值 "+row["literal"]+" · "+row["status"])
+    return dict(text=rendered, audit=audit, figures=figures, figure_labels=labels, figure_placements=placements, issues=issues,
                 review=dict(equations=formula_count,references=len(refs),cited=len(cited),
                             body_figures=len(figures)-len(appendix_figures),appendix_figures=len(appendix_figures)),
                 errors=list(dict.fromkeys(errors)))
@@ -424,7 +472,7 @@ def install(app, board):
                     raise ValueError("稿件路径异常")
                 saved = room_io.read_snapshot(path) if path.exists() else dict(revision=0,draft=EMPTY,questions=["q1"])
                 action = body.get("action")
-                if action not in ("load","save","check","word","compose"):
+                if action not in ("load","save","check","word","compose","compose-full"):
                     raise ValueError("未知操作")
                 data = saved if action=="load" else body
                 fallback = mcm.DEFAULT if path.exists() else mcm.NEW
@@ -442,14 +490,19 @@ def install(app, board):
                     rev += 1
                     room_io.atomic(path,json.dumps(dict(revision=rev,draft=draft,questions=qs,profile=profile),ensure_ascii=False))
                     return {"revision":rev}
-                items, notes = collect(board, list(dict.fromkeys(qs)))
-                if action=="compose":
+                verify=set()
+                if action in ("compose","compose-full","word","check"):
+                    verify={q for q in qs if any("[["+q+":科研" in v for v in draft.values())}
+                    if action.startswith("compose"):
+                        verify.update([body["question"]] if body.get("question") else qs)
+                items, notes = collect(board,list(dict.fromkeys(qs)),verify=verify)
+                if action.startswith("compose"):
                     if body.get("revision")!=rev:
                         raise HTTPException(409,"稿件已有新版本，请刷新后再成稿")
                     target=body.get("question","")
                     if target and target not in qs:
                         raise ValueError("请选择稿件内的小问")
-                    draft=compose_research(draft,items,[target] if target else qs)
+                    draft=compose_research(draft,items,[target] if target else qs,extended=action=="compose-full")
                 result = compile_text(draft,items,profile,getattr(board,"knowledge",None))
                 if action == "word":
                     if result["errors"]:

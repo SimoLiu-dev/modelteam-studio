@@ -673,6 +673,36 @@ def playwright_narrow(out, channel_only):
                 "level,variant,outcome,case,policy,selected\n"+"".join(
                     f"{level},{variant},{int(policy=='slow' or variant=='b')},{case},{policy},{int(policy=='fast')}\n"
                     for level in (1,2,3) for variant in ("a","b") for case in range(4) for policy in ("fast","slow")))
+            solver=ROOT/".venv/solver/Scripts/python.exe"
+            if solver.is_file():
+                workbook="""from datetime import date,timedelta
+from openpyxl import Workbook
+import sys
+w=Workbook()
+s=w.active
+s.append([None,None,'Group label'])
+s.append([None,'date','value'])
+for i in reversed(range(60)):
+    s.append([None,date(2022,1,1)+timedelta(days=i),i])
+w.save(sys.argv[1])"""
+                subprocess.run([str(solver),"-I","-c",workbook,str(project/"inputs/series.xlsx")],check=True)
+                from datetime import date,timedelta
+                dates=[(date(2022,1,1)+timedelta(days=i)).isoformat() for i in range(40)]
+                raw="date,value\n"+"".join(f"{d},{10+i}\n" for i,d in enumerate(dates))
+                data="origin,target,actual,prediction,lower,upper\n"+"".join(
+                    f"{dates[i-2]},{dates[i]},{10+i},{9+i},{8+i},{10+i}\n" for i in range(20,40))
+                definition=dict(source="inputs/z_forecast.csv",time="date",target="value",script="src/forecast_fixture.py",
+                                backtest="results/forecast_fixture.csv",horizon=2,nominal=.95,
+                                forecast=dict(origin=dates[-1],target="2022-02-11",point=50,lower=47,upper=53),
+                                method="Browser fixture for fixed-horizon replay.")
+                metadata=json.dumps(definition)
+                (project/definition["source"]).write_bytes(raw.encode())
+                (project/definition["backtest"]).write_bytes(data.encode())
+                (project/"results/q1_forecast_evidence.json").write_bytes(metadata.encode())
+                (project/definition["script"]).write_text(
+                    "from pathlib import Path\n"
+                    "Path('results/forecast_fixture.csv').write_bytes("+repr(data.encode())+")\n"
+                    "Path('results/q1_forecast_evidence.json').write_bytes("+repr(metadata.encode())+")\n",encoding="utf8")
         # Browser tests share one room, including its writable draft and contest state.
         subprocess.run(["node", str(cli), "test", *specs, "--workers=1", "--reporter=list",
                         "--output", str(out.resolve())], cwd=ROOT / "tests" / "browser",

@@ -332,13 +332,55 @@
             el.value=value??'';
             return el;
         }
+        function showDiagnostics(data){
+            if(!data)return;
+            const card=add(output,'details','');
+            add(card,'summary','留出稳定性与异常影响');
+            const fmt=v=>Number(v.toPrecision(6));
+            const describe=r=>!r?'没有剩余评分期':r.count+' 期 · MAE '+fmt(r.mae)+' · 基线 '+fmt(r.baseline)+(r.gain===null?'':' · 降幅 '+fmt(r.gain)+'%');
+            data.halves.forEach((r,i)=>add(card,'p', (i?'后半段':'前半段')+' · '+describe(r)));
+            add(card,'p','配对改善 '+fmt(data.meanDelta)+' · 探索性 95% 区间 '+data.interval.map(fmt).join(' 至 '));
+            add(card,'small',data.block+' 期循环块 · '+data.draws+' 次重采样，短样本及分布变化会影响解释。');
+            if(data.interval[0]<=0&&data.interval[1]>=0)add(card,'p','区间包含零，改善的稳定性尚未证实。');
+            if(data.flags.length){
+                add(card,'small','异常提示 '+data.flags.slice(0,12).join('、')+' · 仅排除相关评分 '+data.excluded+' 期');
+                add(card,'p',describe(data.remaining));
+            }
+        }
+        function externalButton(parent){
+            add(parent,'button','登记独立预测证据').onclick=()=>requestLab({action:'external-preview'},item=>{
+                    const m=item.metrics;
+                    add(output,'p','回测 '+m.count+' 期 · MAE '+Number(m.mae.toPrecision(6))+' · 区间覆盖 '+m.hits+'/'+m.intervalCount+'（'+(m.coverage*100).toFixed(2)+'%）');
+                    add(output,'small','下界外 '+m.below+' · 上界外 '+m.above+' · 名义 '+(item.definition.nominal*100).toFixed(2)+'%');
+                    if(m.coverage<item.definition.nominal)add(output,'p','历史覆盖低于名义水平，区间校准不足。');
+                    const addReplay=version=>{
+                        add(output,'button','独立目录复跑并核验').onclick=async()=>{
+                            if(!await window.mtConfirm('在本机临时目录执行已登记 Python 程序（最长 60 秒），只复制源表和脚本。普通进程拥有本机用户权限，请先审阅并确认程序可信。',{title:'独立复跑预测程序',confirmLabel:'确认执行'}))return;
+                            requestLab({action:'external-replay',version,confirmed:true},result=>{
+                                add(output,'p','复跑输出逐字节一致 · '+result.seconds+' 秒 · 模型 0 回合');
+                                add(output,'button','下载复跑回执').onclick=()=>downloadRecord(result,q+'-forecast-replay.json');
+                                add(output,'small','在论文手重新成稿即可联动最新复跑证明。');
+                            });
+                        };
+                    };
+                    if(item.replay)add(output,'p','已核验当前版本的独立目录复跑。');
+                    else add(output,'small','登记会复算提交表的指标和文件指纹。独立目录复跑需另行确认。');
+                    if(item.registered)addReplay(item.version);
+                    add(output,'button','确认登记并联动论文手').onclick=()=>requestLab({action:'external-register',token:item.token},saved=>{
+                        add(output,'p','已登记远期预测证据 · '+saved.version);
+                        addReplay(saved.version);
+                        add(output,'button','下载证据记录').onclick=()=>downloadRecord(saved,q+'-forecast-evidence.json');
+                    });
+            });
+        }
         function results(data,archived=false) {
-            const names={window:'窗口',mae:'MAE',naive:'基线 MAE',seed:'种子',A:'A 命中',B:'B 命中',
+            const names={selected:'入选编号（从 0 起）',rmse:'RMSE',window:'窗口',mae:'MAE',naive:'基线 MAE',seed:'种子',A:'A 命中',B:'B 命中',
                 mean_a:'A 均值',mean_b:'B 均值',delta:'均值差',loo_low:'删一最低',loo_high:'删一最高',
                 ci_low:'95% 区间下界',ci_high:'95% 区间上界',positive_fraction:'正差比例',
                 count:'场景',delta_pp:'差值（百分点）',low_pp:'剔除后最低',high_pp:'剔除后最高'};
             if(['continuous','monte-carlo'].includes(data.options.mode))add(output,'p',data.detail);
             for(const note of data.notes) add(output,'p',note);
+            showDiagnostics(data.diagnostics);
             if(data.worst_case){
                 const worst=data.worst_case;
                 add(output,'p','跨水平最低命中率差 '+Number(worst.delta_pp.toPrecision(6))+
@@ -349,7 +391,7 @@
             for(const job of data.jobs) {
                 add(list,'b',job);
                 add(list,'p',Object.entries(data.results[job]).map(([key,n])=>
-                    names[key]+' '+Number(n.toPrecision(6))).join(' · '));
+                    (names[key]||key)+' '+Number(n.toPrecision(6))).join(' · '));
             }
             add(output,'button','下载实验报告 JSON').onclick=()=>downloadRecord(data,q+'-research.json');
             if(archived)return;
@@ -449,11 +491,18 @@
                 add(output,'button','后续改为逐轮确认').onclick=()=>requestLab({action:'team-manual',id:data.id},teamStatus);
                 add(output,'small','已派发的回合仍会执行。');
             }
+            if(data.repairRequest)add(output,'small','规划预检修正 · '+data.repairRequest.reason);
             if(data.proposal){
                 add(output,'p',data.proposal.hypothesis);
                 add(output,'small','验收标准 · '+data.proposal.criterion);
                 add(output,'small','局限 · '+data.proposal.limitation);
                 showProgram(data.proposal.program);
+                if(data.proposal.candidates){
+                    add(output,'small','预测方案 · '+data.plan.jobs.slice(0,1+data.proposal.candidates.length).join(' / '));
+                    for(const model of data.proposal.candidates)showProgram(model.program);
+                    for(const note of (data.supplement||data.report)?.notes||[])add(output,'p',note);
+                    showDiagnostics((data.supplement||data.report)?.diagnostics);
+                }
             }
             const history=data.history||[];
             const labels={...data.proposal?.labels,...data.plan.options.labels};
@@ -494,7 +543,7 @@
                 const figure=add(output,'details','');
                 add(figure,'summary',verified?'论文手可引用 · 查看图表路径':'待复核证据 · 查看图表路径');
                 add(figure,'small',data.publication.files.figure);
-                if(targets?.length && ['已完成','补充未通过','已达回合上限'].includes(data.phase)){
+                if((targets?.length || data.plan.options.mode==='arena') && ['已完成','补充未通过','已达回合上限'].includes(data.phase)){
                     const version=data.publication.version;
                     add(output,'button','复算并下载验收记录').onclick=()=>
                         requestLab({action:'team-audit',id:data.id,version},record=>{
@@ -534,7 +583,8 @@
         async function requestLab(body, callback) {
             if(form.inert)return;
             form.inert=true;
-            output.textContent=body.action==='team-audit'?'正在复算各轮实验并核对图表…':'正在读取本地数据…';
+            output.textContent=body.action==='team-audit'?'正在复算各轮实验并核对图表…':
+                body.action==='external-replay'?'正在独立目录执行并核对输出…':'正在读取本地数据…';
             try {
                 const response=await fetch('/api/research/'+q,{method:'POST',
                     headers:{'X-Session-Token':window.__SESSION_TOKEN__,'Content-Type':'application/json'},
@@ -554,8 +604,9 @@
             requestLab({action:'sources'},data=>{
                 form.replaceChildren();
                 if(!data.sources.length){
-                    add(form,'p','请将 CSV 放到 inputs，或生成 results/'+q+'_results.csv。');
+                    add(form,'p','请将 CSV、TSV、XLSX 或 JSON 记录数组放到 inputs，或生成 results/'+q+'_results.csv。');
                     historyButton(form);
+                    externalButton(form);
                     add(form,'button','刷新数据').onclick=()=>inspect();
                     return;
                 }
@@ -566,9 +617,56 @@
         }
         function loadColumns(file) {
             form.replaceChildren(file.parentElement);
+            if(file.value.toLowerCase().endsWith('.xlsx')){
+                const source=file.value;
+                requestLab({action:'sheets',source},book=>{
+                    const sheets=field(form,'数据实验室 · 选择工作表',book.sheets,book.sheets[0]);
+                    sheets.onchange=()=>output.replaceChildren();
+                    const header=field(form,'表头行（0 自动，1–30 手动）',null,0);
+                    Object.assign(header,{type:'number',min:0,max:30,step:1});
+                    const sorting=field(form,'日期顺序',[['1','单一日期列严格倒序时转为升序'],['0','保留原顺序']],'1');
+                    header.oninput=sorting.onchange=()=>output.replaceChildren();
+                    const sheetOptions=()=>({source,sheet:sheets.value,headerRow:header.valueAsNumber,sortDates:sorting.value==='1'});
+                    add(form,'small','预览会识别稀疏标题行和空白列。含公式或错误的工作表请先另存为值。');
+                    add(form,'button','预览工作表').onclick=()=>requestLab(
+                        {action:'sheet-preview',...sheetOptions()},report=>{
+                            add(output,'p',report.sheet+' · '+report.rows+' 行 · '+report.fields.length+' 列 · 完全重复 '+report.duplicates+' 行');
+                            const layout=report.layout;
+                            add(output,'p','表头第 '+layout.headerRow+' 行 · 空白列 '+layout.droppedColumns+' 列 · 空白记录 '+layout.droppedBlankRows+' 行'+(layout.sortedBy?' · 已按 '+layout.sortedBy+' 转为升序':' · 保留原顺序'));
+                            add(output,'small',report.fields.map(c=>c.name+'（'+c.kind+'）').join('、'));
+                            add(output,'small','新建静态 CSV 快照 '+report.target+'，后续只读取快照。原表修改后须重新导入。');
+                            add(output,'button','确认生成快照并分析').onclick=()=>requestLab(
+                                {action:'sheet-import',...sheetOptions(),token:report.token},result=>queueMicrotask(()=>inspect(result.source)));
+                        });
+                });
+                return;
+            }
             requestLab({action:'inspect',source:file.value},data=>{
                 add(form,'small',data.rows+' 行 · 预览与本地实验不调用模型');
-                const mode=field(form,'实验类型',[['forecast','滚动预测与抗噪性'],['paired','双方案参数敏感性'],
+                externalButton(form);
+                const lab=add(form,'details','');
+                add(lab,'summary','数据实验室 · 全表体检与清洗');
+                add(lab,'small','清洗只作用于本轮计算，保留原始文件。异常值仅提示，不自动删除。');
+                const blank=field(lab,'全空记录',[['0','保留'],['1','排除全空记录']],'0');
+                const dup=field(lab,'完全重复的记录',[['0','保留'],['1','仅保留首次出现']],'0');
+                const recipe=()=>({dropBlank:blank.value==='1',deduplicate:dup.value==='1'});
+                const profile=add(lab,'div','');
+                blank.onchange=dup.onchange=()=>{profile.replaceChildren();output.replaceChildren();};
+                add(lab,'button','检查全部记录').onclick=()=>requestLab(
+                    {action:'profile',source:file.value,clean:recipe()},report=>{
+                        profile.replaceChildren();
+                        const p=report.preparation;
+                        add(profile,'p',p.before+' → '+p.after+' 行 · 剩余重复 '+report.duplicates+' · 全空 '+report.blank);
+                        add(profile,'small','异常提示采用 1.5 倍四分位距。缺失仅统计空值，不能直接判断数据错误。');
+                        for(const c of report.fields){
+                            const row=add(profile,'details','');
+                            add(row,'summary',c.name+' · '+c.kind+' · 缺失 '+c.missing+' · 异常提示 '+((c.outliers||0)+c.invalid));
+                            add(row,'small','非空唯一值 '+c.unique+' · 有限数值 '+c.numeric+' · 非有限或超限 '+c.invalid);
+                            if(c.kind==='数值')add(row,'small','最小 '+c.minimum+' · 中位 '+c.median+' · 最大 '+c.maximum);
+                        }
+                        add(profile,'button','下载数据字典与清洗记录').onclick=()=>downloadRecord(report,q+'-profile.json');
+                    });
+                const mode=field(form,'实验类型',[['arena','自主科研 3.0 · 多模型预测'],['forecast','滚动预测与抗噪性'],['paired','双方案参数敏感性'],
                     ['continuous','连续指标敏感性'],['monte-carlo','蒙特卡洛 · 配对重采样'],
                     ['fixed-policy-grid','固定基准策略敏感性']],data.options.mode);
                 const settings=add(form,'div','');
@@ -576,7 +674,7 @@
                     settings.replaceChildren();
                     const fixed=mode.value==='fixed-policy-grid';
                     const opts=fixed?(data.fixedOptions||data.options):data.options, cols=data.columns, controls={};
-                    const fields=mode.value==='forecast'?
+                    const fields=['arena','forecast'].includes(mode.value)?
                         {time:'时间列',target:'预测目标列',repeats:'噪声扰动次数（1–20）'}:
                         {parameter:'参数列',variant:'方案列',outcome:'命中列（0 或 1）',scenario:'场景列（英文逗号分隔）',filters:fixed?'全水平固定筛选（可选）':'筛选（可选）'};
                     if(['continuous','monte-carlo'].includes(mode.value))fields.outcome='连续指标列';
@@ -599,6 +697,11 @@
                         controls[key]=el;
                     }
                     if(fixed)add(settings,'small','在基准值选出每个方案、场景的唯一策略，再逐水平匹配同一策略；缺失或重复记录会阻止实验。');
+                    if(mode.value==='arena'){
+                        add(settings,'small','按 60% / 20% / 20% 顺序划分。比较上期值、3 期均值、7 期趋势、3 阶岭回归。若训练段某滞后比上期值改善超过 10%，以该滞后替换均值。自主模式由规划席另选三个候选，基线固定。');
+                        controls.minGain=field(settings,'留出 MAE 降幅须超过（%）',null,0);
+                        Object.assign(controls.minGain,{type:'number',min:0,max:99.99,step:'any'});
+                    }
                     const labels={};
                     if(['continuous','monte-carlo'].includes(mode.value)){
                         const group=add(settings,'details','');
@@ -619,9 +722,12 @@
                         for(const [k,el] of Object.entries(controls))options[k]=el.type==='number'?el.valueAsNumber:el.value;
                         const named=Object.entries(labels).filter(([,el])=>el.value.trim()).map(([k,el])=>[k,el.value.trim()]);
                         if(named.length)options.labels=Object.fromEntries(named);
+                        const clean=recipe();
+                        if(clean.dropBlank||clean.deduplicate)options.clean=clean;
                         const params={source:file.value,options,budget:budget.valueAsNumber};
                         requestLab({...params,action:'plan'},plan=>{
                             showPlan(plan);
+                            if(plan.preparation)add(output,'p','清洗记录 · '+plan.preparation.before+' → '+plan.preparation.after+' 行，仅用于本次计算');
                             if(plan.new>plan.budget){add(output,'p','超出预算，请调整后重新预览。');return;}
                             add(output,'button',plan.new?'运行本地实验':'查看已缓存结果','primary').onclick=()=>
                                 requestLab({...params,action:'run',token:plan.token},results);
@@ -637,12 +743,14 @@
                             }
                             const auto=field(output,'自动补充复评上限',[
                                 ['0','关闭 · 逐轮确认'],['1','1 回合'],['2','2 回合'],['3','3 回合']],'0');
+                            const repair=options.mode==='arena'?field(output,'候选预检失败时',[['0','停止，保留回合'],['1','从额外预算扣 1 回合修正一次']],'0'):null;
                             const local=field(output,'自动补充实验总预算（0–32 项）',null,Math.min(32,plan.jobs.length*2));
                             local.type='number';local.min=0;local.max=32;
                             const hint=add(output,'small','');
                             const launch=add(output,'button','');
                             function updateBudget(){
                                 const n=Number(auto.value);
+                                if(repair)repair.parentElement.style.display=n?'block':'none';
                                 local.parentElement.style.display=n?'block':'none';
                                 hint.textContent=n?'评委提出可执行建议后自动补算和复评。通过、阻塞或预算不足时停止。':
                                     '先规划与独立复核，补充实验和复评另行确认。';
@@ -650,6 +758,10 @@
                                 const remaining=plan.remainingTurns;
                                 const short=Number.isInteger(remaining)&&remaining<2;
                                 launch.disabled=short || (custom && (plan.budget<plan.jobs.length||!!options.labels));
+                                if(options.mode==='arena'){
+                                    launch.disabled=short||plan.budget<plan.jobs.length;
+                                    hint.textContent+=' 规划席可自编仅使用历史值的公式。须预留 '+plan.jobs.length+' 项本地实验预算。';
+                                }
                                 if(custom)hint.textContent+=' 规划席将编写受限 Python 指标和自测，按新指标验收。留空图表名称和单位，至少预留 '+
                                     plan.jobs.length+' 项本地实验预算。';
                                 if(Number.isInteger(remaining))hint.textContent+=' 项目剩余 '+remaining+' 回合。'+
@@ -660,13 +772,14 @@
                             updateBudget();
                             launch.onclick=()=>requestLab({...params,action:'team-start',token:plan.token,modelBudget:2,
                                 autoBudget:Number(auto.value),supplementBudget:Number(auto.value)?local.valueAsNumber:0,
-                                design:design?.value==='1',context:context.value},teamStatus);
+                                repair:!!Number(auto.value)&&repair?.value==='1',design:design?.value==='1',context:context.value},teamStatus);
                         });
                     };
                     add(settings,'button','查看自主科研进度').onclick=()=>requestLab({action:'team-status'},teamStatus);
                     historyButton(settings);
                 }
-                mode.onchange=configure;
+                settings.addEventListener('input',()=>output.replaceChildren());
+                mode.onchange=()=>{output.replaceChildren();configure();};
                 configure();
             });
         }

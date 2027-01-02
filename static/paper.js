@@ -236,9 +236,14 @@
         scope.disabled=false;
         $('items').replaceChildren();
         const researchItems=Object.entries(items).filter(([,item])=>['科研实验结论','科研实验图'].includes(item.label));
-        if(Object.values(items).some(item=>item.label==='科研摘要')){
+        if(Object.values(items).some(item=>['科研摘要','远期预测摘要'].includes(item.label))){
             const compose=put($('items'),'button','科研自动成稿');
             compose.onclick=()=>request('compose');
+            if(Object.values(items).some(item=>['科研方法','远期预测方法'].includes(item.label))){
+                const full=put($('items'),'button','扩展成稿 · 10 个章节');
+                full.onclick=()=>request('compose-full');
+                put($('items'),'small','扩展成稿补充可用的研究方法、复现与远期预测证据，保留手写内容。');
+            }
             put($('items'),'small','按当前小问筛选更新摘要、检验、讨论和结论。保留手写段落，预览后再保存。');
         }
         if(researchItems.length){
@@ -264,6 +269,13 @@
         if(!Object.keys(items).length)put($('items'),'p','暂未发现可引用结果。请核对小问，或先完成模型审查、求解或实验复跑。');
         $('issues').replaceChildren();
         put($('issues'),'strong',compiled.errors.length+' 项引用错误 · '+compiled.issues.length+' 项提醒');
+        if(compiled.audit?.length){
+            const summary=put($('issues'),'details','');
+            put(summary,'summary','手写数值核对 · '+compiled.audit.length+' 项');
+            for(const row of compiled.audit){
+                put(summary,'button',row.q+' '+row.literal+' · '+row.status).onclick=()=>select(row.field);
+            }
+        }
         for(const msg of [...compiled.errors,...compiled.issues]){
             const row=sections.find(([,name])=>msg.startsWith(name+' ·')||msg==='待补 · '+name);
             const b=put($('issues'),row?'button':'p',msg,compiled.errors.includes(msg)?'bad':'');
@@ -316,7 +328,7 @@
             $('qs').value=data.questions.join(' ');
             render();
             validate();
-            if(action==='compose'){
+            if(action==='compose'||action==='compose-full'){
                 dirty=true;
                 select('abstract');page(false);
                 $('preview').scrollTop=0;

@@ -116,6 +116,26 @@ def draw(report, folder, version=PLOT_VERSION):
             for ax in (a,b):
                 ax.ticklabel_format(style="plain",useOffset=False,axis="x")
                 ax.grid(axis="x",visible=False)
+    elif report["options"]["mode"]=="arena":
+        opts=report["options"]
+        cut=1+len(opts["candidates"])
+        test=results[report["jobs"][cut]]
+        names=["Naive"]+[s["kind"].title()+(" "+str(s["window"]) if "window" in s else "")
+                         for s in opts["candidates"]]
+        vals=[results[j]["mae"] for j in report["jobs"][:cut]]
+        a.barh(names,vals,color=["#126e68" if i==test["selected"] else "#afc7df" for i in range(cut)])
+        a.invert_yaxis()
+        a.set(title="Validation error",xlabel="MAE")
+        a.grid(axis="y",visible=False)
+        noises=[results[j]["mae"] for j in report["jobs"][cut+1:]]
+        b.scatter(range(1,len(noises)+1),noises,color="#ac581b",marker="D",label="Perturbed")
+        b.axhline(test["mae"],color="#126e68",label=names[test["selected"]])
+        b.axhline(test["naive"],color="#536882",ls="--",label="Naive")
+        b.set(title="One-step holdout",xlabel="Noise replicate",ylabel="MAE",ylim=(0,None))
+        b.legend(frameon=False,fontsize=8)
+        from matplotlib.ticker import MaxNLocator
+        b.xaxis.set_major_locator(MaxNLocator(nbins=6,integer=True))
+        fig.set_layout_engine("constrained")
     elif report["options"]["mode"] in ("paired","fixed-policy","fixed-policy-grid"):
         cells = [results[k] for k in report["jobs"]]
         levels = [float(k.split("=")[-1]) for k in report["jobs"]]
@@ -175,7 +195,7 @@ def publish(board, q, report, review=None):
         report["chart"]=research.chart_labels(report,review)
         if (review or {}).get("assessment",{}).get("checks"):
             # Preserve the evidence keys of manuscripts created with older prose.
-            report["proseVersion"]=2
+            report["proseVersion"]=3
     content = dict(report=report, review=review, plotVersion=PLOT_VERSION if "chart" in report else 2)
     version = research.digest(content)[:16]
     stem = f"{q}_research_{version}"
@@ -308,6 +328,9 @@ def acceptance_scope(report,check):
     observed=[r for r in levels if r["status"]=="observed"]
     kind="模拟" if report["options"].get("program",{}).get("sweep") else "实测"
     scope=f"预设验收覆盖{report['chart']['parameter']}为 {describe(tested)} 的{kind}水平。"
+    if report.get("proseVersion")==3:
+        origin="模拟" if report["options"].get("program",{}).get("sweep") else "参数"
+        scope=f"预设验收选定的{origin}水平为{report['chart']['parameter']} {describe(tested)}。"
     failed=[r for r in tested if r["status"]=="failed"]
     if failed:
         scope+=f"其中 {describe(failed)} 未达到预设阈值。"
@@ -332,7 +355,10 @@ def continuous_sections(report,review):
     detail=(f"比较{a}（A）与{b}（B），以{quantity(outcome,unit)}为指标。"
             f"{len(rows)} 档{param}共用 {n} 个场景。差值按 B−A 计算。")
     if "program" in report["options"]:
-        detail+="指标计算方法如下。"+report["options"]["program"]["method"]+"。"
+        method=report["options"]["program"]["method"]
+        if report.get("proseVersion")==3:
+            method=method.rstrip("。")
+        detail+="指标计算方法如下。"+method+"。"
     if mc:
         detail+=(f"按场景同步有放回重采样 {report['options']['draws']} 次，随机种子为 {report['options']['seed']}。"
                  "逐水平取配对均值差的第 2.5 和 97.5 百分位数。正差比例只描述重采样频率。")
@@ -353,7 +379,7 @@ def continuous_sections(report,review):
     if n<10:
         discussion+="每组不足 10 个场景，仅供探索性比较。"
     targets={c["level"] for c in check.get("checks",[])}
-    scope=acceptance_scope(report,check) if targets and report.get("proseVersion")==2 else ""
+    scope=acceptance_scope(report,check) if targets and report.get("proseVersion") in (2,3) else ""
     selected=[row for row in rows if float(row[0]) in targets] or rows
     if len(selected)>2:
         selected=sorted([min(selected,key=lambda r:r[1]["delta"]),max(selected,key=lambda r:r[1]["delta"])],
@@ -413,6 +439,30 @@ def manuscript_evidence(board, manifest):
         return dict(mode=mode,text="\n".join([report["detail"],continuous_text(report),
                      *report["notes"],check+status]),caption=f"{name} 的双方案均值、配对差及{interval}",
                     summary=report["detail"].split("。")[0]+"。"+name+" 的"+report["notes"][0]+check)
+    if mode=="arena":
+        from research_lab import TEST
+        test=report["results"][TEST]
+        winner=report["jobs"][test["selected"]]
+        opts=report["options"]
+        main=report["notes"][0]
+        scope=report["notes"][1]
+        discussion="留出段仅用于检验一次冻结的预测方案。重复据此调参会削弱独立性。"+report["notes"][2]
+        stability=""
+        if report.get("diagnostics"):
+            from research_diagnostics import text
+            diagnostics=report["diagnostics"]
+            discussion+="\n"+text(diagnostics)
+            low,high=diagnostics["interval"]
+            gains=[s["gain"] for s in diagnostics["halves"] if s["gain"] is not None]
+            if low<=0<=high or len(gains)==2 and min(gains)<0<max(gains):
+                stability="留出稳定性诊断显示，模型优势尚未充分证实。"
+        if review:
+            discussion+="研究局限为"+review["proposal"]["limitation"]
+        return dict(mode=mode,summary=f"针对 {opts['target']} 比较 {len(opts['candidates'])+1} 种滚动预测方案。"+main+scope+stability,
+                    text="\n".join([*([] if report.get("diagnostics") else [report["detail"]]),*report["notes"],status]),
+                    caption="各候选模型的验证误差及入选方案在留出段的噪声响应",
+                    discussion=discussion,conclusion=f"{winner}在留出段的平均绝对误差为 {test['mae']:.6g}。"+scope+
+                    "该结论限于本序列和本次时间划分。"+stability)
     if mode=="fixed-policy":
         levels="、".join(f"{float(job.split('=')[-1]):g}" for job in report["jobs"])
         hits_a="、".join(f"{c['A']}/{c['count']}" for c in cells)

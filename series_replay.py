@@ -135,8 +135,19 @@ def load_delivery(path):
         if manifest.get("research"):
             tools=manifest.get("research_tools",{})
             expected_tools={"replay/"+name for name in ("research.py","research_artifacts.py","research_replay.py","room_io.py")}
-            if set(tools) not in (expected_tools,expected_tools|{"replay/research_code.py"}):
+            if set(tools) not in (expected_tools,expected_tools|{"replay/research_code.py"},
+                                  expected_tools|{"replay/research_code.py","replay/research_lab.py"},
+                                  expected_tools|{"replay/research_code.py","replay/research_lab.py","replay/research_diagnostics.py"}):
                 raise ValueError("科研复现工具缺失")
+            if "replay/research_diagnostics.py" not in tools and any(
+                    "diagnostics" in json.loads(archive.read("research/"+s["files"]["report"]))["report"]
+                    for s in manifest["research"].values()):
+                raise ValueError("缺少留出稳定性诊断复现工具")
+            if "replay/research_lab.py" not in tools:
+                for entry in manifest["research"].values():
+                    opts=json.loads(archive.read("research/"+entry["files"]["report"]))["report"]["options"]
+                    if opts["mode"]=="arena" or "clean" in opts:
+                        raise ValueError("缺少数据实验室复现工具")
             if "replay/research_code.py" not in tools and any(
                     "program" in json.loads(archive.read("research/"+s["files"]["report"]))["report"]["options"]
                     for s in manifest["research"].values()):

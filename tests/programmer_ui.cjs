@@ -38,6 +38,22 @@ const tick = () => new Promise(resolve=>setTimeout(resolve,20));
         const solve=d.querySelector('#pg [data-task="求解"]');
         const plot=d.querySelector('#pg [data-task="绘图"]');
         if(process.argv[3]==='experiment') {
+            const lab=get('research');
+            const waitLab=async find=>{
+                for(let i=0;i<300;i++){const el=find();if(el)return el;await tick();}
+                throw Error('Research panel timeout: '+lab.textContent.slice(-400));
+            };
+            const control=label=>waitLab(()=>[...lab.querySelectorAll('button')].find(b=>b.textContent===label));
+            lab.open=true;
+            (await control('检查全部记录')).click();
+            await waitLab(()=>lab.textContent.includes('56 → 56 行'));
+            const select=[...lab.querySelectorAll('select')].find(s=>s.querySelector('[value="arena"]'));
+            select.value='arena';select.dispatchEvent(new w.Event('change'));
+            (await control('预览实验计划')).click();
+            (await control('运行本地实验')).click();
+            await waitLab(()=>lab.textContent.includes('留出 RMSE'));
+            assert.ok(lab.textContent.includes('基线 MAE'));
+            lab.open=false;
             get('goal').value='时间序列预测，检查周周期。';
             get('goal').dispatchEvent(new w.Event('input',{bubbles:true}));
             get('files').querySelector('input').click();

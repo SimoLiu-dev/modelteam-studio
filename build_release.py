@@ -13,8 +13,8 @@ OUT_NAME = f"modelteam-studio-{VERSION}"
 
 # Files and dirs to include (relative to repo root)
 INCLUDE_FILES = [
-    "research.py","research_code.py","research_history.py","research_team.py","research_artifacts.py","research_replay.py",
-    "series.py","series_review.py","series_agents.py","series_rerun.py","series_report.py","series_replay.py","contest_intake.py","delivery.py","delivery_report.py","delivery_paths.py","knowledge.py","knowledge_vectors.py", "paper_workspace.py","mcm_report.py","启动论文手模式.bat",
+    "research.py","research_lab.py","research_diagnostics.py","research_excel.py","research_external.py","research_external_replay.py","research_code.py","research_history.py","research_team.py","research_artifacts.py","research_replay.py",
+    "series.py","series_review.py","series_agents.py","series_rerun.py","series_report.py","series_replay.py","contest_intake.py","delivery.py","delivery_report.py","delivery_paths.py","knowledge.py","knowledge_vectors.py", "paper_workspace.py","paper_research.py","mcm_report.py","启动论文手模式.bat",
     "code_workspace.py","modeler.py","deep_review.py","model_debate.py","parallel_trial.py","启动建模手模式.bat",
     "bootstrap.py","一键安装.bat","启动聊天室.bat","启动编程手模式.bat","启动团队菜单.bat",
     "环境检测与修复.bat","创建桌面快捷方式.bat",
