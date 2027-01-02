@@ -221,7 +221,16 @@ w.save(sys.argv[1])"""
         version=preview["version"]
         self.assertEqual(self.call("external-replay",version=version).status_code,400)
         self.assertEqual(self.call("external-replay",version="stale",confirmed=True).status_code,400)
-        receipt=self.ok("external-replay",version=version,confirmed=True)
+        # Windows runner temp paths may contain short-path or other aliases.
+        # Check that a noncanonical directory is resolved before output validation.
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            alias=Path(temp)/"alias"
+            alias.mkdir()
+            with patch("research_external_replay.tempfile.TemporaryDirectory",
+                       return_value=nullcontext(str(alias/".."))):
+                receipt=self.ok("external-replay",version=version,confirmed=True)
         self.assertEqual(receipt["decision"],"一致")
         self.assertEqual(self.ok("external-status")["replay"]["version"],version)
         self.assertEqual(table.read_bytes(),data.encode())

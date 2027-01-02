@@ -54,7 +54,7 @@ def replay(board,q,body):
     # Only the registered source and script enter the fresh directory; no old
     # output is copied. An ordinary Python process still has OS user permissions.
     with tempfile.TemporaryDirectory(prefix="modelteam-forecast-") as folder:
-        root=Path(folder)
+        root=Path(folder).resolve()
         for relative in (source,script,*output_names):
             (root/relative).parent.mkdir(parents=True,exist_ok=True)
         for name in (source,script):
